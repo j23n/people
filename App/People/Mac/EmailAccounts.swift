@@ -34,8 +34,8 @@ struct EmailAccounts: View {
             AccountRow(symbol: "envelope", title: account.address, detail: "\(count.formatted()) email\(count == 1 ? "" : "s")") { Connected() }
         case let .reading(new):
             AccountRow(symbol: "envelope", title: account.address, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…") {}
-        case .needsSignIn:
-            AccountRow(symbol: "envelope", title: account.address, detail: "Password rejected", needsYou: true) {
+        case let .needsSignIn(reason):
+            AccountRow(symbol: "envelope", title: account.address, detail: reason, needsYou: true) {
                 Button("Sign in") { form = .init(account) }.buttonStyle(.pill())
             }
         case let .problem(text):
@@ -169,6 +169,7 @@ struct MailForm: View {
                 Text("\(provider?.name ?? "This provider") needs an app password")
                 if let page { Link("Create one", destination: page) }
             }
+        case nil where MailServer(host: trimmed(server), port: port).isOnThisComputer: Text("Use the password shown in the app that runs this server")
         case .normal, nil: Text("Only names, dates and subjects are read")
         }
     }
@@ -181,7 +182,7 @@ struct MailForm: View {
                 Text(count == 0 ? "Looking for emails…" : "\(count.formatted()) emails so far").foregroundStyle(Theme.muted)
                 ProgressView().progressViewStyle(.linear)
             case .idle: Text("\((model.mail.summaries[account.id]?.count ?? 0).formatted()) emails added").foregroundStyle(Theme.muted)
-            case .needsSignIn: Text("Password rejected").foregroundStyle(Theme.muted)
+            case let .needsSignIn(reason): Text(reason).foregroundStyle(Theme.muted)
             case let .problem(text): Text(text).foregroundStyle(Theme.muted)
             }
             HStack {
@@ -200,7 +201,7 @@ struct MailForm: View {
             let name = trimmed(username)
             do {
                 added = try await model.mail.signIn(address: trimmed(address), password: password, server: trimmed(server), port: port, username: name.isEmpty ? nil : name)
-            } catch { problem = MailModel.explain(error) }
+            } catch { problem = MailModel.explain(error, MailServer(host: trimmed(server), port: port)) }
             isWorking = false
         }
     }

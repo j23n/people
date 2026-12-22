@@ -59,6 +59,8 @@ Without a paid account you can still try sync: debug builds of the Mac app and a
 
 Under Accounts, choose Add email and sign in with the IMAP server and a password. Gmail and iCloud need an app password. The server has to offer encrypted IMAP, usually on port 993.
 
+For Proton Mail, use the server, port and password that Proton Mail Bridge shows. A server on the same Mac can make its own certificate. The app remembers it when you sign in and asks you to sign in again if it changes. Any other server needs a certificate that macOS trusts.
+
 The app reads the sender, recipients, date and subject of the last four years, never what an email says. It leaves out newsletters, automatic emails, drafts, spam and the trash. It opens the mailbox read-only. Passwords stay in the Keychain on that Mac.
 
 ### Signal

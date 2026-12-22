@@ -198,7 +198,7 @@ actor IMAPClient {
             buffer.removeFirst(position)
             position = 0
         }
-        guard let data = try await transport.receive() else { throw MailError.unreachable("The server hung up.") }
+        guard let data = try await transport.receive() else { throw MailError.lost }
         buffer += data
     }
 }
