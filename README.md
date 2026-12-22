@@ -57,7 +57,7 @@ With iCloud on, let Xcode create the container under Signing & Capabilities the 
 2. Open Sync, save the recovery code on paper, and start syncing.
 3. On the Mac, choose Add a device. Run the app on the iPhone, choose Scan a code, and check that both show the same number.
 
-Without a paid account you can still try sync: debug builds of the Mac app and an iPhone simulator on the same Mac exchange encrypted files through `/Users/Shared/PeopleSyncTest`.
+To try sync without a paid account and without touching your own data, run `Scripts/try-sync.sh`. It opens a test version of the Mac app and one in an iPhone simulator, which exchange encrypted files through `/Users/Shared/PeopleSyncTest`.
 
 ### Email
 

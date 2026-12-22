@@ -25,7 +25,7 @@ let package = Package(
         .executable(name: "people-scan", targets: ["people-scan"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/j23n/synckit.git", revision: "6dc4fa1bace3a3225e1102a574cb60174c7c32a0"),
+        .package(url: "https://github.com/j23n/synckit.git", revision: "fe93929ba9448cf3a189e73bd25c483c4f99beea"),
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.4.0"),
         .package(url: "https://github.com/automerge/automerge-swift.git", exact: "0.7.2"),
         .package(url: "https://github.com/sqlcipher/SQLCipher.swift.git", from: "4.22.0"),

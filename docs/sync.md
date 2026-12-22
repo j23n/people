@@ -55,4 +55,4 @@ SyncKit reports what it can't decide, and `SyncOverview.questions` turns that in
 
 ## Coming from the app's own sync
 
-Earlier versions had a sync of their own. The first time this version opens such a database, everything in it becomes new edits for SyncKit, and nothing is lost. Sync has to be set up again, with a new recovery code. What the old version left in iCloud stays there, encrypted, in the zone `Vault`. You can delete it in iCloud's settings before you set sync up again.
+Earlier versions had a sync of their own. The first time this version opens such a database, everything in it becomes new edits for SyncKit, and nothing is lost. The database as it was before stays next to it, in the folder `before-synckit`. Sync has to be set up again, with a new recovery code. What the old version left in iCloud stays there, encrypted, in the zone `Vault`. You can delete it in iCloud's settings before you set sync up again.

@@ -1,6 +1,15 @@
 {
-  "originHash" : "43102fb439316d7fe85b68aa182e72723db4c42aaaf223943ec209c74f3fe913",
+  "originHash" : "14933450dd8f3072888fd6aa3bf73fdf439a8bfac2dce1942c6a623d15738325",
   "pins" : [
+    {
+      "identity" : "automerge-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/automerge/automerge-swift.git",
+      "state" : {
+        "revision" : "aa45d17ac92cef2b8ded63b47e65a28dc85e3418",
+        "version" : "0.7.2"
+      }
+    },
     {
       "identity" : "phonenumberkit",
       "kind" : "remoteSourceControl",
@@ -35,6 +44,14 @@
       "state" : {
         "revision" : "df01f95c89b1e93435419ed15ffd51c9d98293db",
         "version" : "5.4.0"
+      }
+    },
+    {
+      "identity" : "synckit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/j23n/synckit.git",
+      "state" : {
+        "revision" : "fe93929ba9448cf3a189e73bd25c483c4f99beea"
       }
     }
   ],

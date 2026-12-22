@@ -123,12 +123,29 @@ final class AppModel {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
+        try keepCopy(in: folder)
         let store = try PeopleStore(path: folder.appending(path: "people.db").path, key: secrets.databaseKey())
         let syncFolder = folder.appending(path: "sync"), cloud = cloudObjects(folder: syncFolder, secrets: secrets)
         let sync = try (cloud.map { $0 as any ObjectStore } ?? testObjects).map { objects in
             try PeopleSync(store: store, folder: syncFolder, objects: objects, secrets: secrets, deviceName: deviceName, deviceKind: isMac ? "mac" : "iphone")
         }
         return AppModel(store: store, sync: sync, cloud: cloud, mail: try MailImporter(store: store, secrets: secrets), linkedIn: try LinkedInImporter(store: store, secrets: secrets), folder: folder)
+    }
+
+    /// Copies the database as it was before SyncKit, once. Opening it changes
+    /// it in a way that an earlier version of the app can't read.
+    private static func keepCopy(in folder: URL) throws {
+        let files = FileManager.default, sync = folder.appending(path: "sync"), unfinished = folder.appending(path: "before-synckit.part")
+        guard !files.fileExists(atPath: sync.path) else { return }
+        guard files.fileExists(atPath: folder.appending(path: "people.db").path) else { return try files.createDirectory(at: sync, withIntermediateDirectories: true) }
+        let copy = folder.appending(path: "before-synckit")
+        for old in [unfinished, copy] where files.fileExists(atPath: old.path) { try files.removeItem(at: old) }
+        try files.createDirectory(at: unfinished, withIntermediateDirectories: true)
+        for name in ["people.db", "people.db-wal", "people.db-shm"] where files.fileExists(atPath: folder.appending(path: name).path) {
+            try files.copyItem(at: folder.appending(path: name), to: unfinished.appending(path: name))
+        }
+        try files.moveItem(at: unfinished, to: copy)
+        try files.createDirectory(at: sync, withIntermediateDirectories: true)
     }
 
     /// iCloud, where the build has access to it.
@@ -139,10 +156,10 @@ final class AppModel {
     }
 
     /// Debug builds without iCloud can use a folder both the Mac app and the
-    /// Simulator can reach.
+    /// Simulator can reach. Each bundle ID has its own.
     private static var testObjects: (any ObjectStore)? {
         #if DEBUG && (os(macOS) || targetEnvironment(simulator))
-        FolderObjectStore(folder: URL(filePath: "/Users/Shared/PeopleSyncTest"))
+        FolderObjectStore(folder: URL(filePath: "/Users/Shared/PeopleSyncTest").appending(path: Bundle.main.bundleIdentifier ?? "people"))
         #else
         nil
         #endif
