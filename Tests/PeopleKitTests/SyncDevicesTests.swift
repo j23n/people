@@ -68,6 +68,34 @@ struct SyncDevicesTests {
         #expect(try await vault.iphone.sync.overview().questions.isEmpty)
     }
 
+    @Test(arguments: [true, false]) func syncIsSetUpAgainWithoutTheCode(onTheMac: Bool) async throws {
+        let vault = try await TestVault(), new = RecoveryCode(), first = onTheMac ? vault.mac : vault.iphone, second = onTheMac ? vault.iphone : vault.mac
+        try vault.mac.store.addPerson(named: "Owen Achebe", identities: [owen])
+        try vault.mac.store.history.save([text("1", owen, "One", at: date(2026, 12, 1)), text("2", owen, "Two", at: date(2026, 11, 1))])
+        try await vault.exchange()
+        // Not sent before sync is set up again.
+        try second.store.addPerson(named: "Hanna Virtanen")
+
+        try await first.sync.startOver(savedCode: new)
+        try await first.sync.sync()
+        #expect(try await first.sync.overview().devices.count == 1)
+        #expect(try await first.sync.overview().questions.isEmpty)
+        await #expect(throws: SyncError.removed) { try await second.sync.sync() }
+        try await join(second, to: first, clock: vault.clock, keeping: true)
+        try await vault.exchange(rounds: 3)
+        #expect(try first.store.people(now: vault.clock.now).count == 2)
+        for device in [vault.mac, vault.iphone] { #expect(try device.store.history.count == 2) }
+        #expect(try await vault.iphone.sync.importer == vault.mac.id)
+        try vault.expectSame()
+
+        let third = try TestDevice("iPhone", vault.objects, clock: vault.clock)
+        await #expect(throws: SyncError.wrongCode) { _ = try await third.sync.recover(with: RecoveryCode(), side: #require(third.sync.sides(with: RecoveryCode()).first)) }
+        try await third.sync.recover(with: new, side: #require(third.sync.sides(with: new).first))
+        try await vault.exchange([third, vault.mac])
+        #expect(try third.store.people(now: vault.clock.now).count == 2)
+        #expect(try third.store.history.count == 2)
+    }
+
     @Test func aQuietDeviceIsAskedAbout() async throws {
         let vault = try await TestVault(), id = await vault.iphone.id
         for _ in 0..<13 {

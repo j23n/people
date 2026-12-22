@@ -163,6 +163,31 @@ extension PeopleSync {
         try await engine.start(savedCode: code)
     }
 
+    /// Sets sync up again with a new code, for when the old one is lost. The
+    /// other devices stop syncing until they're added again, and everything
+    /// goes up once more. Call it only once the person saved the code.
+    ///
+    /// When it throws, sync goes on as before, but some of the other devices
+    /// may have been removed. It can be called again.
+    public func startOver(savedCode code: RecoveryCode) async throws {
+        do { try await sync() } catch SyncError.keyringStalemate {}
+        // They show then that they were removed, and ask to be added again.
+        // Where devices removed each other, only the code could do that.
+        if !isStuck { for device in await engine.devices() where !device.isThisDevice { try await remove(device.id) } }
+        for blob in try await engine.blobsElsewhere() {
+            // What can't be read here isn't lost: another device may bring it.
+            do { try await engine.download(blob) } catch is SyncError {}
+        }
+        try await handOver()
+        let old = await thisDevice
+        do { try await engine.start(savedCode: code, besidesOthers: true) } catch {
+            // It's set up all the same when only its first sync failed.
+            guard await thisDevice != old else { throw error }
+        }
+        (lastReport, isStuck) = (SyncReport(), false)
+        try confirmCodeChange()
+    }
+
     // MARK: Adding this device
 
     /// Asks to be added, with the code that another device shows. Unless

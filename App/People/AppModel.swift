@@ -509,6 +509,13 @@ final class AppModel {
         return true
     }
 
+    /// Sets sync up again with a new code, because the old one is lost.
+    func startOver(with code: RecoveryCode) async -> Bool {
+        guard await manage({ try await $0.startOver(savedCode: code) }) else { return false }
+        await sync()
+        return true
+    }
+
     /// Goes on after the app's data was deleted in iCloud's settings.
     func turnOnAgain() async {
         await manage { _ in if let cloud { try await cloud.startAgain() } }

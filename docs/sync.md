@@ -53,6 +53,10 @@ A message disappears here when you delete or unsend it, but not when macOS clean
 
 SyncKit reports what it can't decide, and `SyncOverview.questions` turns that into questions on the sync page: a removed device that is still there, devices that removed each other, two devices that set up sync at once, one that hasn't synced for 90 days, and a recovery code that changed.
 
+## A lost recovery code
+
+Changing the code needs the current one. Without it, "Set up sync again" on the recovery code's page gives this device a new vault, with a new code and everything the device has. It removes the other devices from the old one first. They say so, and are added again like new ones, with what they have. The old vault stays in iCloud, encrypted.
+
 ## Coming from the app's own sync
 
 Earlier versions had a sync of their own. The first time this version opens such a database, everything in it becomes new edits for SyncKit, and nothing is lost. The database as it was before stays next to it, in the folder `before-synckit`. Sync has to be set up again, with a new recovery code. What the old version left in iCloud stays there, encrypted, in the zone `Vault`. You can delete it in iCloud's settings before you set sync up again.

@@ -74,15 +74,18 @@ struct TurnOnPage: View {
 
 /// When the recovery code was saved, and a way to change it.
 struct RecoveryCodePage: View {
+    /// Adds this device to another one's sync.
+    let join: () -> Void
     let back: () -> Void
     @Environment(AppModel.self) private var model
     @State private var step: Step
     @State private var isWorking = false
 
-    enum Step: Equatable { case overview, current, new(RecoveryCode) }
+    enum Step: Equatable { case overview, current, new(RecoveryCode), startOver }
 
-    init(step: Step = .overview, back: @escaping () -> Void) {
+    init(step: Step = .overview, join: @escaping () -> Void, back: @escaping () -> Void) {
         _step = State(initialValue: step)
+        self.join = join
         self.back = back
     }
 
@@ -104,6 +107,11 @@ struct RecoveryCodePage: View {
                 #if os(iOS)
                 .safeAreaInset(edge: .top) { BackButton("Back") { step = .current }.padding(.horizontal, 20).disabled(isWorking) }
                 #endif
+        case .startOver:
+            NewCodePage(title: "Save your new code", detail: "Your other devices stop syncing until you add them again.", action: "Set up sync again", isWorking: isWorking) { startOver(with: $0) }
+                #if os(iOS)
+                .safeAreaInset(edge: .top) { BackButton("Back") { step = .overview }.padding(.horizontal, 20).disabled(isWorking) }
+                #endif
         }
     }
 
@@ -116,12 +124,28 @@ struct RecoveryCodePage: View {
                 Text("It gets your data back if you lose all your devices. The app doesn’t keep it, so it can’t show it again.").foregroundStyle(Theme.muted).padding(.horizontal, 4)
                 Button("Change the code") { step = .current }.buttonStyle(.pill(fills: true)).padding(.top, 6)
                 Text("Change it if someone may have seen it. You need the current code for this.").foregroundStyle(Theme.muted).padding(.horizontal, 4)
+                SectionTitle("Lost the code?")
+                Text("Set up sync again to get a new one. Then add your other devices again.").foregroundStyle(Theme.muted).padding(.horizontal, 4)
+                Button("Set up sync again") { step = .startOver }.buttonStyle(.pill(.plain, fills: true))
+                if model.overview.questions.contains(where: { $0.id == SyncQuestion.removedEachOther(stopsSync: true).id }) {
+                    Text("Did you do that on another device already?").foregroundStyle(Theme.muted).padding(.horizontal, 4)
+                    Button("Add this \(AppModel.isMac ? "Mac" : "iPhone") to it", action: join).buttonStyle(.pill(.plain, fills: true))
+                }
             }
             .frame(maxWidth: 560)
             .padding(AppModel.isMac ? 32 : 16)
             .frame(maxWidth: .infinity)
         }
         .background(Theme.page)
+    }
+
+    private func startOver(with code: RecoveryCode) {
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            guard await DeviceOwner.confirm("Set up sync again"), await model.startOver(with: code) else { return }
+            back()
+        }
     }
 
     private func change(from current: RecoveryCode, to new: RecoveryCode) {

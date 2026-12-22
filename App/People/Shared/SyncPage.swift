@@ -16,7 +16,7 @@ struct SyncPage: View {
             #if os(iOS)
             .safeAreaInset(edge: .top) { BackButton("Sync") { place = .overview }.padding(.horizontal, 20) }
             #endif
-        case .recoveryCode: RecoveryCodePage { place = .overview }
+        case .recoveryCode: RecoveryCodePage(join: { place = .join(.start) }, back: { place = .overview })
         case .recover: RecoverFlow(back: { place = .overview }) { place = .overview }
         case let .join(step): JoinFlow(step: step) { place = .overview }
         case .addDevice: AddDevicePage { place = .overview }

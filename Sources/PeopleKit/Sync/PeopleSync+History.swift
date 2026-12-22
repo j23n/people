@@ -35,7 +35,7 @@ extension PeopleSync {
         try await handOver()
     }
 
-    private var thisDevice: String? { get async { await engine.devices().first(where: \.isThisDevice)?.id } }
+    var thisDevice: String? { get async { await engine.devices().first(where: \.isThisDevice)?.id } }
 
     /// The first Mac imports, and any other once that one is gone.
     func chooseImporter(_ report: SyncReport) async throws {
