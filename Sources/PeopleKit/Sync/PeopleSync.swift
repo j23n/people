@@ -1,0 +1,97 @@
+import Automerge
+import Foundation
+import SyncKit
+
+/// Passes what the person edits to SyncKit, and shows what SyncKit has.
+///
+/// It also does so before sync is on: SyncKit then holds the entities for this
+/// device alone.
+public actor PeopleSync {
+    static let app = SyncApp(id: "com.j23n.people")
+
+    let store: PeopleStore
+    let engine: SyncKit.SyncEngine
+    private var handingOver: Task<Void, any Error>?
+
+    init(store: PeopleStore, engine: SyncKit.SyncEngine) {
+        self.store = store
+        self.engine = engine
+    }
+
+    // MARK: Edits
+
+    /// Gives SyncKit the edits it doesn't have yet. Works without a
+    /// connection. Calls made while one is running wait for it and go on.
+    public func handOver() async throws {
+        while let running = handingOver { try? await running.value }
+        let task = Task { try await handOverAll() }
+        handingOver = task
+        defer { handingOver = nil }
+        try await task.value
+    }
+
+    private func handOverAll() async throws {
+        while let batch = try store.entities.nextBatch() {
+            var gone: Set<SyncKit.EntityID> = []
+            while true {
+                do {
+                    try await make(batch, except: gone)
+                    break
+                } catch let SyncKit.SyncError.deleted(id) where gone.insert(id).inserted {
+                    // Another device deleted it before this edit got here.
+                }
+            }
+            var entities: [SyncedEntity] = []
+            for id in Set(batch.edits.map(\.id.synced) + batch.deletions.map(\.synced)) { entities.append(try await entity(id)) }
+            try store.entities.handedOver(through: batch.number, entities)
+            // Before sync is on, nobody waits for them.
+            if await engine.phase == .off { try store.entities.sent(through: batch.number) }
+            store.didChange()
+        }
+    }
+
+    /// Has SyncKit make the edits, all or none.
+    func make(_ batch: EntityStore.Batch, except gone: Set<SyncKit.EntityID> = []) async throws {
+        try await engine.edit(batch.edits.filter { !gone.contains($0.id.synced) }.map { id, steps in
+            (id: id.synced, change: { try EntityDocument.apply(steps, to: $0, of: id) })
+        }, deleting: batch.deletions.map(\.synced))
+    }
+
+    // MARK: What others did
+
+    /// Sends and fetches everything new.
+    @discardableResult
+    public func sync() async throws -> SyncReport {
+        try await handOver()
+        let last = try store.entities.lastHandedOver
+        do {
+            let report = try await engine.sync()
+            try await show(report)
+            if try await !engine.hasUnsentEdits() { try store.entities.sent(through: last) }
+            return report
+        } catch {
+            // What came before it failed is there all the same.
+            try await show(engine.unhandledChanges())
+            throw error
+        }
+    }
+
+    /// Puts what other devices changed into the store.
+    private func show(_ report: SyncReport) async throws {
+        guard !report.changed.isEmpty else { return try await engine.handled(report) }
+        let ids = report.changed.sorted()
+        for start in stride(from: 0, to: ids.count, by: 500) {
+            var entities: [SyncedEntity] = []
+            for id in ids[start..<min(start + 500, ids.count)] { entities.append(try await entity(id)) }
+            try store.entities.receive(entities)
+        }
+        try await engine.handled(report)
+        store.didChange()
+    }
+
+    private func entity(_ id: SyncKit.EntityID) async throws -> SyncedEntity {
+        let revival = id.isRandom ? try await engine.revival(of: id) : nil
+        let content = try await engine.read(id) { try EntityDocument.content(of: id, in: $0, revival: revival) }
+        return SyncedEntity(id: id, content: content ?? nil)
+    }
+}

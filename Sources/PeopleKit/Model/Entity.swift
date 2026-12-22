@@ -66,7 +66,6 @@ public struct FieldVersion: Hashable, Sendable, Codable {
 
 /// Something deleted on one device while another one was still editing it.
 public struct DeletionDispute: Hashable, Sendable, Codable {
-    public let tombstones: [String]
     public let deletedOn: String
     public let deletedAt: Date
     public let editedOn: String
@@ -130,5 +129,8 @@ public enum Field {
     /// devices can add different people at the same time.
     static func guest(_ identity: Identity) -> String { "guest." + identity.key }
     static func identity(ofGuest field: String) -> Identity? { field.hasPrefix("guest.") ? Identity(key: String(field.dropFirst(6))) : nil }
-    static func acknowledged(_ tombstone: String) -> String { "acknowledged." + tombstone }
+    /// Set to when something was deleted, once you chose to keep it.
+    static let keptAfter = "keptAfter"
+    /// The entity's own name, where SyncKit has a hash of it.
+    static let entity = "entity"
 }

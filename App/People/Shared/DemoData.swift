@@ -50,23 +50,23 @@ enum DemoData {
     private static func addPeople(to store: PeopleStore) throws {
         func add(_ id: EntityID, _ name: String, _ number: Int, _ tags: [String], days: Int? = nil, birthday: String? = nil, more: [Identity] = [], _ extra: (EntityStore.Draft) throws -> Void = { _ in }) throws {
             try store.edit(id) {
-                try $0.set(Field.name, name)
-                for tag in tags { try $0.set(Field.tag(tag), true) }
-                try $0.set(Field.intervalDays, days)
-                try $0.set(Field.birthday, birthday)
+                $0.set(Field.name, name)
+                for tag in tags { $0.set(Field.tag(tag), true) }
+                $0.set(Field.intervalDays, days)
+                $0.set(Field.birthday, birthday)
                 try extra($0)
             }
             for identity in [phone(number)] + more { try store.link(identity, to: id) }
         }
         try add(owen, "Owen Achebe", 116, ["Climbing", "Old flat"], days: 42, birthday: "--02-14",
                 more: [Identity(.email, "owen@example.com"), Identity(.linkedin, "owen-achebe")]) {
-            try $0.set(Field.howMet, "Hiking group")
-            try $0.set(Field.metThrough, hanna)
-            try $0.set(Field.address, "3 Harbour Street")
-            try $0.set(Field.readsMessages, true)
+            $0.set(Field.howMet, "Hiking group")
+            $0.set(Field.metThrough, hanna)
+            $0.set(Field.address, "3 Harbour Street")
+            $0.set(Field.readsMessages, true)
         }
         try add(mara, "Mara Lindqvist", 101, ["Climbing"], days: 30, birthday: "1990-12-27", more: [Identity(.email, "mara@example.com")])
-        try add(tobias, "Tobias Renner", 102, ["Client project"], more: [Identity(.email, "tobias@example.com")]) { try $0.set(Field.organisation, "Renner & Co") }
+        try add(tobias, "Tobias Renner", 102, ["Client project"], more: [Identity(.email, "tobias@example.com")]) { $0.set(Field.organisation, "Renner & Co") }
         try add(ines, "Ines Cardoso", 103, ["Old flat"], days: 30, birthday: "--01-03")
         try add(priya, "Priya Raman", 104, ["Client project"], birthday: "1991-01-30", more: [Identity(.linkedin, "priya-raman")])
         try add(hanna, "Hanna Virtanen", 105, ["Climbing"], days: 42, birthday: "1988-11-09")
@@ -77,9 +77,9 @@ enum DemoData {
         try store.addNote("Coffee at the harbour. Looking for a new flat.", about: owen, on: date(2026, 11, 28, 15))
         let note = EntityID(.note, "hanna-nuts")
         try store.edit(note) {
-            try $0.set(Field.person, hanna)
-            try $0.setText(Field.text, "Allergic to nuts.")
-            try $0.set(Field.date, date(2026, 10, 3))
+            $0.set(Field.person, hanna)
+            $0.setText(Field.text, "Allergic to nuts.")
+            $0.set(Field.date, date(2026, 10, 3))
         }
         try store.addReminder("Return Hanna’s book", about: hanna, on: date(2026, 12, 24, 0))
     }
@@ -139,8 +139,8 @@ enum DemoData {
         let note = EntityID(.note, "hanna-nuts")
         try here.link(phone(187), to: owen)
         try other.link(phone(187), to: samir)
-        try other.edit(owen) { try $0.set(Field.address, "8 Mill Lane") }
-        try here.edit(owen) { try $0.set(Field.address, "12 Quay Road") }
+        try other.edit(owen) { $0.set(Field.address, "8 Mill Lane") }
+        try here.edit(owen) { $0.set(Field.address, "12 Quay Road") }
         try here.setNote(note, text: "Allergic to nuts. Moving to Turku in spring.")
         try other.delete(note)
     }

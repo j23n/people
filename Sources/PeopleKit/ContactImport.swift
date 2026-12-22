@@ -52,19 +52,19 @@ extension PeopleStore {
                 // Someone deleted here stays deleted, even while still in Contacts.
                 if try entities.isDeleted(person) { continue }
                 try entities.edit(person) {
-                    try $0.set(Field.fromContacts, true)
-                    try $0.set(Field.contacts(Field.name), name)
-                    try $0.set(Field.contacts(Field.organisation), contact.organisation)
-                    try $0.set(Field.contacts(Field.jobTitle), contact.jobTitle)
-                    try $0.set(Field.contacts(Field.birthday), contact.birthday?.text)
-                    try $0.set(Field.contacts(Field.address), contact.address)
+                    $0.set(Field.fromContacts, true)
+                    $0.set(Field.contacts(Field.name), name)
+                    $0.set(Field.contacts(Field.organisation), contact.organisation)
+                    $0.set(Field.contacts(Field.jobTitle), contact.jobTitle)
+                    $0.set(Field.contacts(Field.birthday), contact.birthday?.text)
+                    $0.set(Field.contacts(Field.address), contact.address)
                 }
                 // Once an identity is linked, or was unlinked by hand, leave it.
                 for (identity, label) in contact.identities where linked.insert(identity).inserted {
                     owners[identity] = person
                     try entities.edit(identity.linkID) {
-                        try $0.set(Field.person, person)
-                        try $0.set(Field.label, label)
+                        $0.set(Field.person, person)
+                        $0.set(Field.label, label)
                     }
                 }
             }

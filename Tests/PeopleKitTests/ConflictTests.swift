@@ -4,131 +4,117 @@ import Testing
 
 struct ConflictTests {
     /// Two devices that already know the same person and note.
-    func pair() throws -> (PeopleStore, PeopleStore, person: EntityID, note: EntityID) {
-        let (mac, iphone) = (try makeStore(), try makeStore())
+    func pair() async throws -> (TestVault, PeopleStore, PeopleStore, person: PeopleKit.EntityID, note: PeopleKit.EntityID) {
+        let vault = try await TestVault(), mac = vault.mac.store, iphone = vault.iphone.store
         let person = try mac.addPerson(named: "Hanna Virtanen", identities: [phone("0171 2345678")])
         let note = try mac.addNote("Allergic to nuts.", about: person)
-        try exchange([mac, iphone], number: 1)
-        return (mac, iphone, person, note)
+        try await vault.exchange()
+        return (vault, mac, iphone, person, note)
     }
 
-    func expectSame(_ a: PeopleStore, _ b: PeopleStore) throws {
-        #expect(try a.entities.fingerprint() == b.entities.fingerprint())
-    }
-
-    @Test func differentFieldsBothSurvive() throws {
-        let (mac, iphone, person, _) = try pair()
-        try mac.edit(person) { try $0.set(Field.address, "8 Mill Lane") }
-        try iphone.edit(person) { try $0.set(Field.howMet, "Hiking group") }
-        try exchange([mac, iphone], number: 2)
+    @Test func differentFieldsBothSurvive() async throws {
+        let (vault, mac, iphone, person, _) = try await pair()
+        try mac.edit(person) { $0.set(Field.address, "8 Mill Lane") }
+        try iphone.edit(person) { $0.set(Field.howMet, "Hiking group") }
+        try await vault.exchange()
         for store in [mac, iphone] {
             #expect(try store.graph().person(person)?.address == "8 Mill Lane")
             #expect(try store.graph().person(person)?.howMet == "Hiking group")
         }
-        try expectSame(mac, iphone)
+        try vault.expectSame()
     }
 
-    @Test func sameFieldShowsOneAndOffersTheOther() throws {
-        let (mac, iphone, person, _) = try pair()
-        try mac.edit(person) { try $0.set(Field.address, "8 Mill Lane") }
-        try iphone.edit(person) { try $0.set(Field.address, "14 Harbour Street") }
-        try exchange([mac, iphone], number: 2)
+    @Test func sameFieldShowsOneAndOffersTheOther() async throws {
+        let (vault, mac, iphone, person, _) = try await pair()
+        try mac.edit(person) { $0.set(Field.address, "8 Mill Lane") }
+        try iphone.edit(person) { $0.set(Field.address, "14 Harbour Street") }
+        try await vault.exchange()
         let shown = try #require(try mac.graph().person(person))
         #expect(try iphone.graph().person(person)?.address == shown.address)
         let versions = try #require(shown.conflicts[Field.address])
         #expect(versions.count == 2)
         #expect(versions[0].value.string == shown.address)
-        #expect(Set(versions.map(\.device)) == [mac.device, iphone.device])
+        #expect(await Set(versions.map(\.device)) == [vault.mac.id, vault.iphone.id])
         #expect(try mac.entities.settled(since: .distantPast).map(\.field) == [Field.address])
 
         try iphone.use(versions[1], for: Field.address, of: person)
-        try exchange([mac, iphone], number: 3)
+        try await vault.exchange()
         #expect(try mac.graph().person(person)?.address == versions[1].value.string)
         #expect(try mac.graph().person(person)?.conflicts.isEmpty == true)
-        try expectSame(mac, iphone)
+        try vault.expectSame()
     }
 
-    @Test func editsToOneNoteAreMerged() throws {
-        let (mac, iphone, person, note) = try pair()
+    @Test func editsToOneNoteAreMerged() async throws {
+        let (vault, mac, iphone, person, note) = try await pair()
         try mac.setNote(note, text: "Allergic to nuts. Moving to Turku.")
         try iphone.setNote(note, text: "Very allergic to nuts.")
-        try exchange([mac, iphone], number: 2)
+        try await vault.exchange()
         #expect(try mac.graph().notes[person]?.first?.text == "Very allergic to nuts. Moving to Turku.")
         #expect(try mac.entities.settled(since: .distantPast).map(\.outcome) == [.bothKept])
-        try expectSame(mac, iphone)
+        try vault.expectSame()
     }
 
-    @Test func deletedNoteStaysDeleted() throws {
-        let (mac, iphone, person, note) = try pair()
+    @Test func deletedNoteStaysDeleted() async throws {
+        let (vault, mac, iphone, person, note) = try await pair()
         try iphone.delete(note)
-        try exchange([mac, iphone], number: 2)
+        try await vault.exchange()
         #expect(try mac.graph().notes[person] == nil)
-        try expectSame(mac, iphone)
+        try vault.expectSame()
     }
 
-    @Test func deletedButEditedComesBackForReview() throws {
-        let (mac, iphone, person, note) = try pair()
+    @Test func deletedButEditedComesBackForReview() async throws {
+        let (vault, mac, iphone, person, note) = try await pair()
         try iphone.delete(note)
         try mac.setNote(note, text: "Allergic to nuts. Moving to Turku.")
-        try exchange([mac, iphone], number: 2)
+        try await vault.exchange()
         for store in [mac, iphone] {
             #expect(try store.graph().notes[person]?.count == 1)
             guard case let .deletion(id, title, _, dispute, _) = try #require(try store.reviewItems().first) else { Issue.record("wrong item"); return }
             #expect(id == note)
             #expect(title == "Keep this note about Hanna?")
-            #expect(dispute.deletedOn == iphone.device)
-            #expect(dispute.editedOn == mac.device)
+            #expect(await dispute.deletedOn == vault.iphone.id)
+            #expect(await dispute.editedOn == vault.mac.id)
         }
-        try expectSame(mac, iphone)
+        try vault.expectSame()
 
         try mac.keep(note)
-        try exchange([mac, iphone], number: 3)
+        try await vault.exchange()
         #expect(try iphone.reviewItems().isEmpty)
         #expect(try iphone.graph().notes[person]?.count == 1)
 
         try iphone.delete(note)
-        try exchange([mac, iphone], number: 4)
+        try await vault.exchange()
         #expect(try mac.graph().notes[person] == nil)
         #expect(try mac.reviewItems().isEmpty)
-        try expectSame(mac, iphone)
+        try vault.expectSame()
     }
 
-    @Test func oneNumberLinkedToTwoPeopleAsks() throws {
-        let (mac, iphone, hanna, _) = try pair()
+    @Test func oneNumberLinkedToTwoPeopleAsks() async throws {
+        let (vault, mac, iphone, hanna, _) = try await pair()
         let owen = try mac.addPerson(named: "Owen Achebe")
-        try exchange([mac, iphone], number: 2)
+        try await vault.exchange()
         let number = phone("0171 5550187")
         try mac.link(number, to: owen)
         try iphone.link(number, to: hanna)
-        try exchange([mac, iphone], number: 3)
+        try await vault.exchange()
         #expect(try mac.graph().owner(of: number) == iphone.graph().owner(of: number))
         guard case let .identity(identity, choices) = try #require(try mac.reviewItems().first) else { Issue.record("wrong item"); return }
         #expect(identity == number)
         #expect(Set(choices.map(\.person.id)) == [owen, hanna])
         try mac.link(number, to: owen)
-        try exchange([mac, iphone], number: 4)
+        try await vault.exchange()
         #expect(try iphone.graph().owner(of: number) == owen)
         #expect(try iphone.reviewItems().isEmpty)
     }
 
-    @Test func oppositeMergesBecomeOnePerson() throws {
-        let (mac, iphone, hanna, _) = try pair()
+    @Test func oppositeMergesBecomeOnePerson() async throws {
+        let (vault, mac, iphone, hanna, _) = try await pair()
         let other = try mac.addPerson(named: "H. Virtanen")
-        try exchange([mac, iphone], number: 2)
+        try await vault.exchange()
         try mac.merge(other, into: hanna)
         try iphone.merge(hanna, into: other)
-        try exchange([mac, iphone], number: 3)
+        try await vault.exchange()
         #expect(try mac.graph().people.count == 1)
         #expect(try mac.graph().people.keys.map(\.self) == iphone.graph().people.keys.map(\.self))
-    }
-
-    @Test func purgingErasesOnlyWhatEveryoneSaw() throws {
-        let (mac, _, _, note) = try pair()
-        try mac.delete(note)
-        #expect(try mac.entities.purge { _, _ in true } == 0, "not uploaded yet")
-        _ = try mac.entities.takeOutbox(number: 2)
-        #expect(try mac.entities.purge { _, number in number < 2 } == 0)
-        #expect(try mac.entities.purge { _, number in number <= 2 } == 1)
-        #expect(try mac.entities.snapshot().entries.contains { $0.entity == note } == false)
     }
 }

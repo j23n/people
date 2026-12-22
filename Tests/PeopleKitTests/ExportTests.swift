@@ -6,7 +6,7 @@ import Testing
     let store = try makeStore()
     let owen = phone("0171 2345678")
     let id = try store.addPerson(named: "Owen Achebe", identities: [owen])
-    try store.edit(id) { try $0.set(Field.birthday, "--02-14") }
+    try store.edit(id) { $0.set(Field.birthday, "--02-14") }
     try store.addNote("Likes tea; not coffee,\nmet at the harbour, looking for a flat that is close to the late train", about: id)
     try store.history.save([text("1", owen, "Hello", at: date(2026, 12, 1))])
 

@@ -61,7 +61,7 @@ struct ContactImportTests {
         let store = try makeStore()
         try store.importContacts([owen])
         let id = try #require(try store.graph().people.keys.first)
-        try store.edit(id) { try $0.set(Field.name, "Owen A.") }
+        try store.edit(id) { $0.set(Field.name, "Owen A.") }
         try store.importContacts([owen])
         #expect(try store.graph().person(id)?.name == "Owen A.")
     }
@@ -198,7 +198,7 @@ struct NudgeTests {
     @Test func keepInTouchClearsAfterContact() throws {
         let store = try makeStore()
         let id = try store.addPerson(named: "Elise Fontaine", identities: [owen])
-        try store.edit(id) { try $0.set(Field.intervalDays, 42) }
+        try store.edit(id) { $0.set(Field.intervalDays, 42) }
         try store.history.save([text("1", owen, "Bye", at: date(2026, 5, 12))])
         store.didChange()
         let nudge = try #require(try store.digest(now: now, calendar: berlin).nudges.first)
@@ -214,7 +214,7 @@ struct NudgeTests {
     @Test func birthdaysAppearAheadOfTime() throws {
         let store = try makeStore()
         let id = try store.addPerson(named: "Jonas Meier")
-        try store.edit(id) { try $0.set(Field.birthday, "1986-12-23") }
+        try store.edit(id) { $0.set(Field.birthday, "1986-12-23") }
         #expect(try store.digest(now: now, calendar: berlin).nudges.map(\.title) == ["Jonas turns 40 tomorrow"])
         #expect(try store.digest(now: date(2026, 12, 24), calendar: berlin).nudges.isEmpty)
     }
@@ -233,7 +233,7 @@ struct NudgeTests {
         let id = try store.addPerson(named: "Owen Achebe", identities: [owen])
         try store.history.save([text("1", owen, "Lunch in January?", at: date(2026, 12, 1))])
         try await store.readSignals(with: FakeReader(), now: now)
-        try store.edit(id) { try $0.set(Field.readsMessages, true) }
+        try store.edit(id) { $0.set(Field.readsMessages, true) }
         #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
         try await store.readSignals(with: FakeReader(isAvailable: false), now: now)
         #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
@@ -249,7 +249,7 @@ struct NudgeTests {
     @Test func everyRecentMessageIsJudgedOnce() async throws {
         let store = try makeStore()
         let id = try store.addPerson(named: "Owen Achebe", identities: [owen])
-        try store.edit(id) { try $0.set(Field.readsMessages, true) }
+        try store.edit(id) { $0.set(Field.readsMessages, true) }
         try store.history.save((0..<50).map { text("\($0)", owen, $0 == 49 ? "Are you in?" : "ok", at: date(2026, 12, 15, 9, $0)) })
         try await store.readSignals(with: FakeReader(), now: now)
         #expect(try store.db.query("SELECT COUNT(*) FROM signals") { $0.int(0) } == [40])
@@ -314,7 +314,7 @@ struct GroupTests {
         let store = try makeStore()
         let owen = try store.addPerson(named: "Owen Achebe"), hanna = try store.addPerson(named: "Hanna Virtanen"), mara = try store.addPerson(named: "Mara Lindqvist")
         // What an earlier version wrote for its Personal switch.
-        try store.edit(mara) { try $0.set(Field.tag("personal"), true) }
+        try store.edit(mara) { $0.set(Field.tag("personal"), true) }
         try store.setGroup(nil, title: " Climbing ", members: [owen, hanna])
         #expect(try store.graph().groups == ["Climbing", "personal"])
         #expect(PeopleGraph.title(ofGroup: "personal") == "Personal")
@@ -372,8 +372,8 @@ struct AgendaTests {
     @Test func birthdaysAndRecentContact() throws {
         let store = try makeStore()
         let id = try store.addPerson(named: "Ines Cardoso", identities: [ines]), jonas = try store.addPerson(named: "Jonas Meier")
-        try store.edit(id) { try $0.set(Field.birthday, "--04-19") }
-        try store.edit(jonas) { try $0.set(Field.birthday, "1986-12-23") }
+        try store.edit(id) { $0.set(Field.birthday, "--04-19") }
+        try store.edit(jonas) { $0.set(Field.birthday, "1986-12-23") }
         try store.history.save([text("1", ines, "Old", at: date(2026, 12, 20)), text("2", ines, "New", at: date(2026, 12, 21))])
         let agenda = try store.agenda(now: now, calendar: berlin)
         #expect(agenda.birthdays.map(\.name) == ["Jonas Meier", "Ines Cardoso"] && agenda.birthdays.map(\.age) == [40, nil])

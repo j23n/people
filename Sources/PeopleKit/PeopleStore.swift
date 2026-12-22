@@ -48,6 +48,8 @@ public final class PeopleStore: Sendable {
     public let db: Database
     public let entities: EntityStore
     public let history: HistoryStore
+    /// Names this installation, for as long as its database is there.
+    public let device: String
     private let cache = Cache()
 
     private final class Cache: @unchecked Sendable {
@@ -74,7 +76,8 @@ public final class PeopleStore: Sendable {
         }
         let history = try HistoryStore(db: db)
         self.history = history
-        entities = try EntityStore(db: db, device: device) { id, record in
+        self.device = device
+        entities = try EntityStore(db: db) { id, record in
             try history.setAnswer(record.map { EventAnswer($0).changes }, for: id.name)
         }
         // What was read out of a message goes when the message does.
@@ -87,8 +90,6 @@ public final class PeopleStore: Sendable {
         """)
     }
 
-    /// This device's name in the synced data.
-    public var device: String { entities.device }
 
     public func setting<T: Decodable>(_ key: String, as type: T.Type = T.self) throws -> T? {
         try db.query("SELECT value FROM settings WHERE key = ?", [.text(key)]) { try Wire.decode([T].self, from: $0.data(0)).first }.first ?? nil
@@ -352,8 +353,8 @@ public final class PeopleStore: Sendable {
     public func addPerson(named name: String, identities: [Identity] = []) throws -> EntityID {
         try change {
             let id = EntityID.new(.person)
-            try entities.edit(id) { try $0.set(Field.name, name) }
-            for identity in identities { try entities.edit(identity.linkID) { try $0.set(Field.person, id) } }
+            try entities.edit(id) { $0.set(Field.name, name) }
+            for identity in identities { try entities.edit(identity.linkID) { $0.set(Field.person, id) } }
             return id
         }
     }
@@ -363,7 +364,7 @@ public final class PeopleStore: Sendable {
     }
 
     public func link(_ identity: Identity, to person: EntityID?) throws {
-        try change { _ = try entities.edit(identity.linkID) { try $0.set(Field.person, person?.rawValue ?? "") } }
+        try change { _ = try entities.edit(identity.linkID) { $0.set(Field.person, person?.rawValue ?? "") } }
     }
 
     /// Moves history to an identity that turned out to be the same one, and
@@ -372,26 +373,26 @@ public final class PeopleStore: Sendable {
         let graph = try graph()
         try change {
             try history.replace(old, with: new)
-            if let owner = graph.owner(of: old), graph.owner(of: new) == nil { _ = try entities.edit(new.linkID) { try $0.set(Field.person, owner) } }
+            if let owner = graph.owner(of: old), graph.owner(of: new) == nil { _ = try entities.edit(new.linkID) { $0.set(Field.person, owner) } }
         }
     }
 
     /// Joins two people. Nothing is deleted, so `separate` undoes it.
     public func merge(_ other: EntityID, into person: EntityID) throws {
         guard other != person, let graph = try? graph(), let target = graph.resolve(person), let source = graph.resolve(other), source != target else { return }
-        try change { _ = try entities.edit(source) { try $0.set(Field.mergedInto, target) } }
+        try change { _ = try entities.edit(source) { $0.set(Field.mergedInto, target) } }
     }
 
     public func separate(_ member: EntityID) throws {
-        try change { _ = try entities.edit(member) { try $0.set(Field.mergedInto, to: nil) } }
+        try change { _ = try entities.edit(member) { $0.set(Field.mergedInto, to: nil) } }
     }
 
     public func markDistinct(_ a: EntityID, _ b: EntityID) throws {
         let pair = [a, b].sorted()
         try change {
             _ = try entities.edit(Self.distinctID(a, b)) {
-                try $0.set(Field.person, pair[0])
-                try $0.set(Field.other, pair[1])
+                $0.set(Field.person, pair[0])
+                $0.set(Field.other, pair[1])
             }
         }
     }
@@ -406,7 +407,7 @@ public final class PeopleStore: Sendable {
     public func use(_ version: FieldVersion, for field: String, of person: EntityID) throws {
         try change {
             for member in try graph().person(person)?.members ?? [person] where try entities.record(member)?.conflicts[field] != nil {
-                try entities.edit(member) { draft in try draft.set(field, to: version.value) }
+                try entities.edit(member) { draft in draft.set(field, to: version.value) }
             }
         }
     }
@@ -419,51 +420,53 @@ public final class PeopleStore: Sendable {
         try change {
             let id = EntityID.new(.note)
             try entities.edit(id) {
-                try $0.set(Field.person, person)
-                try $0.setText(Field.text, text)
-                try $0.set(Field.createdAt, Date())
-                try $0.set(Field.date, date)
-                try $0.set(Field.channel, channel?.rawValue)
+                $0.set(Field.person, person)
+                $0.setText(Field.text, text)
+                $0.set(Field.createdAt, Date())
+                $0.set(Field.date, date)
+                $0.set(Field.channel, channel?.rawValue)
             }
             return id
         }
     }
 
     public func setNote(_ id: EntityID, text: String) throws {
-        try change { _ = try entities.edit(id) { try $0.setText(Field.text, text) } }
+        try change { _ = try entities.edit(id) { $0.setText(Field.text, text) } }
     }
 
     public func delete(_ id: EntityID) throws { try change { try entities.delete(id) } }
     public func keep(_ id: EntityID) throws { try change { try entities.keep(id) } }
+    /// Brings back what was deleted.
+    public func restore(_ record: EntityRecord) throws { try change { _ = try entities.restore(record) } }
 
     @discardableResult
     public func addReminder(_ title: String, about person: EntityID, on date: Date, source: String? = nil) throws -> EntityID {
         try change {
             let id = EntityID.new(.reminder)
             try entities.edit(id) {
-                try $0.set(Field.person, person)
-                try $0.set(Field.title, title)
-                try $0.set(Field.date, date)
-                try $0.set(Field.source, source)
+                $0.set(Field.person, person)
+                $0.set(Field.title, title)
+                $0.set(Field.date, date)
+                $0.set(Field.source, source)
             }
             return id
         }
     }
 
     public func finish(_ reminder: EntityID, at date: Date? = Date()) throws {
-        try change { _ = try entities.edit(reminder) { try $0.set(Field.doneAt, date) } }
+        try change { _ = try entities.edit(reminder) { $0.set(Field.doneAt, date) } }
     }
 
     /// Hides a nudge until a date, or for good. The next one of its kind still
     /// appears, because it will have a different identifier.
     public func dismiss(_ nudge: Nudge, until date: Date? = nil) throws {
-        try change { _ = try entities.edit(EntityID(.dismissal, nudge.id)) { try $0.set(Field.until, date ?? .distantFuture) } }
+        try change { _ = try entities.edit(EntityID(.dismissal, nudge.id)) { $0.set(Field.until, date ?? .distantFuture) } }
     }
 
     public func undismiss(_ nudge: Nudge) throws { try delete(EntityID(.dismissal, nudge.id)) }
 
     public func dismissName(_ identity: Identity) throws {
-        try change { _ = try entities.edit(EntityID(.dismissal, "name:\(identity.key)")) { try $0.set(Field.until, .distantFuture as Date) } }
+        try change { _ = try entities.edit(EntityID(.dismissal, "name:\(identity.key)")) { $0.set(Field.until, .distantFuture as Date) } }
     }
 
     public func undismissName(_ identity: Identity) throws { try delete(EntityID(.dismissal, "name:\(identity.key)")) }
@@ -472,7 +475,7 @@ public final class PeopleStore: Sendable {
 
     /// Stops asking whose number this is.
     public func ignore(_ identity: Identity) throws {
-        try change { _ = try entities.edit(EntityID(.dismissal, Self.ignored(identity))) { try $0.set(Field.until, .distantFuture as Date) } }
+        try change { _ = try entities.edit(EntityID(.dismissal, Self.ignored(identity))) { $0.set(Field.until, .distantFuture as Date) } }
     }
 
     public func unignore(_ identity: Identity) throws { try delete(EntityID(.dismissal, Self.ignored(identity))) }
@@ -483,9 +486,9 @@ public final class PeopleStore: Sendable {
         try change {
             let id = EntityID.new(.outreach)
             try entities.edit(id) {
-                try $0.set(Field.person, person)
-                try $0.set(Field.channel, channel.rawValue)
-                try $0.set(Field.date, date)
+                $0.set(Field.person, person)
+                $0.set(Field.channel, channel.rawValue)
+                $0.set(Field.date, date)
             }
             return id
         }
@@ -496,7 +499,7 @@ public final class PeopleStore: Sendable {
     /// Stops keeping messages with an identity and erases the ones kept so far.
     public func exclude(_ identity: Identity) throws {
         try change {
-            _ = try entities.edit(EntityID(.exclusion, identity.key)) { try $0.set(Field.createdAt, Date()) }
+            _ = try entities.edit(EntityID(.exclusion, identity.key)) { $0.set(Field.createdAt, Date()) }
             try history.deleteAll(with: identity)
         }
     }
