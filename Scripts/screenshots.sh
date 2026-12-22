@@ -49,12 +49,12 @@ else
   for screen in "${screens[@]}"; do
     style=()
     case ${screen%%|*} in *-dark) style=(-AppleInterfaceStyle Dark) ;; esac
+    # `open` starts the app like the Finder does, with its window in front.
     # shellcheck disable=SC2086
-    "$app/Contents/MacOS/People" -demo ${screen#*|} ${style[@]+"${style[@]}"} &
-    pid=$!
+    open -n "$app" --args -demo -ApplePersistenceIgnoreState YES ${screen#*|} ${style[@]+"${style[@]}"}
     sleep 5
     screencapture -x "$out/mac-${screen%%|*}.png"
-    kill $pid
-    wait $pid 2> /dev/null || true
+    kill "$(pgrep -nx People)" || true
+    sleep 1
   done
 fi
