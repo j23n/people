@@ -273,4 +273,61 @@ struct SyncSafetyTests {
         #expect(mac.store.device == id)
         #expect(try iphone.store.graph().notes[owen]?.count == 1)
     }
+
+    // MARK: A store that lost something
+
+    /// Whichever versions of the device list are gone, a device puts them
+    /// back: also those from before it was added.
+    @Test(arguments: [[1], [2], [3], [1, 2], [2, 3]]) func lostVersionsOfTheDeviceListComeBack(lost: [Int]) async throws {
+        let mac = try TestDevice("Mac", objects, isMac: true, clock: clock), code = RecoveryCode()
+        try await mac.engine.start(savedCode: code)
+        let iphone = try TestDevice("iPhone", objects, clock: clock), ipad = try TestDevice("iPad", objects, clock: clock)
+        try await mac.add(iphone)
+        try await mac.add(ipad)
+        try mac.store.addPerson(named: "Owen")
+        try await syncAll([mac, iphone, ipad])
+        let before = await objects.objects.filter { $0.key.hasPrefix("keys/") }
+        #expect(before.count == 3)
+        for version in lost { await objects.replace("keys/\(version)", nil) }
+        try await ipad.engine.sync()
+        #expect(await objects.objects.filter { $0.key.hasPrefix("keys/") } == before)
+        let new = try TestDevice("New", objects, clock: clock)
+        try await new.engine.recover(with: code)
+        try await syncAll([new, mac, iphone, ipad])
+        #expect(try new.store.people(now: clock.now).map(\.name) == ["Owen"])
+    }
+
+    /// The person deletes the app's data in iCloud's settings. Nothing comes
+    /// back by itself, and any device can turn sync on again.
+    @Test(arguments: [0, 1, 2]) func syncStartsAgainAfterItsDataWasDeleted(others: Int) async throws {
+        let all = try await devices("iPhone"), mac = all[0], iphone = all[1]
+        try mac.store.addPerson(named: "Owen")
+        try mac.store.history.save([text("1", phone("0171 2345678"), "One", at: date(2026, 12, 1))])
+        try await syncAll(all)
+        for name in await objects.names("") { await objects.replace(name, nil) }
+        for device in all { await #expect(throws: SyncError.cleared) { try await device.engine.sync() } }
+        #expect(await objects.names("").isEmpty)
+
+        try iphone.store.addPerson(named: "Hanna")
+        try await mac.engine.start(savedCode: RecoveryCode())
+        // However many versions the new vault has, the iPhone doesn't take it
+        // for its own.
+        var devices = [mac]
+        for number in 0..<others {
+            let device = try TestDevice("Other \(number)", objects, clock: clock)
+            try await mac.add(device)
+            devices.append(device)
+        }
+        try await syncAll(devices)
+        let before = await objects.names("")
+        await #expect(throws: SyncError.cleared) { try await iphone.engine.sync() }
+        #expect(await objects.names("") == before)
+        try await mac.add(iphone)
+        devices.append(iphone)
+        try await syncAll(devices)
+        for device in devices {
+            #expect(try device.store.people(now: clock.now).map(\.name).sorted() == ["Hanna", "Owen"])
+            #expect(try device.store.history.count == 1)
+        }
+    }
 }
