@@ -30,7 +30,7 @@ public struct PersonSummary: Identifiable, Sendable, Hashable {
 
 /// One line in the history with a person.
 public struct TimelineEntry: Identifiable, Sendable, Hashable {
-    public enum Kind: Sendable, Hashable { case imported(Channel), note, outreach(Channel) }
+    public enum Kind: Sendable, Hashable { case imported(Channel), conversation(Conversation), note, outreach(Channel) }
     public let id: String
     public let kind: Kind
     public let title: String
@@ -86,6 +86,14 @@ public final class PeopleStore: Sendable {
         }
         entities = try EntityStore(db: db, device: device)
         history = try HistoryStore(db: db)
+        // What was read out of a message goes when the message does.
+        try db.executeScript("""
+        CREATE TABLE IF NOT EXISTS topics(id TEXT PRIMARY KEY, since REAL NOT NULL, until REAL NOT NULL, count INTEGER NOT NULL, text TEXT NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS items_forget AFTER DELETE ON items BEGIN
+            DELETE FROM signals WHERE item = old.id;
+            DELETE FROM topics WHERE since <= old.at AND until > old.at;
+        END;
+        """)
     }
 
     /// This device's name in the synced data.
@@ -183,46 +191,11 @@ public final class PeopleStore: Sendable {
         return lastContacts(graph, latest: known, phrases: Phrases(now: now))[person.id]
     }
 
-    private static func headline(_ outreach: Outreach) -> String {
+    static func headline(_ outreach: Outreach) -> String {
         switch outreach.channel {
         case .phone, .facetime, .facetimeAudio: "Call made"
         default: "Message sent"
         }
-    }
-
-    public func timeline(_ subject: PersonSummary.Subject, now: Date = Date(), limit: Int = 200) throws -> [TimelineEntry] {
-        let graph = try graph()
-        let phrases = Phrases(now: now)
-        let identities: [Identity]
-        let name: String
-        var entries: [TimelineEntry] = []
-        switch subject {
-        case let .unnamed(identity):
-            identities = [identity]
-            name = identity.formatted
-        case let .person(id):
-            guard let person = graph.person(id) else { return [] }
-            identities = person.identities
-            name = person.firstName
-        }
-        let items = try history.items(with: identities, limit: limit)
-        entries += items.map {
-            TimelineEntry(id: $0.id, kind: .imported($0.channel), title: phrases.headline($0), detail: phrases.detail($0, with: name), date: $0.date, entity: nil)
-        }
-        if case let .person(id) = subject, let id = graph.resolve(id) {
-            entries += (graph.notes[id] ?? []).map { note in
-                TimelineEntry(id: note.id.rawValue, kind: .note, title: note.text.isEmpty ? note.channel?.name ?? "Note" : note.text,
-                              detail: note.channel == nil ? "Your note" : "Your note, in person", date: note.date, entity: note.id)
-            }
-            entries += (graph.outreach[id] ?? []).filter { sent in
-                // Once the Mac has imported the real thing, this has done its job.
-                !items.contains { $0.channel == sent.channel && $0.direction == .outgoing && abs($0.date.timeIntervalSince(sent.date)) < 15 * 60 }
-            }.map {
-                TimelineEntry(id: $0.id.rawValue, kind: .outreach($0.channel), title: Self.headline($0),
-                              detail: "To \(name), in \($0.channel.name)", date: $0.date, entity: $0.id)
-            }
-        }
-        return entries.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
     }
 
     public func digest(now: Date = Date(), calendar: Calendar = .current) throws -> Digest { try nudgeEngine(now: now, calendar: calendar).digest() }
@@ -241,7 +214,7 @@ public final class PeopleStore: Sendable {
         let latest = try history.latestDirect()
         var readable: [EntityID: [(HistoryItem, MessageSignal)]] = [:]
         for person in graph.people.values where person.readsMessages {
-            readable[person.id] = try readableItems(person, now: now).map { ($0, try signal(for: $0)) }
+            readable[person.id] = try readableItems(person, now: now).compactMap { item in try storedSignal(item.id).map { (item, $0) } }
         }
         var meetings: [EntityID: HistoryItem] = [:]
         let since = now.addingTimeInterval(-Double(NudgeEngine.planDays) * 86400)
@@ -264,26 +237,39 @@ public final class PeopleStore: Sendable {
             .filter { [.message, .signal, .linkedin].contains($0.channel) && $0.text != nil }
     }
 
-    private func signal(for item: HistoryItem) throws -> MessageSignal {
-        try storedSignal(item.id) ?? WordSignalReader().scan(item.text ?? "")
-    }
-
     private func storedSignal(_ item: String) throws -> MessageSignal? {
         try db.query("SELECT signal FROM signals WHERE item = ?", [.text(item)]) { try Wire.decode(MessageSignal.self, from: $0.data(0)) }.first
     }
 
-    /// Reads recent messages with a better reader, such as the on-device model,
-    /// for the people this was turned on for. Results stay on this device.
-    public func readSignals(with reader: some SignalReader, now: Date = Date()) async throws {
-        var changed = false
+    public func saveSignal(_ signal: MessageSignal, for item: String) throws {
+        try db.execute("INSERT OR REPLACE INTO signals(item, signal) VALUES(?, ?)", [.text(item), .blob(try Wire.encode(signal))])
+    }
+
+    private static let contextMessages = 3
+
+    /// Judges every recent message that hasn't been yet, newest first, for the
+    /// people this was turned on for. Results stay on this device.
+    /// `progress` gets how many messages are left.
+    public func readSignals(with reader: some SignalReader, now: Date = Date(), progress: (@Sendable (Int) -> Void)? = nil) async throws {
+        var waiting: [(person: Person, items: [HistoryItem], index: Int)] = []
         for person in try graph().people.values where person.readsMessages {
-            for item in try readableItems(person, now: now).prefix(10) where try storedSignal(item.id) == nil {
-                let signal = await reader.read(item.text ?? "")
-                try db.execute("INSERT OR REPLACE INTO signals(item, signal) VALUES(?, ?)", [.text(item.id), .blob(try Wire.encode(signal))])
-                changed = true
-            }
+            let items = try readableItems(person, now: now)
+            for index in items.indices where try storedSignal(items[index].id) == nil { waiting.append((person, items, index)) }
         }
-        if changed { didChange() }
+        waiting.sort { $0.items[$0.index].date > $1.items[$1.index].date }
+        for (done, next) in waiting.enumerated() {
+            try Task.checkCancellation()
+            progress?(waiting.count - done)
+            let context = next.items[next.index...].prefix(Self.contextMessages + 1).reversed().map { item in
+                ConversationMessage(id: item.id, text: item.text ?? "", isOutgoing: item.direction == .outgoing, sender: nil, channel: item.channel, date: item.date)
+            }
+            guard let signal = await reader.read(context, with: next.person.firstName),
+                  // It may have been deleted, or turned off, in the meantime.
+                  try history.contains(next.items[next.index].id), try graph().person(next.person.id)?.readsMessages == true else { continue }
+            try saveSignal(signal, for: next.items[next.index].id)
+            if signal.asksForAnswer || signal.plan != nil { didChange() }
+        }
+        progress?(0)
     }
 
     public func reviewItems() throws -> [ReviewItem] {

@@ -64,8 +64,8 @@ private struct LastSpokePage: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 12) {
                     PageTitle(title: filter == .everyone ? "Last spoke" : filter.title, subtitle: subtitle)
-                    Button("New person", systemImage: "plus") { isAdding = true }.labelStyle(.iconOnly).keyboardShortcut("n").help("Add someone who isn’t in Contacts")
-                    SearchField(prompt: "Search people and chats", text: $query).frame(width: 220)
+                    Button("New person", systemImage: "plus") { isAdding = true }.labelStyle(.iconOnly).keyboardShortcut("n").help("New person")
+                    SearchField(prompt: "Search", text: $query).frame(width: 220)
                 }.padding(.bottom, 16)
                 ImportProblems()
                 if query.isEmpty { list } else {
@@ -104,9 +104,9 @@ private struct LastSpokePage: View {
     private var people: [PersonSummary] { filter.apply(to: model.people) }
 
     private var subtitle: String {
-        if let count = model.importedSoFar { return count > 0 ? "Reading from this Mac, \(count) new so far." : "Reading from this Mac…" }
-        let read = model.importedAt.map { "Read from this Mac \(model.phrases.moment($0))." } ?? "Not read from this Mac yet."
-        return read + (model.syncStatus.isJoined ? " Encrypted before it syncs." : " Nothing leaves this Mac.")
+        if let count = model.importedSoFar { return count > 0 ? "Updating, \(count) new" : "Updating…" }
+        guard let date = model.importedAt else { return "Not updated yet" }
+        return "Last updated " + (model.phrases.days(from: date, to: model.now) == 0 ? model.phrases.time(date) : model.phrases.moment(date))
     }
 
     private var list: some View {
@@ -120,7 +120,7 @@ private struct LastSpokePage: View {
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).padding(.horizontal, 12).padding(.bottom, 8)
                 Theme.line.frame(height: 1)
                 if people.isEmpty {
-                    ContentUnavailableView(model.importedSoFar == nil ? "No one here yet" : "Reading your contacts and chats…", systemImage: "person.2")
+                    ContentUnavailableView(model.importedSoFar == nil ? "No people yet" : "Loading…", systemImage: "person.2")
                 }
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -149,7 +149,7 @@ private struct LastSpokePage: View {
                 Avatar(person, size: 36)
                 Text(person.name).fontWeight(.semibold).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Text(person.lastContact.map { model.phrases.ago($0.date) } ?? "Not yet").frame(width: 130, alignment: .leading)
+            Text(person.lastContact.map { model.phrases.ago($0.date) } ?? "Never").frame(width: 130, alignment: .leading)
             Text(person.lastContact?.headline ?? "").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.system(size: 14)).foregroundStyle(Theme.ink)
@@ -170,23 +170,23 @@ private struct ImportProblems: View {
         if !problems.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 if problems[.messages] == .notAllowed || problems[.calls] == .notAllowed {
-                    line("Messages and calls need Full Disk Access", "macOS only lets you turn this on yourself. The app reads them and never changes anything. Reopen it afterwards.", pane: "Privacy_AllFiles")
+                    line("Messages and calls need Full Disk Access", "Turn it on, then reopen the app.", pane: "Privacy_AllFiles")
                 }
-                if problems[.contacts] == .notAllowed { line("Contacts aren’t allowed", "Names come from there.", pane: "Privacy_Contacts") }
-                if problems[.calendar] == .notAllowed { line("Calendar isn’t allowed", "Meetings won’t show up in timelines.", pane: "Privacy_Calendars") }
+                if problems[.contacts] == .notAllowed { line("No access to Contacts", nil, pane: "Privacy_Contacts") }
+                if problems[.calendar] == .notAllowed { line("No access to Calendar", nil, pane: "Privacy_Calendars") }
                 let broken = ImportSource.allCases.filter { if case .unreadable = problems[$0] { true } else { false } }
                 if !broken.isEmpty {
-                    Text("\(sentence(broken.map(\.rawValue).formatted())) couldn’t be read. This version of macOS may store them differently. What was read before is still here.")
+                    Text("Couldn’t read \(broken.map(\.rawValue).formatted()) on this version of macOS")
                 }
             }.colourCard(Theme.yellow, padding: 16).padding(.bottom, 16)
         }
     }
 
-    private func line(_ title: String, _ detail: String, pane: String) -> some View {
+    private func line(_ title: String, _ detail: String?, pane: String) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.bold)
-                Text(detail).font(.system(size: 13))
+                if let detail { Text(detail).font(.system(size: 13)) }
             }
             Spacer()
             Button("Open Settings") {

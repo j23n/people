@@ -26,7 +26,7 @@ enum DailyReminder {
                 let content = UNMutableNotificationContent()
                 content.title = plan.titles[0]
                 let others = plan.titles.count - 1
-                content.body = others == 0 ? "" : others == 1 ? plan.titles[1] : "And \(others) more today"
+                content.body = others == 0 ? "" : others == 1 ? plan.titles[1] : "And \(others) more"
                 let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: plan.date)
                 try? await centre.add(UNNotificationRequest(identifier: "morning-\(index)", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
             }

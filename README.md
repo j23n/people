@@ -6,7 +6,7 @@ The Mac app reads Contacts, Messages, calls and calendar on that Mac. The iPhone
 
 The app never writes a message for you. It opens the right place with only the recipient filled in.
 
-## Look at it first
+## Try it with made-up people
 
 The Xcode project is generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen). You need Xcode 26 or later.
 
@@ -16,11 +16,11 @@ xcodegen --spec App/project.yml
 open App/People.xcodeproj
 ```
 
-Generate it again after pulling changes. Then, under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or an iPhone simulator. It shows made-up people and touches nothing of yours.
+Generate it again after pulling changes. Then, under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or an iPhone simulator.
 
 ## Check your own Mac
 
-The app is only useful if your history matches your contacts. This prints everyone with the date you last spoke, and how many of your one-to-one messages from the last 90 days match someone and are readable. The goal is 90%. It keeps nothing.
+The app is only useful if your history matches your contacts. This prints everyone with the date you last spoke, and how many of your one-to-one messages from the last 90 days match someone and are readable. The goal is 90%.
 
 ```sh
 swift run people-scan
@@ -57,6 +57,8 @@ Without a paid account you can still try sync: debug builds of the Mac app and a
 | `Sources/PeopleImport` | Readers for Contacts, Messages, calls and calendar |
 | `Sources/people-scan` | The command line check above |
 | `App` | The Mac and iPhone app |
+
+Spotting questions and plans, and saying what a conversation was about, uses Apple's model on the device. Without Apple Intelligence both are off.
 
 `Scripts/build.sh` generates the project and builds both apps without signing. It keeps the full output in `logs/`.
 

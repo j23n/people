@@ -107,7 +107,7 @@ struct HistoryTests {
         #expect(people.map(\.name) == [stranger.formatted, "Owen Achebe"])
         #expect(people.last?.lastContact?.headline == "Lunch in January?")
         let id = try #require(try store.graph().people.keys.first)
-        #expect(try store.timeline(.person(id), now: date(2026, 12, 22)).map(\.title) == ["Missed call", "Hi all", "Lunch in January?", "Hello"])
+        #expect(try store.timeline(.person(id), now: date(2026, 12, 22)).entries.map(\.title) == ["Missed call", "Hi all", "Lunch in January?", "Hello"])
     }
 
     @Test func savingAgainAddsNothing() throws {
@@ -194,7 +194,7 @@ struct NudgeTests {
         try store.recordOutreach(to: id, by: .message, at: now)
         let after = try store.digest(now: now, calendar: berlin)
         #expect(after.nudges.isEmpty)
-        #expect(after.upcoming.map(\.text) == ["Elise, if you have not spoken"])
+        #expect(after.upcoming.map(\.text) == ["Catch up with Elise"])
         #expect(after.upcoming.first.map { berlin.dateComponents([.month, .day], from: $0.date) } == DateComponents(month: 2, day: 2))
     }
 
@@ -206,19 +206,44 @@ struct NudgeTests {
         #expect(try store.digest(now: date(2026, 12, 24), calendar: berlin).nudges.isEmpty)
     }
 
-    @Test func messagesAreOnlyReadWhereAllowed() throws {
+    /// Finds a plan in messages about lunch, and a question in ones with "?".
+    private struct FakeReader: SignalReader {
+        var isAvailable = true
+        func read(_ messages: [ConversationMessage], with name: String) async -> MessageSignal? {
+            guard isAvailable, let text = messages.last?.text else { return nil }
+            return MessageSignal(asksForAnswer: text.contains("?"), plan: text.contains("Lunch") ? .init(activity: "lunch", time: "January") : nil)
+        }
+    }
+
+    @Test func messagesAreOnlyReadWhereAllowed() async throws {
         let store = try makeStore()
         let id = try store.addPerson(named: "Owen Achebe", identities: [owen])
         try store.history.save([text("1", owen, "Lunch in January?", at: date(2026, 12, 1))])
-        store.didChange()
-        #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
+        try await store.readSignals(with: FakeReader(), now: now)
         try store.edit(id) { try $0.set(Field.readsMessages, true) }
+        #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
+        try await store.readSignals(with: FakeReader(isAvailable: false), now: now)
+        #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
+        try await store.readSignals(with: FakeReader(), now: now)
         let nudge = try #require(try store.digest(now: now, calendar: berlin).nudges.first)
         #expect(nudge.title == "Plan lunch with Owen")
         #expect(nudge.detail.hasPrefix("Owen suggested January on "))
         try store.addReminder("Lunch with Owen", about: id, on: date(2027, 1, 12), source: "1")
         #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
         #expect(try store.digest(now: now, calendar: berlin).upcoming.map(\.text) == ["Lunch with Owen"])
+    }
+
+    @Test func everyRecentMessageIsJudgedOnce() async throws {
+        let store = try makeStore()
+        let id = try store.addPerson(named: "Owen Achebe", identities: [owen])
+        try store.edit(id) { try $0.set(Field.readsMessages, true) }
+        try store.history.save((0..<50).map { text("\($0)", owen, $0 == 49 ? "Are you in?" : "ok", at: date(2026, 12, 15, 9, $0)) })
+        try await store.readSignals(with: FakeReader(), now: now)
+        #expect(try store.db.query("SELECT COUNT(*) FROM signals") { $0.int(0) } == [40])
+        #expect(try store.digest(now: now, calendar: berlin).nudges.map(\.title) == ["Answer Owen"])
+        try store.history.delete(["49"])
+        store.didChange()
+        #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
     }
 
     @Test func puttingOffHidesUntilTheDate() throws {
@@ -249,27 +274,9 @@ struct NudgeTests {
         let store = try makeStore()
         let id = try store.addPerson(named: "Owen Achebe", identities: [owen])
         try store.recordOutreach(to: id, by: .message, at: now)
-        #expect(try store.timeline(.person(id), now: now).map(\.title) == ["Message sent"])
+        #expect(try store.timeline(.person(id), now: now).entries.map(\.title) == ["Message sent"])
         try store.history.save([text("1", owen, "See you at one", at: now.addingTimeInterval(20), outgoing: true)])
-        #expect(try store.timeline(.person(id), now: now.addingTimeInterval(60)).map(\.title) == ["See you at one"])
-    }
-}
-
-struct SignalTests {
-    @Test(arguments: [
-        ("Lunch in January?", "lunch", "January"), ("Kaffee nächste Woche?", "coffee", "nächste Woche"),
-        ("Let's get dinner on Friday", "dinner", "Friday"),
-    ])
-    func findsPlans(message: String, activity: String, time: String) {
-        #expect(WordSignalReader().scan(message).plan == .init(activity: activity, time: time))
-    }
-
-    @Test(arguments: ["Lunch was great yesterday", "Thanks for the coffee last Monday", "ok", "Callsign is Echo in May"])
-    func ignoresThePast(message: String) { #expect(WordSignalReader().scan(message).plan == nil) }
-
-    @Test func questionMarksInLinksAreNotQuestions() {
-        #expect(!WordSignalReader().scan("https://example.com/?a=1").asksForAnswer)
-        #expect(WordSignalReader().scan("Did you see this? https://example.com").asksForAnswer)
+        #expect(try store.timeline(.person(id), now: now.addingTimeInterval(60)).entries.map(\.title) == ["See you at one"])
     }
 }
 

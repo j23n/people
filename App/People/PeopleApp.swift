@@ -30,7 +30,7 @@ struct PeopleApp: App {
                 Button("Import Now") { Task { await launch.model?.importNow() } }.keyboardShortcut("r")
                 Divider()
                 Button("Export People as vCard…") { if let model = launch.model { Exporting.save(.vCard, from: model) } }
-                Button("Export Everything as JSON…") { if let model = launch.model { Exporting.save(.json, from: model) } }
+                Button("Export All as JSON…") { if let model = launch.model { Exporting.save(.json, from: model) } }
             }
         }
         #endif
@@ -65,9 +65,9 @@ struct LaunchView<Content: View>: View {
             content(model)
         } else {
             ContentUnavailableView {
-                Label("Your people can’t be opened", systemImage: "lock.trianglebadge.exclamationmark")
+                Label("Couldn’t open People", systemImage: "lock.trianglebadge.exclamationmark")
             } description: {
-                Text("The key for this device’s copy is missing or locked. Nothing was deleted.\n\n\(launch.problem ?? "")")
+                Text("The encryption key on this device is missing or locked.\n\n\(launch.problem ?? "")")
             } actions: {
                 Button("Try again") { launch.open() }
             }

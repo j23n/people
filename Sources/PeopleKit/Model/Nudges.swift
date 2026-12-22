@@ -77,7 +77,7 @@ struct NudgeEngine {
 
         for reminder in graph.reminders[person.id] ?? [] where reminder.doneAt == nil && calendar.startOfDay(for: reminder.date) <= today {
             result.append(Nudge(id: "reminder:\(reminder.id.name)", kind: .promise, person: person.id, title: reminder.title,
-                                detail: "You asked to be reminded \(relative(reminder.date))", action: .markDone, date: reminder.date, reminder: reminder.id))
+                                detail: "Reminder for \(phrases.days(from: reminder.date, to: now) < 2 ? relative(reminder.date) : phrases.long(reminder.date))", action: .markDone, date: reminder.date, reminder: reminder.id))
         }
 
         if let birthday = person.birthday {
@@ -87,7 +87,7 @@ struct NudgeEngine {
                 let when = switch away { case 0: "today"; case 1: "tomorrow"; default: "on \(phrases.long(date))" }
                 let age = birthday.year.map { calendar.component(.year, from: date) - $0 }
                 let title = age.map { "\(name) turns \($0) \(when)" } ?? "\(possessive(name)) birthday is \(when)"
-                let detail = last.map { "You last spoke \(lowercasedFirst(phrases.ago($0.date)))" } ?? "No contact on record yet"
+                let detail = last.map { "Last spoke \(lowercasedFirst(phrases.ago($0.date)))" } ?? "No contact yet"
                 result.append(Nudge(id: "birthday:\(person.id.name):\(calendar.component(.year, from: date))", kind: .birthday,
                                     person: person.id, title: title, detail: detail, action: .write, date: date))
             }
@@ -110,7 +110,7 @@ struct NudgeEngine {
         }
 
         if let due = dueDate(person), due <= today {
-            let detail = last.map { "\(phrases.span(days: phrases.days(from: $0.date, to: now))) since you spoke" } ?? "No contact on record yet"
+            let detail = last.map { "\(phrases.span(days: phrases.days(from: $0.date, to: now))) since you spoke" } ?? "No contact yet"
             result.append(Nudge(id: "touch:\(person.id.name):\(last.map { Int($0.date.timeIntervalSince1970) } ?? 0)", kind: .keepInTouch,
                                 person: person.id, title: "Catch up with \(name)", detail: detail, action: .call, date: due))
         }
@@ -135,7 +135,7 @@ struct NudgeEngine {
         guard let limit = calendar.date(byAdding: .day, value: Self.upcomingDays, to: today) else { return [] }
         var result: [UpcomingNudge] = []
         if let due = dueDate(person), due > today, due <= limit {
-            result.append(.init(id: "touch:\(person.id.name)", person: person.id, date: due, text: "\(person.firstName), if you have not spoken"))
+            result.append(.init(id: "touch:\(person.id.name)", person: person.id, date: due, text: "Catch up with \(person.firstName)"))
         }
         if let date = person.birthday?.next(onOrAfter: now, calendar: calendar), phrases.days(from: now, to: date) > person.birthdayLeadDays, date <= limit {
             result.append(.init(id: "birthday:\(person.id.name)", person: person.id, date: date, text: "\(possessive(person.firstName)) birthday"))

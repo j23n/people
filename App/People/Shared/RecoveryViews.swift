@@ -15,7 +15,7 @@ struct RecoveryCodePage: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Save your recovery code").font(.system(size: AppModel.isMac ? 34 : 30, weight: .bold)).tracking(-0.8)
-                    Text("If you lose every device, this code is the only way back in. We can’t reset it and neither can Apple.").font(.system(size: 17))
+                    Text("You need it to get your data back if you lose all your devices. It can’t be reset.").font(.system(size: 17))
                 }
                 VStack(alignment: .leading, spacing: 14) {
                     LazyVGrid(columns: Array(repeating: GridItem(spacing: 8), count: AppModel.isMac ? 4 : 2), spacing: 8) {
@@ -33,25 +33,22 @@ struct RecoveryCodePage: View {
                 }
                 .foregroundStyle(Theme.onColour)
                 .padding(20).background(Theme.yellow, in: .rect(cornerRadius: 22))
-                Text("Keep it on paper, away from your Mac and iPhone. Anyone who has the code and your iCloud account could read everything.")
+                Text("Keep it on paper, away from your devices.")
                     .foregroundStyle(Theme.muted)
-                Toggle("I saved the code somewhere safe", isOn: $isSaved)
+                Toggle("I’ve saved the code", isOn: $isSaved)
                     .fontWeight(.semibold)
                     .padding(16).background(Theme.quiet, in: .rect(cornerRadius: 14))
                     #if os(macOS)
                     .toggleStyle(.checkbox)
                     #endif
-                HStack(spacing: 14) {
-                    Button(isStarting ? "Starting…" : "Start syncing") {
+                Button(isStarting ? "Starting…" : "Start syncing") {
                         isStarting = true
                         Task {
                             if await model.turnOnSync(with: code) { onDone() }
                             isStarting = false
                         }
                     }
-                    .buttonStyle(.pill()).disabled(!isSaved || isStarting)
-                    Text("Nothing is uploaded until you do this.").font(.system(size: 14)).foregroundStyle(Theme.muted)
-                }
+                .buttonStyle(.pill()).disabled(!isSaved || isStarting)
             }
             .foregroundStyle(Theme.ink)
             .frame(maxWidth: 660, alignment: .leading)
@@ -65,7 +62,7 @@ struct RecoveryCodePage: View {
 enum RecoveryPaper {
     private static func text(_ code: RecoveryCode) -> String {
         let rows = [code.groups.prefix(4), code.groups.suffix(4)].map { $0.joined(separator: "   ") }.joined(separator: "\n\n")
-        return "People: recovery code\n\n\(rows)\n\nIf you lose every device, this code is the only way back to your people, notes and chat history. Install the app on a new device signed in to your iCloud account, and choose “Use my recovery code”.\n\nKeep this paper away from your Mac and iPhone."
+        return "People: recovery code\n\n\(rows)\n\nTo get your data back, install People on a device signed in to your iCloud account and choose “Use recovery code”."
     }
 
     static func printCode(_ code: RecoveryCode) {

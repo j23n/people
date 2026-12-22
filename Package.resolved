@@ -2,15 +2,6 @@
   "originHash" : "1a8574bbc49aaba78ebaff507cf6d18a50b05cf406b69ab6f410a74bfe8c8488",
   "pins" : [
     {
-      "identity" : "automerge-swift",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/automerge/automerge-swift.git",
-      "state" : {
-        "revision" : "aa45d17ac92cef2b8ded63b47e65a28dc85e3418",
-        "version" : "0.7.2"
-      }
-    },
-    {
       "identity" : "phonenumberkit",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/marmelroy/PhoneNumberKit.git",

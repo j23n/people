@@ -28,7 +28,7 @@ struct NudgeCard: View {
         .foregroundStyle(isInline ? Theme.ink : Theme.onColour)
         .padding(18)
         .background(isInline ? Theme.card : Theme.colour(person.id), in: .rect(cornerRadius: isInline ? 18 : 22))
-        .contextMenu { Button("Don’t show this again") { model.perform { try model.store.dismiss(nudge) } } }
+        .contextMenu { Button("Dismiss") { model.perform { try model.store.dismiss(nudge) } } }
     }
 }
 

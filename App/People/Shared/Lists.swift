@@ -10,7 +10,7 @@ enum PeopleFilter: String, CaseIterable, Identifiable {
         case .everyone: "Everyone"
         case .personal: "Personal"
         case .work: "Work"
-        case .unnamed: "No name yet"
+        case .unnamed: "No name"
         }
     }
 
@@ -77,7 +77,7 @@ struct SearchResultList<Link: View>: View {
     var body: some View {
         let count = results.people.count + results.notes.count + results.messages.count
         if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-            Text(count == 0 ? "Nothing found" : "\(count) result\(count == 1 ? "" : "s")").font(.system(size: 15)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 14)
+            Text(count == 0 ? "No results" : "\(count) result\(count == 1 ? "" : "s")").font(.system(size: 15)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 14)
             if !results.people.isEmpty {
                 SectionTitle("People")
                 Card {

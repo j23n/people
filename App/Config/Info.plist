@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Meetings show up in the timeline of the people you met.</string>
+	<string>Shows your meetings with people.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>The camera scans the code that adds this device to your others.</string>
+	<string>Scans the code that adds this device.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Names, numbers and birthdays come from your contacts. They are never changed.</string>
+	<string>Shows the names, numbers and birthdays from your contacts.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Face ID keeps your people and chats private.</string>
+	<string>Unlocks People.</string>
 	<key>PeopleCloud</key>
 	<string>$(PEOPLE_CLOUD)</string>
 	<key>PeopleCloudContainer</key>

@@ -25,7 +25,7 @@ struct ReviewCard: View {
 
     @ViewBuilder private func identityCard(_ identity: Identity, _ choices: [ReviewItem.Choice]) -> some View {
         title("Whose \(identity.kind == .email ? "address" : "number") is \(identity.formatted)?")
-        explain("You linked it to a different person on each device.")
+        explain("Linked to a different person on each device")
         ForEach(choices, id: \.self) { choice in
             Button {
                 model.decide(item, "\(identity.formatted) is \(choice.person.name)") { try model.store.link(identity, to: choice.person.id) }
@@ -44,7 +44,7 @@ struct ReviewCard: View {
 
     @ViewBuilder private func deletionCard(_ id: EntityID, _ heading: String, _ preview: String, _ dispute: DeletionDispute, _ person: EntityID?) -> some View {
         title(heading)
-        explain("You deleted it on \(model.deviceName(dispute.deletedOn)), but edited it on \(model.deviceName(dispute.editedOn)). We put it back until you decide.")
+        explain("Deleted on \(model.deviceName(dispute.deletedOn)), edited on \(model.deviceName(dispute.editedOn))")
         Text(preview).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.onColour)
             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
             .background(person.map { Theme.colour($0) } ?? Theme.unnamed, in: .rect(cornerRadius: 14))
@@ -58,7 +58,7 @@ struct ReviewCard: View {
 
     @ViewBuilder private func samePersonCard(_ first: Person, _ second: Person) -> some View {
         title("Is this the same person?")
-        explain("The names look alike, but no phone number or email matches. Nothing is joined until you say so, and you can undo it later.")
+        explain("Same name, but no number or email in common")
         HStack(alignment: .top, spacing: 12) {
             summary(first)
             summary(second)
@@ -86,7 +86,7 @@ struct ReviewCard: View {
 
     @ViewBuilder private func knownNameCard(_ identity: Identity, _ name: String, _ person: Person) -> some View {
         title("Does \(identity.formatted) belong to \(person.name)?")
-        explain("A calendar invitation calls this address \(name), but it isn’t in your contacts.")
+        explain("Called \(name) in a calendar invitation")
         HStack(spacing: 8) {
             Button("Yes") {
                 model.decide(item, "\(identity.formatted) is \(person.name)") { try model.store.link(identity, to: person.id) } undo: { try model.store.link(identity, to: nil) }
@@ -104,7 +104,7 @@ struct DecisionList: View {
 
     var body: some View {
         if !model.decisions.isEmpty {
-            SectionTitle("Your answers")
+            SectionTitle("Recent")
             Card {
                 ForEach(model.decisions) { decision in
                     HStack {
@@ -124,7 +124,7 @@ struct UnnamedPage: View {
     /// Called with the person once the number belongs to one.
     var onLinked: (EntityID) -> Void = { _ in }
     @Environment(AppModel.self) private var model
-    @State private var timeline: [TimelineEntry] = []
+    @State private var conversation: Conversation?
     @State private var name = ""
     @State private var isNaming = false
     @State private var isPicking = false
@@ -136,28 +136,27 @@ struct UnnamedPage: View {
                     Text(identity.formatted).font(.system(size: 30, weight: .bold)).tracking(-0.8).minimumScaleFactor(0.6).textSelection(.enabled)
                     HStack(spacing: 8) {
                         Button("New person") { isNaming = true }.buttonStyle(.pill(.primary, fills: true))
-                        Button("Someone I know") { isPicking = true }.buttonStyle(.pill(.plain, fills: true))
+                        Button("Existing person") { isPicking = true }.buttonStyle(.pill(.plain, fills: true))
                     }
                 }
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 20).padding(.bottom, 18).padding(.top, AppModel.isMac ? 28 : 108)
                 .background(Theme.unnamed)
                 VStack(spacing: 0) {
-                    SectionTitle("Between you")
-                    TimelineCard(entries: timeline, sheet: .constant(nil))
+                    HistorySection(subject: .unnamed(identity), sheet: .constant(nil), conversation: $conversation)
                 }.padding(.horizontal, 16).padding(.bottom, 32)
             }
         }
         .background(Theme.page)
         .ignoresSafeArea(edges: AppModel.isMac ? [] : .top)
-        .task(id: model.revision) { timeline = await model.timeline(.unnamed(identity)) }
+        .opensConversation($conversation)
         .alert("Who is this?", isPresented: $isNaming) {
             TextField("Name", text: $name)
             Button("Save") {
                 model.perform { onLinked(try model.store.addPerson(named: name, identities: [identity])) }
             }.disabled(name.isEmpty)
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This names the number in this app. It isn’t added to Apple Contacts.") }
+        }
         .sheet(isPresented: $isPicking) {
             PersonPicker(title: "Whose is it?") { person in
                 model.perform { try model.store.link(identity, to: person) }

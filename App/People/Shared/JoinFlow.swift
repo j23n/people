@@ -28,7 +28,7 @@ struct JoinFlow: View {
                 #else
                 EmptyView()
                 #endif
-            case .type: CodeEntry(title: "Type the code", detail: "Three groups of four, from Add a device on your other device.", action: "Continue", problem: "That isn’t a complete code. Check it for typing mistakes.", back: { step = .start }) { text in
+            case .type: CodeEntry(title: "Type the code", detail: "On your other device, open Sync and choose Add a device.", action: "Continue", problem: "Check the code and try again.", back: { step = .start }) { text in
                 guard let code = PairingCode(text) else { return false }
                 step = .waiting(code)
                 return true
@@ -45,22 +45,21 @@ struct JoinFlow: View {
 
     private var start: some View {
         ColourPage(colour: Theme.sky, symbol: AppModel.isMac ? "laptopcomputer" : "iphone") {
-            Text("Bring your people to this \(device)").font(.system(size: 34, weight: .bold)).tracking(-0.8)
-            Text("We found your encrypted data in iCloud. On a device you already use, open Sync and choose Add a device.").font(.system(size: 17))
+            Text("Add this \(device)").font(.system(size: 34, weight: .bold)).tracking(-0.8)
+            Text("On your other device, open Sync and choose Add a device.").font(.system(size: 17))
         } actions: {
             if AppModel.isMac {
                 Button("Type the code") { step = .type }.buttonStyle(.pill(.onColour, fills: true))
             } else {
                 Button("Scan a code") { step = .scan }.buttonStyle(.pill(.onColour, fills: true))
             }
-            Button("Use my recovery code") { step = .recover }.buttonStyle(.pill(.whiteOnColour, fills: true))
-            Text("No other device at hand? The recovery code works on its own.").font(.system(size: 14)).multilineTextAlignment(.center)
+            Button("Use recovery code") { step = .recover }.buttonStyle(.pill(.whiteOnColour, fills: true))
         }
     }
 
     private var recover: some View {
-        CodeEntry(title: "Enter your recovery code", detail: "Eight groups of four, from the paper you kept.", action: "Restore",
-                  problem: "That code has a mistake in it. Check each group.", back: { step = .start }) { text in
+        CodeEntry(title: "Enter your recovery code", detail: "8 groups of 4 characters", action: "Restore",
+                  problem: "Check the code and try again.", back: { step = .start }) { text in
             guard let code = RecoveryCode(text), let engine = model.engine else { return false }
             do {
                 try await engine.recover(with: code)
@@ -69,13 +68,7 @@ struct JoinFlow: View {
             } catch { model.problem = AppModel.explain(error) }
             return true
         } footer: {
-            Card {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("What comes back").fontWeight(.bold)
-                    Text("Everything that had synced: people, notes, reminders and your chat history.").foregroundStyle(Theme.muted)
-                }.padding(16)
-            }
-            Text("Lost a device for good? Remove it under Sync once you are in.").font(.system(size: 14)).foregroundStyle(Theme.muted)
+            EmptyView()
         }
     }
 }
@@ -136,7 +129,7 @@ private struct CodeEntry<Footer: View>: View {
             if isWrong { Text(problem).foregroundStyle(Theme.danger) }
             footer
             Spacer()
-            Button(isWorking ? "One moment…" : action) {
+            Button(isWorking ? "Checking…" : action) {
                 isWorking = true
                 Task {
                     isWrong = await !submit(text)
@@ -158,9 +151,8 @@ private struct WaitingPage: View {
 
     var body: some View {
         ColourPage(colour: Theme.sky, symbol: "touchid") {
-            Text("Now approve it on your other device").font(.system(size: 34, weight: .bold)).tracking(-0.8)
-            Text("It shows this \(device) as “\(AppModel.deviceName)”. Approve it there with Touch ID, Face ID or your password.").font(.system(size: 17))
-            Text("Keep both devices online. This screen moves on by itself.")
+            Text("Approve it on your other device").font(.system(size: 34, weight: .bold)).tracking(-0.8)
+            Text("This \(device) is called “\(AppModel.deviceName)” there.").font(.system(size: 17))
         } actions: {
             Button("Cancel", action: cancel).buttonStyle(.pill(.whiteOnColour, fills: true))
         }
@@ -202,8 +194,7 @@ private struct AddedPage: View {
             Spacer()
             Image(systemName: "checkmark").font(.system(size: 26, weight: .bold)).foregroundStyle(Theme.onColour)
                 .frame(width: 64, height: 64).background(Theme.green, in: .circle).accessibilityHidden(true)
-            Text("This \(device) is added").font(.system(size: 34, weight: .bold)).tracking(-0.8)
-            Text("You can use the app now. The newest chats arrive first.").font(.system(size: 17)).foregroundStyle(Theme.muted)
+            Text("\(device) added").font(.system(size: 34, weight: .bold)).tracking(-0.8)
             Card {
                 FactRow(label: "People, notes and reminders", value: model.lastSynced == nil && model.people.isEmpty ? "Loading" : "Ready")
                 ForEach(model.history.months.prefix(Self.monthsShown)) { month in
@@ -213,7 +204,7 @@ private struct AddedPage: View {
                 if !older.isEmpty { FactRow(label: "Older months", value: older.allSatisfy(\.isReady) ? "Ready" : older.contains { $0.loaded > 0 } ? "Loading" : "Waiting") }
             }
             Spacer()
-            Button("See today", action: onDone).buttonStyle(.pill(fills: true))
+            Button("Done", action: onDone).buttonStyle(.pill(fills: true))
         }
         .frame(maxWidth: 420).padding(24)
     }

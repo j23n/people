@@ -116,9 +116,9 @@ struct TodayPage: View {
     private var empty: some View {
         Card {
             VStack(alignment: .leading, spacing: 4) {
-                Text(model.people.isEmpty ? "No one here yet" : "Nothing for today").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink)
-                Text(model.people.isEmpty ? "Your people come from your Mac. Install the app there, turn on sync, and add this iPhone."
-                    : "Open someone and choose how often you want to keep in touch, and they show up here in time.").foregroundStyle(Theme.muted)
+                Text(model.people.isEmpty ? "No people yet" : "Nothing today").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink)
+                Text(model.people.isEmpty ? "Turn on sync on your Mac, then add this iPhone."
+                    : "Reminders you set for people show up here.").foregroundStyle(Theme.muted)
             }.padding(16)
         }
     }
@@ -138,7 +138,7 @@ struct TodayPage: View {
             .padding(12)
             .contextMenu {
                 Button("Later", systemImage: "clock") { model.perform { try model.store.dismiss(nudge, until: model.tomorrow) } }
-                Button("Don’t show this again", systemImage: "bell.slash") { model.perform { try model.store.dismiss(nudge) } }
+                Button("Dismiss", systemImage: "bell.slash") { model.perform { try model.store.dismiss(nudge) } }
             }
         }
     }
@@ -178,7 +178,7 @@ struct PeoplePage: View {
                     }.labelStyle(.iconOnly).frame(width: 44, height: 44).padding(.top, 12)
                 }
                 if rows.isEmpty {
-                    Text(model.people.isEmpty ? "Your people come from your Mac once sync is on." : "No one matches.").foregroundStyle(Theme.muted).padding(4)
+                    Text(model.people.isEmpty ? "No people yet" : "No results").foregroundStyle(Theme.muted).padding(4)
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { person in
@@ -247,7 +247,7 @@ struct SearchPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 PageTitle(title: "Search")
-                SearchField(prompt: "Search people, notes and chats", text: $query).padding(.top, 8)
+                SearchField(prompt: "Search", text: $query).padding(.top, 8)
                 SearchResultList(query: query, results: results) { subject, content in
                     NavigationLink(value: subject) { content }.buttonStyle(.plain)
                 }

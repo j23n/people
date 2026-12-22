@@ -61,7 +61,7 @@ struct AppLock: ViewModifier {
     private func unlock() async {
         guard !isAsking, !model.isDemo else { return }
         isAsking = true
-        isUnlocked = await DeviceOwner.confirm("See your people")
+        isUnlocked = await DeviceOwner.confirm("Unlock People")
         isAsking = false
     }
 }

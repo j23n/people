@@ -104,7 +104,7 @@ struct SyncTests {
         try mac.store.history.save([text("1", owen, "Lunch in January?", at: date(2026, 12, 1)), text("2", owen, "Hello", at: date(2026, 10, 1))])
         try await syncAll([mac, iphone])
         #expect(try iphone.store.people(now: clock.now).map(\.name) == ["Owen Achebe"])
-        #expect(try iphone.store.timeline(.person(id), now: clock.now).map(\.title) == ["Lunch in January?", "Hello"])
+        #expect(try iphone.store.timeline(.person(id), now: clock.now).entries.map(\.title) == ["Lunch in January?", "Hello"])
         #expect(try iphone.store.search("lunch").messages.count == 1)
         #expect(try await iphone.engine.historyProgress().months.map(\.id) == ["2026-12", "2026-10"])
 

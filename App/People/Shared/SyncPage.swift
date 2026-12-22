@@ -52,12 +52,12 @@ struct SyncPage: View {
 
     private var subtitle: String? {
         switch model.syncStatus {
-        case .on, .offline: model.lastSynced.map { "Last synced \(model.phrases.moment($0))" + (AppModel.isMac ? ". Encrypted on this Mac, so Apple can’t read it." : "") }
+        case .on, .offline: model.lastSynced.map { "Last synced \(model.phrases.moment($0))" }
         case let .problem(text): text
-        case .checking: "Looking for your other devices…"
-        case .unavailable: "This build has no iCloud access, so everything stays on this device."
-        case .off, .found: "Off. Everything stays on this \(AppModel.isMac ? "Mac" : "iPhone")."
-        case .removed: "Another device removed it. What it had stays here, and nothing new arrives."
+        case .checking: "Checking…"
+        case .unavailable: "Not available in this build"
+        case .off, .found: "Off"
+        case .removed: "It no longer syncs"
         }
     }
 
@@ -67,14 +67,13 @@ struct SyncPage: View {
         switch model.syncStatus {
         case .off:
             VStack(alignment: .leading, spacing: 12) {
-                Text("Have your people on your iPhone and Mac").font(.system(size: 23, weight: .bold)).tracking(-0.4)
-                Text("Everything is encrypted before it leaves this \(AppModel.isMac ? "Mac" : "iPhone"). Apple stores it in your iCloud but can’t read it.")
+                Text("Sync your iPhone and Mac").font(.system(size: 23, weight: .bold)).tracking(-0.4)
+                Text("End-to-end encrypted, through your iCloud")
                 Button("Turn on sync") { place = .recoveryCode }.buttonStyle(.pill(.onColour))
             }.colourCard(Theme.sky)
         case .found, .removed:
             VStack(alignment: .leading, spacing: 12) {
-                Text(model.syncStatus == .found ? "Your other device already syncs" : "Want it back?").font(.system(size: 23, weight: .bold)).tracking(-0.4)
-                Text("Add this \(AppModel.isMac ? "Mac" : "iPhone") with a code from it, or with your recovery code.")
+                Text(model.syncStatus == .found ? "Sync is on for another device" : "Add it again?").font(.system(size: 23, weight: .bold)).tracking(-0.4)
                 Button("Add this \(AppModel.isMac ? "Mac" : "iPhone")") { place = .join }.buttonStyle(.pill(.onColour))
             }.colourCard(Theme.sky)
         default: EmptyView()
@@ -88,7 +87,7 @@ struct SyncPage: View {
         HStack(alignment: .top, spacing: 24) {
             VStack(spacing: 14) {
                 if model.conflicts.isEmpty && model.decisions.isEmpty {
-                    Card { Text("Your devices agree about everything.").foregroundStyle(Theme.muted).padding(16) }.padding(.top, 22)
+                    Card { Text("No conflicts").foregroundStyle(Theme.muted).padding(16) }.padding(.top, 22)
                 } else {
                     if !model.conflicts.isEmpty { SectionTitle(needs(model.conflicts.count)) }
                     ForEach(model.conflicts) { ReviewCard(item: $0) }
@@ -98,7 +97,7 @@ struct SyncPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 devices
                 if !model.settled.isEmpty {
-                    SectionTitle("Settled for you")
+                    SectionTitle("Merged automatically")
                     SettledCard(changes: Array(model.settled.prefix(6)))
                 }
                 recovery.padding(.top, 18)
@@ -112,7 +111,7 @@ struct SyncPage: View {
                     Text("\(model.conflicts.count)").font(.system(size: 19, weight: .bold)).frame(width: 44, height: 44).background(.white, in: .circle)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(needs(model.conflicts.count)).font(.system(size: 18, weight: .bold))
-                        Text("Your devices disagree about \(model.conflicts.count == 1 ? "it" : "them")").font(.system(size: 15))
+                        Text("Different on your devices").font(.system(size: 15))
                     }
                     Spacer()
                 }.colourCard(Theme.orange, padding: 16)
@@ -122,24 +121,24 @@ struct SyncPage: View {
         Button("Add a device") { place = .addDevice }.buttonStyle(.pill(fills: true)).padding(.top, 10)
         Card {
             Button { place = .settled } label: {
-                FactRow(label: "Settled for you this week", value: "\(model.settled.count) edit\(model.settled.count == 1 ? "" : "s")").contentShape(.rect)
+                FactRow(label: "Merged this week", value: "\(model.settled.count) edit\(model.settled.count == 1 ? "" : "s")").contentShape(.rect)
             }.buttonStyle(.plain)
             recoveryRow
         }.padding(.top, 20)
-        Text("Encrypted before it leaves this iPhone. Apple stores it in your iCloud but can’t read it.").font(.system(size: 14)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 14)
+        Text("End-to-end encrypted").font(.system(size: 14)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 14)
         #endif
     }
 
     private func needs(_ count: Int) -> String {
         let word = NumberFormatter.localizedString(from: count as NSNumber, number: .spellOut)
-        return "\(sentence(word)) thing\(count == 1 ? " needs" : "s need") you"
+        return "\(sentence(word)) to review"
     }
 
     @ViewBuilder private var waiting: some View {
         if case .offline = model.syncStatus, model.waitingEdits > 0 {
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(model.waitingEdits) edit\(model.waitingEdits == 1 ? " is" : "s are") waiting").font(.system(size: 18, weight: .bold))
-                Text("They go out when you are back online. Everything still works here.").font(.system(size: 15))
+                Text("\(model.waitingEdits) edit\(model.waitingEdits == 1 ? "" : "s") waiting").font(.system(size: 18, weight: .bold))
+                Text("They’ll sync when you’re back online").font(.system(size: 15))
             }.colourCard(Theme.yellow, padding: 16).padding(.top, 16)
         }
     }
@@ -166,7 +165,7 @@ struct SyncPage: View {
         } else {
             (device.isThisDevice ? model.lastSynced : device.lastSynced).map {
                 "Synced " + (Calendar.current.isDate($0, inSameDayAs: model.now) ? "at \(model.phrases.time($0))" : model.phrases.moment($0))
-            } ?? "Hasn’t synced yet"
+            } ?? "Not synced yet"
         }
         return (device.importsHistory ? "Imports history. " : "") + synced
     }
@@ -212,10 +211,10 @@ private struct DevicePage: View {
                     Card {
                         FactRow(label: "Last synced", value: (device.isThisDevice ? model.lastSynced : device.lastSynced).map { sentence(model.phrases.moment($0)) } ?? "Not yet")
                         FactRow(label: "Added", value: model.phrases.long(device.addedAt) + (device.id == model.devices.min { $0.addedAt < $1.addedAt }?.id ? ", first device" : ""))
-                        if device.isMac { FactRow(label: "Imports history", value: device.importsHistory ? "Yes, only one Mac can" : "No") }
+                        if device.isMac { FactRow(label: "Imports history", value: device.importsHistory ? "Yes" : "No") }
                     }
                     if device.isMac, !device.importsHistory {
-                        Button("Let this Mac import history instead") { run { try await $0.makeImporter(id) } }.buttonStyle(.pill(.plain, fills: true)).disabled(isWorking)
+                        Button("Import history on this Mac") { run { try await $0.makeImporter(id) } }.buttonStyle(.pill(.plain, fills: true)).disabled(isWorking)
                     }
                     if !device.isThisDevice { removal(device) }
                 }
@@ -229,16 +228,13 @@ private struct DevicePage: View {
 
     @ViewBuilder private func removal(_ device: SyncDevice) -> some View {
         let kind = device.isMac ? "Mac" : "iPhone"
-        SectionTitle("Lost it or selling it?")
-        Text("Removing this \(kind) locks it out of everything you write from now on.").foregroundStyle(Theme.ink)
-        Text("It keeps the copy it already has, so erase a lost \(kind) with Find My too.").foregroundStyle(Theme.muted)
-        if device.importsHistory { Text("New messages stop arriving until another Mac takes over importing.").foregroundStyle(Theme.muted) }
+        Text("A removed \(kind) stops syncing but keeps the data it has." + (device.importsHistory ? " Another Mac has to take over importing." : "")).foregroundStyle(Theme.muted).padding(.top, 10)
         Button(isWorking ? "Removing…" : "Remove this \(kind)") { confirmsRemoval = true }.buttonStyle(.pill(.danger, fills: true)).disabled(isWorking)
             .confirmationDialog("Remove “\(device.name)”?", isPresented: $confirmsRemoval, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
                     run(asking: "Remove “\(device.name)” from your devices") { try await $0.remove(id) }
                 }
-            } message: { Text("To use it again you have to add it as a new device.") }
+            }
     }
 
     private func run(asking reason: String? = nil, _ work: @escaping (SyncEngine) async throws -> Void) {
@@ -264,8 +260,8 @@ private struct SettledPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 BackButton("Sync", action: back)
-                PageTitle(title: "Settled for you", subtitle: "Edited on two devices at once this week, and put together without asking.")
-                if model.settled.isEmpty { Text("Nothing this week.").foregroundStyle(Theme.muted).padding(4) } else { SettledCard(changes: model.settled) }
+                PageTitle(title: "Merged this week", subtitle: "Edited on two devices at once")
+                if model.settled.isEmpty { Text("Nothing this week").foregroundStyle(Theme.muted).padding(4) } else { SettledCard(changes: model.settled) }
             }.padding(16)
         }.background(Theme.page)
     }
@@ -302,7 +298,7 @@ private struct SettledCard: View {
 
     private func detail(_ change: SettledChange) -> String {
         let when = model.phrases.ago(change.at).lowercased()
-        return change.outcome == .bothKept ? "Both edits kept, \(when)" : "One shown, the other saved on \(person(change)?.firstName ?? "their")’s page, \(when)"
+        return change.outcome == .bothKept ? "Both edits kept, \(when)" : "Two versions, \(when)"
     }
 }
 
@@ -316,9 +312,9 @@ struct ReviewPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let back { BackButton("Sync", action: back) }
-                PageTitle(title: conflictsOnly ? "Your devices disagree" : "To review")
+                PageTitle(title: conflictsOnly ? "Conflicts" : "To review")
                 if items.isEmpty {
-                    Text(conflictsOnly ? "All settled." : "Every possible match has an answer. New ones appear here after each import.").foregroundStyle(Theme.muted).padding(4)
+                    Text("You’re all done!").foregroundStyle(Theme.muted).padding(4)
                 }
                 LazyVStack(spacing: 14) { ForEach(items) { ReviewCard(item: $0) } }
                 DecisionList()

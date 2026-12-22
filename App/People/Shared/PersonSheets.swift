@@ -31,7 +31,7 @@ struct PersonSheets: ViewModifier {
             case let .note(id): NoteEditor(person: person, note: id.flatMap { id in model.graph.notes[person.id]?.first { $0.id == id } })
             case .log: LogEditor(person: person)
             case .details: DetailsEditor(person: person)
-            case .merge: PersonPicker(title: "Who is \(person.firstName) the same as?", excluding: person.id) { other in
+            case .merge: PersonPicker(title: "Merge with", excluding: person.id) { other in
                 model.perform { try model.store.merge(other, into: person.id) }
             }
             case let .plan(nudge): PlanEditor(person: person, nudge: nudge, sheet: $sheet)
@@ -73,7 +73,7 @@ struct ReachList: View {
                     .font(.system(size: AppModel.isMac ? 18 : 26, weight: .bold)).tracking(-0.5).foregroundStyle(Theme.ink)
                 if let reason { Text(reason).foregroundStyle(Theme.muted).padding(.top, 2) }
                 if options.isEmpty {
-                    Text("Add a \(kind == .message ? "number or email" : "number") for \(person.firstName) in Contacts first.").foregroundStyle(Theme.muted).padding(.top, 14)
+                    Text(kind == .message ? "No number or email" : "No number").foregroundStyle(Theme.muted).padding(.top, 14)
                 } else {
                     Card { ForEach(options) { option in Button { open(option) } label: { row(option) }.buttonStyle(.plain) } }.padding(.top, 14)
                 }
@@ -128,17 +128,7 @@ struct ReachList: View {
     }
 
     private func detail(_ option: Reaching.Option) -> String {
-        let name = person.firstName
-        return switch option.channel {
-        case .message where staysHere(option), .email where staysHere(option): "Write it here." + (option.channel == lastUsed ? " Last used with \(name)" : "")
-        case .message: "Opens a new message to \(name)"
-        case .email: "Opens a new email to \(name)"
-        case .signal: "Opens your chat in Signal"
-        case .linkedin: AppModel.isMac ? "Opens \(name)’s profile in your browser" : "Opens \(name)’s profile"
-        case .phone: AppModel.isMac ? "\(option.identity.formatted), through your iPhone" : "\(option.identity.formatted). iOS asks before it dials"
-        case .facetime: "Video call"
-        default: "Voice call"
-        }
+        (option.identity.kind == .linkedin ? "Profile" : option.identity.formatted) + (option.channel == lastUsed ? ", last used" : "")
     }
 
     private func open(_ option: Reaching.Option) {
@@ -156,7 +146,7 @@ struct ReachList: View {
         // macOS answers on a background thread.
         openURL(url) { @Sendable accepted in
             Task { @MainActor in
-                if accepted { model.opened = opened } else { model.problem = "\(option.channel.name) couldn’t be opened. Is the app installed?" }
+                if accepted { model.opened = opened } else { model.problem = "Couldn’t open \(option.channel.name)" }
             }
         }
     }
@@ -197,12 +187,12 @@ struct NoteEditor: View {
     @State private var text = ""
 
     var body: some View {
-        FormSheet(title: note == nil ? "Note about \(person.firstName)" : "Edit note", action: "Save", isReady: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+        FormSheet(title: note == nil ? "New note" : "Edit note", action: "Save", isReady: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
             model.perform {
                 if let note { try model.store.setNote(note.id, text: text) } else { try model.store.addNote(text, about: person.id) }
             }
         } content: {
-            TextField("What do you want to remember?", text: $text, axis: .vertical).lineLimit(5...20)
+            TextField("Note", text: $text, axis: .vertical).lineLimit(5...20)
         }
         .onAppear { text = note?.text ?? "" }
     }
@@ -217,7 +207,7 @@ struct LogEditor: View {
     @State private var channel = Channel.inPerson
 
     var body: some View {
-        FormSheet(title: "Log time with \(person.firstName)", action: "Save") {
+        FormSheet(title: "Log interaction", action: "Save") {
             model.perform { try model.store.addNote(text, about: person.id, on: date, channel: channel) }
         } content: {
             Picker("How", selection: $channel) {
@@ -227,7 +217,7 @@ struct LogEditor: View {
                 Text("Email").tag(Channel.email)
             }
             DatePicker("When", selection: $date, in: ...Date())
-            TextField("Coffee at the harbour", text: $text, axis: .vertical).lineLimit(3...12)
+            TextField("Note", text: $text, axis: .vertical).lineLimit(3...12)
         }
     }
 }
@@ -243,8 +233,8 @@ struct PlanEditor: View {
         FormSheet(title: nudge.title, action: "Remind me") { remind() } content: {
             Section {
                 DatePicker("Day", selection: $date, in: Date()..., displayedComponents: .date).datePickerStyle(.graphical)
-            } footer: { Text("\(nudge.detail). You get a reminder on the day you pick.") }
-            Button("Add to calendar too", systemImage: "calendar.badge.plus") {
+            } footer: { Text(nudge.detail) }
+            Button("Add to calendar", systemImage: "calendar.badge.plus") {
                 remind()
                 #if os(iOS)
                 sheet = .event(date)
@@ -284,12 +274,12 @@ struct DetailsEditor: View {
                 TextField("Company", text: $organisation)
                 TextField("Job title", text: $jobTitle)
                 TextField("Home address", text: $address, axis: .vertical)
-            } footer: { Text("Changes stay in this app. Apple Contacts isn’t changed.") }
+            } footer: { Text("Apple Contacts won’t change") }
             Section {
                 Toggle("Birthday", isOn: $hasBirthday)
                 if hasBirthday {
                     DatePicker("Date", selection: $birthday, displayedComponents: .date)
-                    Toggle("The year is right", isOn: $knowsYear)
+                    Toggle("Include year", isOn: $knowsYear)
                 }
             }
             Section {

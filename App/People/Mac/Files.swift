@@ -25,9 +25,9 @@ enum Exporting {
     /// The file isn't encrypted, so this asks who is there first.
     static func save(_ format: Format, from model: AppModel) {
         Task {
-            guard await DeviceOwner.confirm("Export your people to a file that isn’t encrypted") else { return }
+            guard await DeviceOwner.confirm("Export to an unencrypted file") else { return }
             let panel = NSSavePanel()
-            panel.message = format == .vCard ? "The file isn’t encrypted." : "The file isn’t encrypted, and includes every note and message."
+            panel.message = format == .vCard ? "This file won’t be encrypted." : "This file won’t be encrypted. It includes all notes and messages."
             panel.nameFieldStringValue = format == .vCard ? "People.vcf" : "People.json"
             panel.allowedContentTypes = [format == .vCard ? .vCard : .json]
             guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -36,7 +36,7 @@ enum Exporting {
                 try await Task.detached {
                     try (format == .vCard ? Data(Export.vCards(from: store).utf8) : Export.json(from: store)).write(to: url, options: .atomic)
                 }.value
-            } catch { model.problem = "The export couldn’t be saved. \(error.localizedDescription)" }
+            } catch { model.problem = "Couldn’t save the export. \(error.localizedDescription)" }
         }
     }
 }

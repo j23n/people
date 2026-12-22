@@ -50,6 +50,10 @@ final class AppModel {
     private(set) var importReport: ImportReport?
     private(set) var importedAt: Date?
     private(set) var importedSoFar: Int?
+    /// How many messages the on-device model still has to judge. Nil when it
+    /// isn't running.
+    private(set) var signalsLeft: Int?
+    private var readsAgain = false
 
     /// Set when an edit fails, and shown as an alert.
     var problem: String?
@@ -187,10 +191,20 @@ final class AppModel {
     var phrases: Phrases { Phrases(now: now) }
     var conflicts: [ReviewItem] { review.filter(\.isConflict) }
 
-    func timeline(_ subject: PersonSummary.Subject) async -> [TimelineEntry] {
+    func timeline(_ subject: PersonSummary.Subject, limit: Int) async -> Timeline {
         let store = store, now = now
-        return await Task.detached { (try? store.timeline(subject, now: now)) ?? [] }.value
+        return await Task.detached { (try? store.timeline(subject, now: now, limit: limit)) ?? Timeline() }.value
     }
+
+    func page(of conversation: Conversation) async -> (messages: [ConversationMessage], earlier: Conversation?, later: Conversation?) {
+        let store = store
+        return await Task.detached {
+            ((try? store.messages(in: conversation)) ?? [], try? store.conversation(nextTo: conversation, later: false), try? store.conversation(nextTo: conversation, later: true))
+        }.value
+    }
+
+    /// What it was about, or nil without Apple Intelligence.
+    func topics(of conversation: Conversation) async -> String? { try? await store.topics(of: conversation, with: ModelTopicReader()) }
 
     func search(_ text: String) async -> SearchResults {
         let store = store, now = now
@@ -237,7 +251,7 @@ final class AppModel {
 
     /// Runs an edit, and shows a message if it fails.
     func perform(_ body: () throws -> Void) {
-        do { try body() } catch { problem = "That couldn’t be saved. \(error)" }
+        do { try body() } catch { problem = "Couldn’t save. \(error)" }
     }
 
     // MARK: Importing
@@ -258,9 +272,19 @@ final class AppModel {
         await sync()
     }
 
-    private func readSignals() async {
-        guard let reader = ModelSignalReader() else { return }
-        try? await store.readSignals(with: reader)
+    /// Looks for questions and plans in messages that haven't been judged yet.
+    func readSignals() async {
+        // Someone may be turned on while others are still being read.
+        guard signalsLeft == nil else { readsAgain = true; return }
+        guard !isDemo, OnDeviceModel.problem == nil else { return }
+        repeat {
+            readsAgain = false
+            signalsLeft = 0
+            try? await store.readSignals(with: ModelSignalReader(), now: now) { left in
+                Task { @MainActor in if self.signalsLeft != nil { self.signalsLeft = left } }
+            }
+        } while readsAgain
+        signalsLeft = nil
     }
 
     // MARK: Syncing
@@ -289,7 +313,7 @@ final class AppModel {
         do {
             let report = try await engine.sync { progress in Task { @MainActor in self.history = progress } }
             rejected = report.rejected
-            syncStatus = report.rejected.isEmpty ? .on : .problem("Some of what was stored could not be verified, so it was left out.")
+            syncStatus = report.rejected.isEmpty ? .on : .problem("Some synced data couldn’t be verified and was skipped.")
         } catch { syncStatus = Self.status(for: error, joined: true) }
         await refreshSyncDetails()
         #if os(iOS)
@@ -311,8 +335,8 @@ final class AppModel {
         switch error {
         case let ObjectStoreError.unavailable(reason): .offline(reason)
         case SyncError.removed: .removed
-        case SyncError.wentBackwards: .problem("Your sync data in iCloud is older than this device’s, or was deleted. Nothing here was changed.")
-        case SyncError.untrusted: .problem("The list of devices was changed by something that isn’t one of your devices. Syncing has stopped.")
+        case SyncError.wentBackwards: .problem("The sync data in iCloud was deleted, or is older than this device’s.")
+        case SyncError.untrusted: .problem("An unknown device changed the device list. Syncing has stopped.")
         default: .problem("\(error)")
         }
     }
@@ -326,17 +350,17 @@ final class AppModel {
             return true
         } catch SyncError.alreadySetUp {
             syncStatus = .found
-        } catch { problem = "Sync couldn’t start. \(Self.explain(error))" }
+        } catch { problem = "Couldn’t start sync. \(Self.explain(error))" }
         return false
     }
 
     static func explain(_ error: any Error) -> String {
         switch error {
         case let ObjectStoreError.unavailable(reason): reason + "."
-        case SyncError.wrongCode: "That isn’t the recovery code for this account."
-        case SyncError.codeExpired: "The code has expired. Show a new one."
-        case SyncError.notSetUp: "No encrypted data was found in this iCloud account."
-        case SyncError.untrusted: "The answer didn’t come from your other device."
+        case SyncError.wrongCode: "Wrong recovery code."
+        case SyncError.codeExpired: "The code has expired."
+        case SyncError.notSetUp: "No sync data in this iCloud account."
+        case SyncError.untrusted: "The reply didn’t come from your other device."
         default: "\(error)"
         }
     }

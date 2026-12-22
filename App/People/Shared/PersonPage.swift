@@ -5,10 +5,10 @@ import SwiftUI
 struct PersonPage: View {
     let id: EntityID
     @Environment(AppModel.self) private var model
-    @State private var timeline: [TimelineEntry] = []
     @State private var nudges: [Nudge] = []
     @State private var due: Date?
     @State private var sheet: PersonSheet?
+    @State private var conversation: Conversation?
 
     var body: some View {
         if let person = model.graph.person(id) {
@@ -21,8 +21,7 @@ struct PersonPage: View {
                     }
                     .padding(.horizontal, 16).padding(.top, 16)
                     VStack(spacing: 0) {
-                        SectionTitle("Between you")
-                        TimelineCard(entries: timeline, sheet: $sheet)
+                        HistorySection(subject: .person(person.id), sheet: $sheet, conversation: $conversation)
                         SectionTitle("Details")
                         DetailsCard(person: person, sheet: $sheet)
                         SectionTitle("Keep in touch")
@@ -34,17 +33,17 @@ struct PersonPage: View {
             }
             .background(Theme.page)
             .ignoresSafeArea(edges: AppModel.isMac ? [] : .top)
+            .opensConversation($conversation)
             .modifier(PersonSheets(sheet: $sheet, person: person))
             .task(id: Reload(id: id, revision: model.revision)) { await load() }
         } else {
-            ContentUnavailableView("No one here", systemImage: "person")
+            ContentUnavailableView("Person not found", systemImage: "person")
         }
     }
 
     private struct Reload: Equatable { var id: EntityID; var revision: Int }
 
     private func load() async {
-        timeline = await model.timeline(.person(id))
         let store = model.store, now = model.now, id = id
         if let result = await Task.detached(operation: { try? store.nudges(id, now: now) }).value { (nudges, due) = (result.current, result.due) }
     }
@@ -53,9 +52,9 @@ struct PersonPage: View {
         let phrases = model.phrases
         let last = model.people.first { $0.id == .person(model.graph.resolve(id) ?? id) }?.lastContact
         var text = last.map { contact in
-            phrases.days(from: contact.date, to: model.now) < 1 ? "Last spoke today." : "Spoke \(phrases.ago(contact.date).lowercased())."
-        } ?? "No contact on record yet."
-        if let due { text += due > model.now ? " Next nudge \(phrases.long(due))" : " Time to catch up" }
+            phrases.days(from: contact.date, to: model.now) < 1 ? "Last spoke today" : "Last spoke \(phrases.ago(contact.date).lowercased())"
+        } ?? "No contact yet"
+        if let due { text += due > model.now ? "\nNext reminder \(phrases.long(due))" : "\nTime to catch up" }
         return text
     }
 }
@@ -124,10 +123,8 @@ struct ReachOutcome: View {
             Card {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Did you reach \(person.firstName)?").font(.system(size: 19, weight: .bold))
-                    Text("Other apps don’t tell us. This also clears by itself once your Mac imports the message or call.")
-                        .font(.system(size: 15))
                     HStack(spacing: 8) {
-                        Button("Yes, clear it") {
+                        Button("Yes") {
                             model.perform { recorded = try model.store.recordOutreach(to: person.id, by: opened.channel) }
                             model.opened = nil
                         }.buttonStyle(.pill(.primary, fills: true))
@@ -138,10 +135,7 @@ struct ReachOutcome: View {
         } else if let recorded, model.graph.outreach[person.id]?.contains(where: { $0.id == recorded }) == true {
             Card {
                 HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Nudge cleared").font(.system(size: 19, weight: .bold))
-                        Text("The message or call joins the timeline after your Mac imports it.").font(.system(size: 15))
-                    }
+                    Text("Marked as contacted").font(.system(size: 17, weight: .bold))
                     Spacer()
                     Button("Undo") {
                         model.perform { try model.store.delete(recorded) }
@@ -151,60 +145,6 @@ struct ReachOutcome: View {
             }
         }
     }
-}
-
-struct TimelineCard: View {
-    let entries: [TimelineEntry]
-    @Binding var sheet: PersonSheet?
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if entries.isEmpty {
-            Card { Text("Messages, calls, meetings and your notes will show up here.").foregroundStyle(Theme.muted).padding(16) }
-        } else {
-            LazyVStack(spacing: 0) {
-                ForEach(entries) { entry in
-                    if entry.id != entries.first?.id { Theme.line.frame(height: 1) }
-                    row(entry)
-                }
-            }
-            .background(Theme.card)
-            .clipShape(.rect(cornerRadius: 18))
-        }
-    }
-
-    private func row(_ entry: TimelineEntry) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title).font(.system(size: AppModel.isMac ? 14 : 16, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(6)
-                Text(entry.detail).font(.system(size: AppModel.isMac ? 13 : 14)).foregroundStyle(Theme.muted)
-            }
-            Spacer(minLength: 0)
-            Text(model.phrases.days(from: entry.date, to: model.now) == 0 ? "Today" : model.phrases.short(entry.date))
-                .font(.system(size: AppModel.isMac ? 13 : 14)).foregroundStyle(Theme.muted)
-        }
-        .padding(.horizontal, 16).padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
-        .contextMenu {
-            if let entity = entry.entity {
-                if entry.kind == .note { Button("Edit note", systemImage: "pencil") { sheet = .note(entity) } }
-                Button("Delete", systemImage: "trash", role: .destructive) { model.perform { try model.store.delete(entity) } }
-            }
-            Button("Copy", systemImage: "doc.on.doc") { copyText(entry.title) }
-        }
-        .onTapGesture { if let entity = entry.entity, entry.kind == .note { sheet = .note(entity) } }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-func copyText(_ text: String) {
-    #if os(macOS)
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-    #else
-    UIPasteboard.general.string = text
-    #endif
 }
 
 private struct DetailsCard: View {
@@ -253,7 +193,7 @@ private struct DetailsCard: View {
                 ForEach(versions.dropFirst(), id: \.self) { other in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(sentence(model.deviceName(other.device))) said").font(.system(size: 14))
+                            Text("On \(model.deviceName(other.device))").font(.system(size: 14))
                             Text(text(other)).font(.system(size: 14, weight: .bold))
                         }
                         Spacer()
@@ -302,10 +242,10 @@ private struct KeepInTouchCard: View {
             Toggle(isOn: reads) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Spot questions and plans")
-                    Text("Looks at what you two write, on this device only, to remind you of an unanswered question or a plan. It sometimes guesses wrong.")
-                        .font(.system(size: 13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    Text(readingStatus).font(.system(size: 13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 }
-            }.padding(.horizontal, 16).padding(.vertical, 10)
+            }
+            .disabled(OnDeviceModel.problem != nil && !person.readsMessages).padding(.horizontal, 16).padding(.vertical, 10)
         }
         .font(.system(size: 15)).foregroundStyle(Theme.ink).tint(Theme.green)
         #if os(macOS)
@@ -316,7 +256,19 @@ private struct KeepInTouchCard: View {
     private func set(_ body: @escaping (EntityStore.Draft) throws -> Void) { model.perform { try model.store.edit(person.id, body) } }
     private var interval: Binding<Int> { .init(get: { person.intervalDays ?? 0 }, set: { value in set { try $0.set(Field.intervalDays, value) } }) }
     private var lead: Binding<Int> { .init(get: { person.birthdayLeadDays }, set: { value in set { try $0.set(Field.birthdayLeadDays, value) } }) }
-    private var reads: Binding<Bool> { .init(get: { person.readsMessages }, set: { value in set { try $0.set(Field.readsMessages, value) } }) }
+    private var reads: Binding<Bool> {
+        .init(get: { person.readsMessages }, set: { value in
+            set { try $0.set(Field.readsMessages, value) }
+            if value { Task { await model.readSignals() } }
+        })
+    }
+
+    private var readingStatus: String {
+        if let problem = OnDeviceModel.problem { return problem }
+        if person.readsMessages, let left = model.signalsLeft, left > 0 { return "Reading, \(left) message\(left == 1 ? "" : "s") left" }
+        return "Reads your last 45 days of texts on this device"
+    }
+
     private func tag(_ name: String) -> Binding<Bool> {
         .init(get: { person.tags.contains(name) }, set: { value in model.perform { try model.store.setTag(name, on: person.id, to: value) } })
     }
@@ -326,34 +278,17 @@ private struct PersonActions: View {
     let person: Person
     @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
-    @State private var confirmsExclusion = false
 
     var body: some View {
         SectionTitle("More")
         Card {
-            row("Log a coffee, visit or call") { sheet = .log }
-            row("Same as someone else…") { sheet = .merge }
+            row("Log interaction") { sheet = .log }
+            row("Merge with…") { sheet = .merge }
             ForEach(person.members.filter { $0 != person.id }, id: \.self) { member in
-                row("Separate a person joined to \(person.firstName)") { model.perform { try model.store.separate(member) } }
-            }
-            if isExcluded {
-                row("Keep messages with \(person.firstName) again") {
-                    model.perform { for identity in excluded { try model.store.include(identity) } }
-                }
-            } else {
-                Button("Stop keeping messages with \(person.firstName)", role: .destructive) { confirmsExclusion = true }
-                    .buttonStyle(.plain).font(.system(size: 15)).foregroundStyle(Theme.danger).padding(.horizontal, 16).padding(.vertical, 13)
-                    .confirmationDialog("Stop keeping messages with \(person.firstName)?", isPresented: $confirmsExclusion, titleVisibility: .visible) {
-                        Button("Erase and stop keeping", role: .destructive) {
-                            model.perform { for identity in person.identities where identity.kind != .linkedin { try model.store.exclude(identity) } }
-                        }
-                    } message: { Text("This app’s copies of your one-to-one history are erased on all your devices. The originals in Messages stay.") }
+                row("Undo merge") { model.perform { try model.store.separate(member) } }
             }
         }
     }
-
-    private var excluded: [Identity] { person.identities.filter { model.graph.exclusions.contains($0.key) } }
-    private var isExcluded: Bool { !excluded.isEmpty }
 
     private func row(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {

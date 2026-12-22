@@ -9,7 +9,7 @@ import PeopleKit
 let days = 90
 let store = try PeopleStore(path: ":memory:", key: nil)
 await Importer.requestAccess()
-FileHandle.standardError.write(Data("Reading this Mac. Nothing is saved or sent.\n".utf8))
+FileHandle.standardError.write(Data("Reading…\n".utf8))
 let report = Importer(store: store).run()
 
 for (source, problem) in report.problems.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {

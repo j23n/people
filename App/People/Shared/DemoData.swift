@@ -94,7 +94,13 @@ enum DemoData {
         add(phone(105), .message, .outgoing, date(2026, 11, 9, 9), "Happy birthday!")
         add(phone(106), .meeting, .none, date(2026, 9, 18, 11), title: "Contract handover", minutes: 60)
         add(phone(107), .facetime, .incoming, date(2026, 5, 12, 20), minutes: 31)
+        let talk = ["Did you two get home alright?", "Yes, just in time for dinner", "My legs hurt", "Mine too. Next time the short loop", "Any news on the flat?", "Two viewings this week, one by the canal", "Fingers crossed"]
+        for (index, line) in talk.enumerated() { add(phone(116), .message, index.isMultiple(of: 2) ? .outgoing : .incoming, date(2026, 11, 30, 9, index * 4), line) }
         _ = try store.history.save(items)
+        // The on-device model would find this.
+        if let lunch = items.first(where: { $0.text == "Lunch in January?" }) {
+            try store.saveSignal(MessageSignal(asksForAnswer: true, plan: .init(activity: "lunch", time: "January")), for: lunch.id)
+        }
     }
 
     /// Edits on both devices that neither knew about.

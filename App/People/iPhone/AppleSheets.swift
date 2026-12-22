@@ -93,13 +93,13 @@ struct ScanPage: View {
             Button("Cancel", action: cancel).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             Group {
                 if canScan == true { Scanner(onCode: onCode) } else if canScan == false {
-                    Text("The camera isn’t available. Type the characters instead, or allow the camera in Settings.").multilineTextAlignment(.center).padding(24)
+                    Text("Allow the camera in Settings, or type the code.").multilineTextAlignment(.center).padding(24)
                 } else { Color.clear }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.1)).clipShape(.rect(cornerRadius: 26))
-            Text("Point at the code").font(.system(size: 26, weight: .bold))
-            Text("It is on your other device, under Sync.")
-            Button("Type the characters instead", action: typeInstead).buttonStyle(.pill(.whiteOnColour, fills: true))
+            Text("Scan the code").font(.system(size: 26, weight: .bold))
+            Text("On your other device, open Sync and choose Add a device.")
+            Button("Type the code", action: typeInstead).buttonStyle(.pill(.whiteOnColour, fills: true))
         }
         .foregroundStyle(.white).padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.onColour)

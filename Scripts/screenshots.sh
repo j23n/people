@@ -9,6 +9,7 @@ screens=(
   "today|-tab today"
   "people|-tab people"
   "person|-tab people -person owen-10"
+  "conversation|-tab people -person owen-10 -conversation YES"
   "search|-tab search -query harbour"
   "review|-tab review"
   "sync|-tab sync"

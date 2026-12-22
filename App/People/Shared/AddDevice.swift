@@ -32,7 +32,7 @@ struct AddDevicePage: View {
         return layout {
             VStack(spacing: 10) {
                 QRCode(content: code.qrContent).frame(width: 220, height: 220).opacity(isExpired ? 0.1 : 1)
-                Text("No camera? Type this instead").font(.system(size: 14))
+                Text("Or type this code").font(.system(size: 14))
                 Text(code.text).font(.system(size: 20, weight: .bold, design: .monospaced)).textSelection(.enabled)
             }
             .foregroundStyle(Color(hex: 0x16181D))
@@ -42,18 +42,18 @@ struct AddDevicePage: View {
             .background(Theme.sky, in: .rect(cornerRadius: 26))
             VStack(alignment: .leading, spacing: 16) {
                 Text("Add a device").font(.system(size: 34, weight: .bold)).tracking(-0.8)
-                step(1, "Open the app on the new device, signed in to your iCloud")
-                step(2, "Choose Scan a code and point it at this screen")
-                step(3, "Approve the new device here")
+                step(1, "Open People on the new device")
+                step(2, "Scan this code")
+                step(3, "Approve it here")
                 if isExpired {
-                    Text("The code has expired.").foregroundStyle(Theme.muted)
-                    Button("Show a new code") { renew() }.buttonStyle(.pill())
+                    Text("Code expired").foregroundStyle(Theme.muted)
+                    Button("New code") { renew() }.buttonStyle(.pill())
                 } else {
-                    Text("The code works once and expires at \(model.phrases.time(offeredAt.addingTimeInterval(PairingCode.lifetime))). The secret in it never goes through iCloud.")
+                    Text("Expires at \(model.phrases.time(offeredAt.addingTimeInterval(PairingCode.lifetime)))")
                         .foregroundStyle(Theme.muted)
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
-                        Text("Waiting for the new device").fontWeight(.semibold)
+                        Text("Waiting for the new device…").fontWeight(.semibold)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(AppModel.isMac ? Theme.quiet : Theme.card, in: .rect(cornerRadius: 14))
                 }
             }
@@ -72,17 +72,15 @@ struct AddDevicePage: View {
             Image(systemName: request?.isMac == true ? "laptopcomputer" : "iphone").font(.system(size: 34, weight: .medium))
                 .frame(width: 84, height: 84).background(.white, in: .rect(cornerRadius: 24)).accessibilityHidden(true)
             if let addedName {
-                Text("\(addedName) is added").font(.system(size: 30, weight: .bold)).tracking(-0.8)
-                Text("It is loading your people now, then the newest chats.")
-                Button("Back to Sync", action: onDone).buttonStyle(.pill(.onColour))
+                Text("\(addedName) added").font(.system(size: 30, weight: .bold)).tracking(-0.8)
+                Button("Done", action: onDone).buttonStyle(.pill(.onColour))
             } else if let request {
                 Text("Add “\(request.name)”?").font(.system(size: 30, weight: .bold)).tracking(-0.8)
-                Text("It will be able to read everything: people, notes, reminders and chat history.")
+                Text("It will be able to read all your people, notes and messages.")
                 HStack(spacing: 8) {
                     Button(isApproving ? "Adding…" : "Approve", systemImage: "touchid") { approve(request) }.buttonStyle(.pill(.onColour, fills: true)).disabled(isApproving)
                     Button("Don’t add") { renew() }.buttonStyle(.pill(.whiteOnColour, fills: true)).disabled(isApproving)
                 }
-                Text("Not yours? Choose Don’t add, and it gets nothing.").font(.system(size: 14))
             }
         }
         .foregroundStyle(Theme.onColour)
@@ -99,7 +97,7 @@ struct AddDevicePage: View {
                 isExpired = true
                 return
             } catch SyncError.untrusted {
-                model.problem = "Something answered the code that isn’t your new device, so it was turned down."
+                model.problem = "An unknown device used the code. Try again with a new one."
                 renew()
                 return
             } catch { /* Offline for a moment. Keep looking until the code expires. */ }
@@ -117,7 +115,7 @@ struct AddDevicePage: View {
                 addedName = request.name
                 await model.sync()
             } catch {
-                model.problem = "“\(request.name)” wasn’t added. \(AppModel.explain(error))"
+                model.problem = "Couldn’t add “\(request.name)”. \(AppModel.explain(error))"
                 renew()
             }
         }

@@ -207,6 +207,8 @@ public final class HistoryStore: Sendable {
 
     public var count: Int { get throws { try db.query("SELECT COUNT(*) FROM items") { $0.int(0) }.first ?? 0 } }
 
+    func contains(_ id: String) throws -> Bool { try !db.query("SELECT 1 FROM items WHERE id = ?", [.text(id)]) { $0.int(0) }.isEmpty }
+
     public func names() throws -> [Identity: String] {
         Dictionary(uniqueKeysWithValues: try db.query("SELECT identity, name FROM names") { (Identity(key: $0.string(0)), $0.string(1)) })
     }
@@ -232,6 +234,22 @@ public final class HistoryStore: Sendable {
         """, identities.map { .text($0.key) } + [
             SQLValue(directOnly), SQLValue(before ?? .distantFuture), SQLValue(since ?? .distantPast), SQLValue(limit),
         ]) { Self.item($0) }
+    }
+
+    /// Everything in a group between two times, newest first.
+    func items(inGroup group: String, from start: Date, before end: Date) throws -> [HistoryItem] {
+        try db.query("SELECT \(Self.columns) FROM items WHERE grp = ? AND at >= ? AND at < ? ORDER BY at DESC, id", [.text(group), SQLValue(start), SQLValue(end)]) { Self.item($0) }
+    }
+
+    /// When the closest message in the same chat was, before or from a time.
+    func nextMessage(with identities: [Identity], group: String?, channels: Set<Channel>, later: Bool, than date: Date) throws -> Date? {
+        guard !identities.isEmpty else { return nil }
+        func marks(_ count: Int) -> String { Array(repeating: "?", count: count).joined(separator: ", ") }
+        return try db.query("""
+        SELECT i.at FROM participants p JOIN items i ON i.row = p.item
+        WHERE p.identity IN (\(marks(identities.count))) AND p.at \(later ? ">=" : "<") ? AND i.grp IS ? AND i.channel IN (\(marks(channels.count)))
+        ORDER BY p.at \(later ? "ASC" : "DESC") LIMIT 1
+        """, identities.map { .text($0.key) } + [SQLValue(date), SQLValue(group)] + channels.map { .text($0.rawValue) }) { $0.date(0) }.first
     }
 
     /// The last channel used with these identities, among the given ones.
