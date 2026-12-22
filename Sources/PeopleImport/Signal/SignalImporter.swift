@@ -1,19 +1,28 @@
 import Foundation
 import PeopleKit
 
-/// Copies Signal messages into the app: new ones from signal-cli, and older
-/// ones from the file Signal Desktop can export. Both describe a message by
-/// who sent it and when, so one that comes from both is kept once.
+/// Copies Signal messages and calls into the app: new ones from signal-cli, and
+/// older ones from the file Signal Desktop can export. Both describe a message
+/// by who sent it and when, and a call by its number, so one that comes from
+/// both is kept once.
+///
+/// The released signal-cli passes on only the calls that people make to you.
+/// Yours need the one that `Scripts/signal-cli/install.sh` builds, or an export.
+/// Group calls are left out.
 ///
 /// Disappearing and view-once messages are never saved.
 public struct SignalImporter: Sendable {
     public struct HistoryReport: Sendable, Equatable {
+        /// How many messages.
         public var added = 0
-        /// Messages that were already here.
+        public var calls = 0
+        /// Messages and calls that were already here.
         public var known = 0
         /// Lines that couldn't be understood.
         public var unreadable = 0
-        public init(added: Int = 0, known: Int = 0, unreadable: Int = 0) { (self.added, self.known, self.unreadable) = (added, known, unreadable) }
+        public init(added: Int = 0, calls: Int = 0, known: Int = 0, unreadable: Int = 0) {
+            (self.added, self.calls, self.known, self.unreadable) = (added, calls, known, unreadable)
+        }
     }
 
     /// What was learned about someone's account. People can hide their number, and it
@@ -45,10 +54,12 @@ public struct SignalImporter: Sendable {
     public func account() throws -> SignalAccount? { try store.setting("signal.account") }
 
     public func summary() throws -> SignalSummary {
-        let (count, oldest) = try store.db.query("SELECT COUNT(*), MIN(at) FROM items WHERE channel = ?", [.text(Channel.signal.rawValue)]) {
-            ($0.int(0), $0.optionalDouble(1))
-        }.first ?? (0, nil)
-        return SignalSummary(count: count, oldest: oldest.map(Date.init(timeIntervalSince1970:)), linkedAt: try store.setting("signal.linkedAt"),
+        func count(_ channel: Channel) throws -> (Int, oldest: Double?) {
+            try store.db.query("SELECT COUNT(*), MIN(at) FROM items WHERE channel = ?", [.text(channel.rawValue)]) { ($0.int(0), $0.optionalDouble(1)) }.first ?? (0, nil)
+        }
+        let messages = try count(.signal), calls = try count(.signalCall)
+        let oldest = [messages.oldest, calls.oldest].compactMap { $0 }.min()
+        return SignalSummary(count: messages.0, calls: calls.0, oldest: oldest.map(Date.init(timeIntervalSince1970:)), linkedAt: try store.setting("signal.linkedAt"),
                              updatedAt: try store.setting("signal.updatedAt"), unlinkedAt: try store.setting("signal.unlinkedAt"))
     }
 
@@ -73,6 +84,26 @@ public struct SignalImporter: Sendable {
 
     static func id(_ author: Author, _ sentAt: Int) -> String { StableID.make("signal", author.key, "\(sentAt)") }
     static func date(_ milliseconds: Int) -> Date { Date(timeIntervalSince1970: Double(milliseconds) / 1000) }
+
+    /// A call with one person. `startedAt` stands in for a number that is missing.
+    private static func call(_ id: SignalCallID?, with author: Author, _ identity: Identity, _ direction: HistoryItem.Direction, startedAt: Int, missed: Bool) -> HistoryItem {
+        let number = id.flatMap { $0.value == 0 ? nil : "\($0.value)" }
+        return HistoryItem(id: number.map { StableID.make("signal call", $0) } ?? StableID.make("signal call", author.key, "\(startedAt)"),
+                           channel: .signalCall, direction: direction, date: date(startedAt), participants: [identity], missed: missed)
+    }
+
+    /// Returns whether it's new. One that is here as missed may turn out to
+    /// have been answered, but never the other way round.
+    private func save(_ call: HistoryItem, excluding exclusions: Set<String>) throws -> Bool {
+        if var old = try store.history.item(call.id) {
+            if old.missed, !call.missed {
+                old.missed = false
+                try store.history.save([old])
+            }
+            return false
+        }
+        return try !store.isExcluded(call, by: exclusions) && store.history.save([call]) > 0
+    }
 
     private static func identity(_ account: String?, number: String?, _ known: [String: Known]) -> Identity? {
         // The number is what Contacts has, so it goes first.
@@ -133,7 +164,7 @@ public struct SignalImporter: Sendable {
             if let frame { reader.add(frame) } else { report.unreadable += 1 }
             if reader.found.count >= Self.batchSize {
                 try save(&reader, &report)
-                progress?(report.added)
+                progress?(report.added + report.calls)
             }
         }
         func readNext() throws -> Bool {
@@ -161,6 +192,8 @@ public struct SignalImporter: Sendable {
             for found in reader.found {
                 switch found {
                 case let .deleted(id): try store.history.delete([id])
+                case let .call(call):
+                    if try save(call, excluding: exclusions) { report.calls += 1 } else if try store.history.item(call.id) != nil { report.known += 1 }
                 case .message(var item, let chat, let wasEdited):
                     let old = try store.history.item(item.id)
                     // An export has no identifier for a group. One that isn't
@@ -186,6 +219,7 @@ public struct SignalImporter: Sendable {
         enum Found {
             /// `chat` is set in groups.
             case message(HistoryItem, chat: Int?, wasEdited: Bool)
+            case call(HistoryItem)
             case deleted(String)
         }
         private enum Recipient {
@@ -239,6 +273,7 @@ public struct SignalImporter: Sendable {
         }
 
         private mutating func add(_ item: SignalFrame.Item) {
+            if let call = item.updateMessage?.individualCall { return add(call, item) }
             // Exports leave disappearing messages out already. A text message
             // that Signal once handled on Android isn't Signal.
             guard item.expiresInMs?.value ?? 0 == 0, item.sms != true, item.incoming != nil || item.outgoing != nil,
@@ -266,6 +301,13 @@ public struct SignalImporter: Sendable {
             }
         }
 
+        private mutating func add(_ call: SignalFrame.Call, _ item: SignalFrame.Item) {
+            guard item.expiresInMs?.value ?? 0 == 0, let chat = chats[item.chatId.value], case let .person(author, identity) = recipients[chat],
+                  let startedAt = call.startedCallTimestamp?.value ?? item.dateSent?.value else { return }
+            found.append(.call(SignalImporter.call(call.callId, with: author, identity, call.direction == "OUTGOING" ? .outgoing : .incoming,
+                                                   startedAt: startedAt, missed: call.state.map { $0 != "ACCEPTED" } ?? false)))
+        }
+
         private func content(_ item: SignalFrame.Item) -> (text: String?, title: String?)? {
             if let message = item.standardMessage {
                 if let text = body(message.text) { return (text, nil) }
@@ -277,7 +319,7 @@ public struct SignalImporter: Sendable {
             if item.stickerMessage != nil { return (nil, "Sticker") }
             if item.contactMessage != nil { return (nil, "Contact") }
             if item.paymentNotification != nil { return (nil, "Payment") }
-            // View-once messages, calls, and notices such as a changed name.
+            // View-once messages, group calls, and notices such as a changed name.
             return nil
         }
 
@@ -298,8 +340,8 @@ public struct SignalImporter: Sendable {
 
     // MARK: New messages
 
-    /// Saves one message, or carries out an edit or deletion. Returns how many
-    /// messages were added.
+    /// Saves one message or call, or carries out an edit or deletion. Returns
+    /// how many were added.
     func save(_ envelope: SignalEnvelope, me: SignalAccount, now: Date) throws -> Int {
         try store.db.transaction {
             let source = envelope.sourceUuid?.lowercased()
@@ -307,8 +349,9 @@ public struct SignalImporter: Sendable {
             var found: [String: Known] = [:]
             if let source, source != me.aci?.lowercased(), envelope.syncMessage == nil { found[source] = Known(number: envelope.sourceNumber, name: envelope.sourceName) }
             let sent = envelope.syncMessage?.sentMessage
-            let other = sent?.destinationUuid?.lowercased()
-            if let other, other != source { found[other] = Known(number: sent?.destinationNumber) }
+            let call = envelope.syncMessage?.callEvent
+            let other = (sent?.destinationUuid ?? call?.recipientUuid)?.lowercased(), number = sent?.destinationNumber ?? call?.recipientNumber
+            if let other, other != source { found[other] = Known(number: number) }
             let before = known
             try learn(found, &known)
             if known != before { try store.setSetting("signal.known", to: known) }
@@ -317,13 +360,38 @@ public struct SignalImporter: Sendable {
                 // Notes to yourself aren't contact with anyone.
                 if let other, other == source { return 0 }
                 if let edit = sent.editMessage { return try apply(edit, by: .me, me: me, known, now: now) }
-                return try save(sent.content, by: .me, with: Self.identity(other, number: sent.destinationNumber, known), me: me, known)
+                return try save(sent.content, by: .me, with: Self.identity(other, number: number, known), me: me, known)
+            }
+            if let call {
+                guard other == nil || other != source, let event = call.event, ["ACCEPTED", "NOT_ACCEPTED"].contains(event), let identity = Self.identity(other, number: number, known) else { return 0 }
+                let new = Self.call(call.id, with: other.map(Author.account) ?? .number(identity.value), identity, call.direction == "OUTGOING" ? .outgoing : .incoming,
+                                    startedAt: call.timestamp, missed: event != "ACCEPTED")
+                return try save(new, excluding: try store.graph().exclusions) ? 1 : 0
             }
             guard let author = source.map(Author.account) ?? envelope.sourceNumber.map(Author.number) else { return 0 }
             if let edit = envelope.editMessage { return try apply(edit, by: author, me: me, known, now: now) }
+            if let call = envelope.callMessage {
+                guard source == nil || source != me.aci?.lowercased(), let identity = Self.identity(source, number: envelope.sourceNumber, known) else { return 0 }
+                return try save(call, by: author, identity, at: envelope.timestamp)
+            }
             guard let content = envelope.dataMessage else { return 0 }
             return try save(content, by: author, with: Self.identity(source, number: envelope.sourceNumber, known), me: me, known)
         }
+    }
+
+    /// Someone calls you. It counts as missed until they say that you picked up.
+    private func save(_ call: SignalEnvelope.Call, by author: Author, _ identity: Identity, at sentAt: Int?) throws -> Int {
+        if let offer = call.offerMessage, let sentAt {
+            let new = Self.call(offer.id, with: author, identity, .incoming, startedAt: sentAt, missed: true)
+            return try save(new, excluding: try store.graph().exclusions) ? 1 : 0
+        }
+        // This goes to a call that is here, or to none.
+        if let hangup = call.hangupMessage, hangup.type == "ACCEPTED", let sentAt,
+           var old = try store.history.item(Self.call(hangup.id, with: author, identity, .incoming, startedAt: sentAt, missed: false).id), old.participants == [identity] {
+            old.missed = false
+            try store.history.save([old])
+        }
+        return 0
     }
 
     private func save(_ content: SignalEnvelope.Content, by author: Author, with other: Identity?, me: SignalAccount, _ known: [String: Known]) throws -> Int {
@@ -407,6 +475,11 @@ extension SignalImporter {
 
     public var isInstalled: Bool { findTool() != nil }
 
+    /// What to run in Terminal for a newer signal-cli.
+    public var updateCommand: String {
+        findTool() == SignalCLI.ownBuild ? "~/.local/opt/people-signal-cli/install.sh" : "brew upgrade signal-cli"
+    }
+
     /// Whether signal-cli should be updated before Signal turns it away.
     public func needsUpdate(now: Date = Date()) -> Bool {
         guard let released = try? tool().releasedAt else { return false }
@@ -435,7 +508,7 @@ extension SignalImporter {
         try forget()
         guard deletingMessages else { return }
         try store.db.transaction {
-            try store.history.delete(try store.db.query("SELECT id FROM items WHERE channel = ?", [.text(Channel.signal.rawValue)]) { $0.string(0) })
+            try store.history.delete(try store.db.query("SELECT id FROM items WHERE channel IN (?, ?)", [.text(Channel.signal.rawValue), .text(Channel.signalCall.rawValue)]) { $0.string(0) })
             for key in ["signal.known", "signal.edits"] { try store.setSetting(key, to: nil as Date?) }
         }
         store.didChange()
@@ -450,7 +523,7 @@ extension SignalImporter {
         for key in ["account", "linkedAt", "updatedAt", "unlinkedAt", "groups", "peopleAt"] { try store.setSetting("signal.\(key)", to: nil as Date?) }
     }
 
-    /// Reads what is new. `progress` gets the number of new messages so far.
+    /// Reads what is new. `progress` gets the number of new messages and calls so far.
     @discardableResult
     public func update(now: Date = Date(), progress: (@Sendable (Int) -> Void)? = nil) async throws -> Int {
         let tool = try tool()

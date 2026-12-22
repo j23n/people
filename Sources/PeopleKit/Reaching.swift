@@ -30,7 +30,7 @@ public enum Reaching {
         let mobile = phones.filter { $0.value.hasPrefix("+") }
         var options: [Option] = []
         if let address = lastUsed(mobile + emails, .message) ?? mobile.first { options.append(.init(channel: .message, identity: address, url: nil)) }
-        if lastUsed(person.identities, .signal) != nil, let phone = lastUsed(mobile, .signal) ?? mobile.first, let url = signalURL(phone.value) {
+        if lastUsed(person.identities, .signal, .signalCall) != nil, let phone = lastUsed(mobile, .signal, .signalCall) ?? mobile.first, let url = signalURL(phone.value) {
             options.append(.init(channel: .signal, identity: phone, url: url))
         }
         if let phone = lastUsed(phones, .phone) ?? phones.first, let url = URL(string: "tel:\(phone.value)") {

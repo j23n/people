@@ -87,6 +87,19 @@ private func sent(_ offset: Int, _ text: String, to: String = maraAccount, numbe
 }
 private let hiking = #","groupInfo":{"groupId":"R1==","groupName":"Hiking","type":"DELIVER"}"#
 
+/// More than fits an `Int`, as about half of them are.
+private let callID = "18446744073709551611"
+private func offer(_ from: String, _ offset: Int, _ id: String = callID) -> String {
+    #"\#(from),"timestamp":\#(start + offset),"callMessage":{"offerMessage":{"id":\#(id),"type":"AUDIO_CALL","opaque":"AA=="},"iceUpdateMessages":[]}"#
+}
+private func hangup(_ from: String, _ offset: Int, _ type: String, _ id: String = callID) -> String {
+    #"\#(from),"timestamp":\#(start + offset),"callMessage":{"hangupMessage":{"id":\#(id),"type":"\#(type)","deviceId":1}}"#
+}
+/// What the patched signal-cli prints.
+private func callEvent(_ offset: Int, _ direction: String, _ event: String, _ id: String = callID, to: String = #","recipientNumber":"+12025550101","recipientUuid":"\#(maraAccount)""#) -> String {
+    #""sourceNumber":"+12025550100","sourceUuid":"\#(myAccount)","timestamp":\#(start + offset),"syncMessage":{"callEvent":{"id":\#(id),"timestamp":\#(start + offset),"type":"AUDIO_CALL","direction":"\#(direction)","event":"\#(event)"\#(to)}}"#
+}
+
 struct SignalReceiveTests {
     private let signal: SignalSetup
     init() throws { signal = try SignalSetup() }
@@ -188,8 +201,51 @@ struct SignalReceiveTests {
         #expect(try signal.items.last?.participants == [number])
     }
 
+    @Test func callsAreMissedUntilAnswered() throws {
+        #expect(try signal.receive(offer(fromMara, 0)) == 1)
+        let missed = try #require(try signal.items.first)
+        #expect(missed.channel == .signalCall && missed.direction == .incoming && missed.missed && missed.participants == [mara])
+        #expect(missed.date == SignalImporter.date(start))
+        #expect(try signal.store.history.latestDirect().isEmpty)
+        // They gave up, or someone else claims to know about it.
+        try signal.receive(hangup(fromMara, 10, "NORMAL"))
+        try signal.receive(hangup(fromHidden, 10, "ACCEPTED"))
+        #expect(try signal.items == [missed])
+        #expect(try signal.receive(hangup(fromMara, 20, "ACCEPTED")) == 0)
+        #expect(try signal.items.map(\.missed) == [false])
+        #expect(try signal.store.history.latestDirect()[mara]?.channel == .signalCall)
+        // The end of the call, and the start handed over again.
+        try signal.receive(hangup(fromMara, 9000, "NORMAL"))
+        #expect(try signal.receive(offer(fromMara, 0)) == 0)
+        #expect(try signal.items.map(\.missed) == [false])
+        #expect(try signal.items[0].date == missed.date)
+        // One that isn't here isn't made up.
+        try signal.receive(hangup(fromMara, 9000, "ACCEPTED", "5"))
+        #expect(try signal.items.count == 1)
+    }
+
+    @Test func readsCallsYouMake() throws {
+        #expect(try signal.receive(callEvent(0, "OUTGOING", "ACCEPTED")) == 1)
+        #expect(try signal.receive(callEvent(1000, "OUTGOING", "NOT_ACCEPTED", "7")) == 1)
+        let items = try signal.items
+        #expect(items.map(\.direction) == [.outgoing, .outgoing] && items.map(\.missed) == [false, true])
+        #expect(items.allSatisfy { $0.channel == .signalCall && $0.participants == [mara] })
+        // The phone reports calls to you as well.
+        try signal.receive(offer(fromMara, 2000, "8"))
+        #expect(try signal.receive(callEvent(2500, "INCOMING", "ACCEPTED", "8")) == 0)
+        #expect(try signal.items.last?.missed == false)
+        #expect(try signal.items.last?.date == SignalImporter.date(start + 2000))
+        // Group calls, and what isn't about answering.
+        try signal.receive(callEvent(3000, "OUTGOING", "ACCEPTED", "9", to: #","groupId":"R1==""#))
+        try signal.receive(callEvent(3000, "OUTGOING", "DELETE", "7"))
+        try signal.receive(callEvent(3000, "INCOMING", "OBSERVED", "10"))
+        #expect(try signal.items.count == 3)
+    }
+
     @Test func leavesOutPeopleWhoAreExcluded() throws {
         try signal.store.exclude(mara)
+        #expect(try signal.receive(offer(fromMara, 0)) == 0)
+        #expect(try signal.receive(callEvent(0, "OUTGOING", "ACCEPTED")) == 0)
         #expect(try signal.receive(message(fromMara, 0, "Hello")) == 0)
         #expect(try signal.items.isEmpty)
     }
@@ -209,6 +265,11 @@ private func line(_ chat: Int, _ author: Int, _ offset: Int, _ content: String, 
     #"{"chatItem":{"chatId":"\#(chat)","authorId":"\#(author)","dateSent":"\#(start + offset)","\#(author == 1 ? "outgoing" : "incoming")":{},\#(content)\#(extra)}}"#
 }
 private func text(_ text: String) -> String { #""standardMessage":{"text":{"body":"\#(text)"}}"# }
+
+private func call(_ chat: Int, _ offset: Int, _ state: String, _ direction: String = "INCOMING", id: String? = callID) -> String {
+    let id = id.map { #""callId":"\#($0)","# } ?? ""
+    return #"{"chatItem":{"chatId":"\#(chat)","authorId":"2","dateSent":"\#(start + offset)","directionless":{},"updateMessage":{"individualCall":{\#(id)"type":"AUDIO_CALL","direction":"\#(direction)","state":"\#(state)","startedCallTimestamp":"\#(start + offset)"}}}}"#
+}
 
 struct SignalExportTests {
     private let signal: SignalSetup
@@ -247,6 +308,39 @@ struct SignalExportTests {
         #expect(try signal.items.compactMap(\.group) == ["signal:R1==", "signal:R1=="])
         // And the other way round.
         #expect(try signal.receive(message(fromMara, 2000, "Older", hiking)) == 0)
+    }
+
+    @Test func addsCallsOnce() throws {
+        let export = try signal.export(people + [
+            call(12, 0, "ACCEPTED", "OUTGOING"), call(12, 1000, "NOT_ACCEPTED", "OUTGOING", id: "7"), call(13, 2000, "MISSED", id: nil), call(13, 3000, "ACCEPTED", id: "0"),
+            line(12, 2, 4000, text("Sorry, I was out")), #"{"chatItem":{"chatId":"14","dateSent":"\#(start)","directionless":{},"updateMessage":{"groupCall":{"callId":"9","state":"JOINED"}}}}"#,
+        ])
+        #expect(try signal.importer.importHistory(from: export) == .init(added: 1, calls: 4))
+        let items = try signal.items.filter { $0.channel == .signalCall }
+        #expect(items.map(\.direction) == [.outgoing, .outgoing, .incoming, .incoming])
+        #expect(items.map(\.missed) == [false, true, true, false])
+        #expect(items.map(\.participants) == [[mara], [mara], [hidden], [hidden]])
+        #expect(try signal.importer.summary() == SignalSummary(count: 1, calls: 4, oldest: SignalImporter.date(start)))
+        #expect(try signal.importer.importHistory(from: export) == .init(known: 5))
+        // Neither do they arrive a second time.
+        #expect(try signal.receive(callEvent(0, "OUTGOING", "ACCEPTED")) == 0)
+        try signal.importer.unlink(deletingMessages: true)
+        #expect(try signal.items.isEmpty)
+    }
+
+    @Test func callsOverlapWithReceivedOnes() throws {
+        try signal.receive(offer(fromMara, 0))
+        try signal.receive(offer(fromMara, 5000, "8"))
+        try signal.receive(hangup(fromMara, 5100, "ACCEPTED", "8"))
+        let export = try signal.export(people + [call(12, 300, "ACCEPTED"), call(12, 5000, "MISSED", id: "8")])
+        #expect(try signal.importer.importHistory(from: export) == .init(known: 2))
+        #expect(try signal.items.map(\.missed) == [false, false])
+        #expect(try signal.items[0].date == SignalImporter.date(start))
+    }
+
+    @Test func leavesOutExcludedCalls() throws {
+        try signal.store.exclude(mara)
+        #expect(try signal.importer.importHistory(from: signal.export(people + [call(12, 0, "ACCEPTED")])) == .init())
     }
 
     @Test func leavesOutWhatShouldNotLast() throws {

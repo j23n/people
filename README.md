@@ -73,15 +73,26 @@ Signal has no official way for other apps to read messages. The app uses [signal
 brew install signal-cli
 ```
 
-1. Under Accounts, choose Connect and scan the code in Signal on your iPhone. New messages arrive from then on.
-2. For older messages, open Signal on the Mac and go to Settings › Chats › Export chat history. Leave Include media off, then choose the exported folder in the app. The app deletes the export afterwards, because it isn't encrypted. Messages that are already here aren't added twice.
+1. Under Accounts, choose Connect and scan the code in Signal on your iPhone. New messages arrive from then on, and so do the calls people make to you.
+2. For older messages and calls, open Signal on the Mac and go to Settings › Chats › Export chat history. Leave Include media off, then choose the exported folder in the app. The app deletes the export afterwards, because it isn't encrypted. Messages that are already here aren't added twice.
 
 - Disappearing and view-once messages are never saved. Messages that someone deletes for everyone disappear here too.
 - The app only reads. It never sends anything through Signal.
 - Signal stops accepting versions of signal-cli after about three months. The app tells you before that. Then run `brew upgrade signal-cli`.
 - Signal unlinks a device that wasn't used for 45 days. Link it again and add a new export to fill the gap.
-- Messages you delete only for yourself stay here, and Signal calls aren't read.
+- Messages you delete only for yourself stay here.
+- Calls with one person are read too, but not how long they lasted. Group calls aren't.
 - signal-cli keeps the keys to your linked device in `~/Library/Application Support/<bundle id>/signal`, which isn't encrypted. Unlinking deletes them.
+
+#### Calls you make
+
+Your iPhone tells linked devices about these too, but signal-cli leaves them out. This builds one that doesn't:
+
+```sh
+Scripts/signal-cli/install.sh
+```
+
+It downloads the signal-cli version that Homebrew has, applies [a small change](Scripts/signal-cli/call-events.patch), and puts the result in `~/.local/opt/people-signal-cli`. The app uses that one as soon as it's there. The only other thing it installs is Java, from Homebrew. When the app asks for an update, it shows the command to run. To go back to Homebrew's signal-cli, delete that folder.
 
 ### LinkedIn
 
