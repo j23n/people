@@ -179,6 +179,11 @@ public final class HistoryStore: Sendable {
         try delete(try db.query("SELECT i.id FROM participants p JOIN items i ON i.row = p.item WHERE p.identity = ? AND i.grp IS NULL", [.text(identity.key)]) { $0.string(0) })
     }
 
+    /// Empties it, as before anything was imported.
+    func deleteAll() throws {
+        try db.transaction { try db.executeScript("DELETE FROM items; DELETE FROM names; DELETE FROM history_packs;") }
+    }
+
     public func deleteAll(inGroup group: String) throws {
         try delete(try db.query("SELECT id FROM items WHERE grp = ?", [.text(group)]) { $0.string(0) })
     }

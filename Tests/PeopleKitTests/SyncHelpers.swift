@@ -31,6 +31,8 @@ actor MemoryObjects: ObjectStore {
 
     /// Everything in the store, by name.
     var all: [String: Data] { objects }
+    func replace(with other: [String: Data]) { objects = other }
+    func add(_ other: [String: Data]) { objects.merge(other) { $1 } }
 }
 
 final class MemorySecrets: SyncKit.SecretStore, @unchecked Sendable {

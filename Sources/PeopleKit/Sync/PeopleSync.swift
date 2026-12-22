@@ -15,6 +15,10 @@ public actor PeopleSync {
     var now: Date { clock() }
     private var handingOver: Task<Void, any Error>?
     private var syncing: Task<SyncReport, any Error>?
+    var lastReport = SyncReport()
+    /// Devices removed each other, and this one can't tell whom to follow.
+    var isStuck = false
+    var keepingWhatIsHere = true
 
     init(store: PeopleStore, engine: SyncKit.SyncEngine, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.store = store
@@ -35,6 +39,8 @@ public actor PeopleSync {
     }
 
     private func handOverAll() async throws {
+        // Until this device has read what the vault has, it can't edit it.
+        guard await engine.phase != .catchingUp else { return }
         while let batch = try store.entities.nextBatch() {
             var gone: Set<SyncKit.EntityID> = []
             while true {
@@ -93,10 +99,12 @@ public actor PeopleSync {
         let last = try store.entities.lastHandedOver
         do {
             let report = try await engine.sync()
+            try remember(report)
             try await show(report)
             if try await !engine.hasUnsentEdits() { try store.entities.sent(through: last) }
             return report
         } catch {
+            isStuck = error as? SyncKit.SyncError == .keyringStalemate
             // What came before it failed is there all the same.
             try await show(engine.unhandledChanges())
             throw error
@@ -104,7 +112,7 @@ public actor PeopleSync {
     }
 
     /// Puts what other devices changed into the store.
-    private func show(_ report: SyncReport) async throws {
+    func show(_ report: SyncReport) async throws {
         guard !report.changed.isEmpty else { return try await engine.handled(report) }
         let ids = report.changed.filter { EntityID.Kind(rawValue: $0.kind) != nil }.sorted()
         for start in stride(from: 0, to: ids.count, by: 500) {
