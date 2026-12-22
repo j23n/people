@@ -51,7 +51,7 @@ Without a paid account you can still try sync: debug builds of the Mac app and a
 
 ### Email
 
-Under Accounts, add an email account with its IMAP server and a password. Gmail and iCloud need an app password. The server has to offer encrypted IMAP, usually on port 993.
+Under Accounts, choose Add email and sign in with the IMAP server and a password. Gmail and iCloud need an app password. The server has to offer encrypted IMAP, usually on port 993.
 
 The app reads the sender, recipients, date and subject of the last four years, never what an email says. It leaves out newsletters, automatic emails, drafts, spam and the trash. It opens the mailbox read-only. Passwords stay in the Keychain on that Mac.
 

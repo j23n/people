@@ -38,7 +38,7 @@ enum DemoData {
         let mine = SyncDevice(id: here.device, name: isMac ? "Mac" : "iPhone", isMac: isMac, isThisDevice: true, importsHistory: isMac, addedAt: date(2026, 12, isMac ? 20 : 21), lastSynced: synced)
         let others = SyncDevice(id: other.device, name: isMac ? "iPhone" : "Mac", isMac: !isMac, isThisDevice: false, importsHistory: !isMac, addedAt: date(2026, 12, isMac ? 21 : 20), lastSynced: synced)
         model.showDemo(devices: [mine, others], names: [mine.id: mine.name, others.id: others.name], history: history, syncedAt: synced)
-        model.mail.showDemo(MailAccount(address: "me@example.com", server: "imap.example.com", username: "me@example.com"), updatedAt: synced)
+        model.mail.showDemo(MailAccount(address: "me@example.com", server: "imap.example.com", username: "me@example.com"), MailSummary(count: 940, oldest: date(2023, 3, 3), updatedAt: synced))
         return model
     }
 
