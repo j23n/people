@@ -10,7 +10,7 @@ struct NudgeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(nudge.title).font(.system(size: 19, weight: .bold)).tracking(-0.4)
+                Text(nudge.title).font(.system(size: 19, weight: .bold)).tracking(-0.2)
                 Text(nudge.detail).font(.system(size: 15))
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
@@ -20,7 +20,7 @@ struct NudgeCard: View {
         }
         .foregroundStyle(Theme.ink)
         .padding(18)
-        .background(Theme.card, in: .rect(cornerRadius: 18))
+        .onCard()
         .contextMenu { Button("Dismiss") { model.perform { try model.store.dismiss(nudge) } } }
     }
 

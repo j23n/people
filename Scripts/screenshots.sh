@@ -22,6 +22,9 @@ screens=(
   "accounts-signal-history|-tab accounts -signal history"
   "accounts-signal-install|-tab accounts -signal install"
   "sync|-tab sync"
+  "today-dark|-tab today"
+  "person-dark|-tab people -person owen-10"
+  "log-dark|-tab log"
 )
 
 if [ "$platform" = iPhone ]; then
@@ -32,6 +35,7 @@ if [ "$platform" = iPhone ]; then
   id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
   for screen in "${screens[@]}"; do
     case ${screen%%|*} in review | accounts*) continue ;; esac
+    case ${screen%%|*} in *-dark) xcrun simctl ui "$phone" appearance dark ;; esac
     # shellcheck disable=SC2086 # the arguments are meant to be split
     xcrun simctl launch --terminate-running-process "$phone" "$id" -demo ${screen#*|} > /dev/null
     sleep 5
@@ -39,8 +43,10 @@ if [ "$platform" = iPhone ]; then
   done
 else
   for screen in "${screens[@]}"; do
+    style=()
+    case ${screen%%|*} in *-dark) style=(-AppleInterfaceStyle Dark) ;; esac
     # shellcheck disable=SC2086
-    "$app/Contents/MacOS/People" -demo ${screen#*|} &
+    "$app/Contents/MacOS/People" -demo ${screen#*|} ${style[@]+"${style[@]}"} &
     pid=$!
     sleep 5
     screencapture -x "$out/mac-${screen%%|*}.png"

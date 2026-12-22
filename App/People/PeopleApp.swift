@@ -13,13 +13,13 @@ struct PeopleApp: App {
         #if os(iOS)
         WindowGroup {
             LaunchView(launch: launch) { model in
-                PhoneRoot().modifier(AppLock()).environment(model)
+                PhoneRoot().modifier(AppLock()).environment(model).fontDesign(.rounded)
             }
         }
         #else
         Window("People", id: "main") {
             LaunchView(launch: launch) { model in
-                MacRoot().environment(model)
+                MacRoot().environment(model).fontDesign(.rounded).tint(Theme.accent)
             }
             .frame(minWidth: 900, minHeight: 560)
         }

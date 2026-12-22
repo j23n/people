@@ -17,7 +17,7 @@ struct ReviewCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Theme.card, in: .rect(cornerRadius: 18))
+        .onCard()
     }
 
     private func title(_ text: String) -> some View { Text(text).font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink) }
@@ -40,7 +40,7 @@ struct ReviewCard: View {
                     TwoLines(title: choice.person.name, detail: "On \(model.deviceName(choice.device)), \(model.phrases.moment(choice.changedAt))")
                     Spacer(minLength: 0)
                 }
-                .padding(12).background(Theme.quiet, in: .rect(cornerRadius: 14)).contentShape(.rect)
+                .padding(12).background(Theme.quiet, in: .rect(cornerRadius: 16)).contentShape(.rect)
             }.buttonStyle(.plain)
         }
         Button("Neither") { model.decide(item, "\(name(identity)) belongs to neither") { try model.store.link(identity, to: nil) } }
@@ -50,9 +50,9 @@ struct ReviewCard: View {
     @ViewBuilder private func deletionCard(_ id: EntityID, _ heading: String, _ preview: String, _ dispute: DeletionDispute, _ person: EntityID?) -> some View {
         title(heading)
         explain("Deleted on \(model.deviceName(dispute.deletedOn)), edited on \(model.deviceName(dispute.editedOn))")
-        Text(preview).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.onColour)
+        Text(preview).font(.system(size: 16, weight: .medium)).foregroundStyle((person.map { Theme.hue($0) } ?? .grey).ink)
             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            .background(person.map { Theme.colour($0) } ?? Theme.unnamed, in: .rect(cornerRadius: 14))
+            .background((person.map { Theme.hue($0) } ?? .grey).tint, in: .rect(cornerRadius: 16))
         HStack(spacing: 8) {
             Button("Keep it") { model.decide(item, "Kept “\(preview)”") { try model.store.keep(id) } }.buttonStyle(.pill(.primary, fills: true))
             Button("Delete it") {
@@ -84,7 +84,7 @@ struct ReviewCard: View {
             Text(person.name).fontWeight(.semibold).foregroundStyle(Theme.ink)
             ForEach(facts, id: \.self) { Text($0).font(.system(size: 14)).foregroundStyle(Theme.muted) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(Theme.quiet, in: .rect(cornerRadius: 14))
+        .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(Theme.quiet, in: .rect(cornerRadius: 16))
     }
 
     @ViewBuilder private func knownNameCard(_ identity: Identity, _ name: String, _ person: Person) -> some View {
@@ -201,14 +201,14 @@ private struct UnnamedCard: View {
                     if let last = person.lastContact {
                         Text(last.headline).foregroundStyle(Theme.ink).lineLimit(3)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(Theme.quiet, in: .rect(cornerRadius: 14))
+                            .background(Theme.quiet, in: .rect(cornerRadius: 16))
                     }
                 }.contentShape(.rect)
             }.buttonStyle(.plain)
             NamingForm(identity: identity)
         }
         .padding(16)
-        .background(Theme.card, in: .rect(cornerRadius: 18))
+        .onCard()
     }
 }
 
@@ -229,7 +229,7 @@ private struct NamingForm: View {
             HStack(spacing: 8) {
                 TextField("Name", text: $name).textFieldStyle(.plain).foregroundStyle(Theme.ink).autocorrectionDisabled()
                     .padding(.horizontal, 14).frame(minHeight: AppModel.isMac ? 34 : 44)
-                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.muted, lineWidth: 1) }
+                    .overlay { Capsule().strokeBorder(Theme.muted, lineWidth: 1) }
                     .onSubmit(save)
                 Button("Save", action: save).buttonStyle(.pill()).disabled(trimmed.isEmpty)
             }
@@ -281,17 +281,15 @@ struct UnnamedPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.graph.name(of: identity)).font(.system(size: 30, weight: .bold)).tracking(-0.8).minimumScaleFactor(0.6).textSelection(.enabled)
+                    Text(model.graph.name(of: identity)).font(.system(size: 30, weight: .bold)).tracking(-0.3).minimumScaleFactor(0.6).textSelection(.enabled)
                     Text(model.phrases.lastContacted(last)).font(.system(size: AppModel.isMac ? 14 : 16, weight: .medium))
                 }
-                .foregroundStyle(Theme.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20).padding(.bottom, 18).padding(.top, AppModel.isMac ? 28 : 108)
-                .background(Theme.unnamed)
+                .padding(.horizontal, 20)
+                .pageHeader(.grey)
                 VStack(spacing: 0) {
                     SectionTitle("Who is this?")
                     NamingForm(identity: identity) { navigator.replace(with: $0) } onIgnored: { navigator.leave() }
-                        .padding(16).background(Theme.card, in: .rect(cornerRadius: 18))
+                        .padding(16).onCard()
                     BetweenYou(subject: .unnamed(identity), last: last)
                 }.padding(.horizontal, 16).padding(.bottom, 32)
             }

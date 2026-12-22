@@ -146,13 +146,13 @@ private struct LinkSignal: View {
                 }
             }
             .frame(width: 240, height: 240)
-            .foregroundStyle(Theme.onColour)
-            .padding(24).background(.white, in: .rect(cornerRadius: 18))
+            .foregroundStyle(Theme.onWhite)
+            .padding(24).background(.white, in: .rect(cornerRadius: 20))
             .environment(\.colorScheme, .light)
             .padding(36)
-            .background(Theme.sky, in: .rect(cornerRadius: 26))
+            .background(Hue.plum.tint, in: .rect(cornerRadius: 30))
             VStack(alignment: .leading, spacing: 16) {
-                Text("Link Signal").font(.system(size: 34, weight: .bold)).tracking(-0.8).accessibilityAddTraits(.isHeader)
+                Text("Link Signal").font(.system(size: 34, weight: .bold)).tracking(-0.3).accessibilityAddTraits(.isHeader)
                 NumberedStep(1, "Open Signal on your iPhone")
                 NumberedStep(2, "Go to Settings, then Linked devices")
                 NumberedStep(3, "Tap Link a new device and scan this code")
@@ -199,7 +199,7 @@ private struct SignalHistory: View {
                 steps
             case let .problem(text):
                 PageTitle(title: "Add older messages")
-                Text(text).fontWeight(.semibold).colourCard(Theme.yellow, padding: 12)
+                Text(text).fontWeight(.semibold).colourCard(.yellow, padding: 12)
                 steps
             case let .reading(count):
                 PageTitle(title: "Adding messages", subtitle: count == 0 ? "This can take a few minutes" : "\(count.formatted()) so far")
@@ -251,14 +251,14 @@ private struct SignalTool: View {
             NumberedStep(1, "Open Terminal")
             NumberedStep(2, "Paste this and press Return")
             HStack {
-                Text(command).font(.system(size: 15, design: .monospaced)).textSelection(.enabled)
+                Text(command).font(.system(size: 15, design: .monospaced)).fontDesign(.monospaced).textSelection(.enabled)
                 Spacer()
                 Button(isCopied ? "Copied" : "Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(command, forType: .string)
                     isCopied = true
                 }.buttonStyle(.pill(.quiet))
-            }.padding(.leading, 16).padding(8).background(Theme.card, in: .rect(cornerRadius: 14))
+            }.padding(.leading, 16).padding(8).background(Theme.card, in: .rect(cornerRadius: 16))
             HStack(spacing: 14) {
                 Button(isUpgrade ? "Done" : "Next") {
                     model.signal.refresh()

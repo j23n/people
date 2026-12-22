@@ -22,7 +22,7 @@ struct AddDevicePage: View {
             .foregroundStyle(Theme.ink)
             .padding(AppModel.isMac ? 32 : 20)
         }
-        .background(AppModel.isMac ? Theme.card : Theme.page)
+        .background(Theme.page)
         .task(id: code.text) { await listen() }
         .onDisappear(perform: cancel)
     }
@@ -33,15 +33,15 @@ struct AddDevicePage: View {
             VStack(spacing: 10) {
                 QRCode(content: code.qrContent).frame(width: 220, height: 220).opacity(isExpired ? 0.1 : 1)
                 Text("Or type this code").font(.system(size: 14))
-                Text(code.text).font(.system(size: 20, weight: .bold, design: .monospaced)).textSelection(.enabled)
+                Text(code.text).font(.system(size: 20, weight: .bold, design: .monospaced)).fontDesign(.monospaced).textSelection(.enabled)
             }
-            .foregroundStyle(Color(hex: 0x16181D))
-            .padding(24).background(.white, in: .rect(cornerRadius: 18))
+            .foregroundStyle(Theme.onWhite)
+            .padding(24).background(.white, in: .rect(cornerRadius: 20))
             .padding(AppModel.isMac ? 40 : 20)
             .frame(maxWidth: AppModel.isMac ? 400 : .infinity)
-            .background(Theme.sky, in: .rect(cornerRadius: 26))
+            .background(Hue.plum.tint, in: .rect(cornerRadius: 30))
             VStack(alignment: .leading, spacing: 16) {
-                Text("Add a device").font(.system(size: 34, weight: .bold)).tracking(-0.8)
+                Text("Add a device").font(.system(size: 34, weight: .bold)).tracking(-0.3)
                 NumberedStep(1, "Open People on the new device")
                 NumberedStep(2, "Scan this code")
                 NumberedStep(3, "Approve it here")
@@ -54,7 +54,7 @@ struct AddDevicePage: View {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
                         Text("Waiting for the new device…").fontWeight(.semibold)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(AppModel.isMac ? Theme.quiet : Theme.card, in: .rect(cornerRadius: 14))
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(Theme.card, in: .rect(cornerRadius: 16))
                 }
             }
         }
@@ -63,22 +63,20 @@ struct AddDevicePage: View {
     private var approval: some View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: request?.isMac == true ? "laptopcomputer" : "iphone").font(.system(size: 34, weight: .medium))
-                .frame(width: 84, height: 84).background(.white, in: .rect(cornerRadius: 24)).accessibilityHidden(true)
+                .frame(width: 84, height: 84).background(Theme.raised, in: .rect(cornerRadius: 26)).accessibilityHidden(true)
             if let addedName {
-                Text("\(addedName) added").font(.system(size: 30, weight: .bold)).tracking(-0.8)
-                Button("Done", action: onDone).buttonStyle(.pill(.onColour))
+                Text("\(addedName) added").font(.system(size: 30, weight: .bold)).tracking(-0.3)
+                Button("Done", action: onDone).buttonStyle(.pill(.filled(.plum)))
             } else if let request {
-                Text("Add “\(request.name)”?").font(.system(size: 30, weight: .bold)).tracking(-0.8)
+                Text("Add “\(request.name)”?").font(.system(size: 30, weight: .bold)).tracking(-0.3)
                 Text("It will be able to read all your people, notes and messages.")
                 HStack(spacing: 8) {
-                    Button(isApproving ? "Adding…" : "Approve", systemImage: "touchid") { approve(request) }.buttonStyle(.pill(.onColour, fills: true)).disabled(isApproving)
-                    Button("Don’t add") { renew() }.buttonStyle(.pill(.whiteOnColour, fills: true)).disabled(isApproving)
+                    Button(isApproving ? "Adding…" : "Approve", systemImage: "touchid") { approve(request) }.buttonStyle(.pill(.filled(.plum), fills: true)).disabled(isApproving)
+                    Button("Don’t add") { renew() }.buttonStyle(.pill(.raised(.plum), fills: true)).disabled(isApproving)
                 }
             }
         }
-        .foregroundStyle(Theme.onColour)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(28).background(Theme.sky, in: .rect(cornerRadius: 26))
+        .colourCard(.plum, padding: 28)
     }
 
     private func listen() async {
@@ -133,7 +131,7 @@ struct NumberedStep: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Text("\(number)").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.page).frame(width: 30, height: 30).background(Theme.ink, in: .circle)
+            Text("\(number)").font(.system(size: 14, weight: .bold)).foregroundStyle(Hue.plum.ink).frame(width: 30, height: 30).background(Hue.plum.tint, in: .circle)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }.accessibilityElement(children: .combine)
     }

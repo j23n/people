@@ -48,7 +48,7 @@ struct TodayPage: View {
         .background { if let person = model.graph.person(acting) { Color.clear.modifier(PersonSheets(sheet: $sheet, person: person)) } }
     }
 
-    private func colour(_ event: Event) -> Color? { event.people.first.map(Theme.colour) }
+    private func hue(_ event: Event) -> Hue? { event.people.first.map(Theme.hue) }
     private func firstName(_ birthday: UpcomingBirthday) -> String { model.graph.person(birthday.person)?.firstName ?? birthday.name }
     private func names(_ event: Event) -> String { event.people.compactMap { model.graph.person($0)?.firstName }.formatted(.list(type: .and, width: .narrow)) }
 
@@ -70,15 +70,18 @@ struct TodayPage: View {
     }
 
     private func card(_ event: Event) -> some View {
-        let ink = colour(event) == nil ? Theme.ink : Theme.onColour
+        let person = model.graph.person(event.people.first)
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).font(.system(size: 28, weight: .bold)).tracking(-0.6)
+            HStack {
+                Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).font(.system(size: 24, weight: .bold)).tracking(-0.2)
                 Spacer()
-                if let place = event.place { Text(place).font(.system(size: 14, weight: .medium)).lineLimit(1) }
+                if let person { Avatar(person, size: 36) }
+            }.frame(minHeight: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(event.title).font(.system(size: 17, weight: .bold)).lineLimit(2)
+                if let place = event.place { Text(place).font(.system(size: 14)).lineLimit(1) }
             }
-            Text(event.title).font(.system(size: 19, weight: .bold)).lineLimit(2)
-            if let first = model.graph.person(event.people.first) {
+            if let first = person {
                 if event.people.count > 1 || !event.title.localizedCaseInsensitiveContains(first.firstName) { Text(names(event)).font(.system(size: 14, weight: .medium)) }
                 if event.lastContact != nil || event.note != nil {
                     VStack(alignment: .leading, spacing: 2) {
@@ -86,16 +89,14 @@ struct TodayPage: View {
                         if let note = event.note ?? event.lastContact?.headline { Text(note).lineLimit(2) }
                     }
                     .font(.system(size: 14))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12).background(.white, in: .rect(cornerRadius: 12)).padding(.top, 4)
+                    .padding(.top, 4)
                 }
             }
         }
-        .foregroundStyle(ink)
+        .foregroundStyle(hue(event)?.ink ?? Theme.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(colour(event) ?? Theme.card, in: .rect(cornerRadius: 20))
-        .contentShape(.rect)
+        .onCard(hue(event)?.tint ?? Theme.card, radius: 22, hasShadow: hue(event) == nil)
     }
 
     @ViewBuilder private var week: some View {
@@ -104,17 +105,16 @@ struct TodayPage: View {
         SectionTitle("Next 7 days")
         HStack(alignment: .top, spacing: 0) {
             ForEach(days, id: \.self) { day in
-                if day != days.first { Theme.line.frame(width: 1) }
                 VStack(alignment: .leading, spacing: 5) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(model.phrases.weekday(day)).font(.system(size: 13)).foregroundStyle(Theme.muted)
                         Text("\(Calendar.current.component(.day, from: day))").font(.system(size: 19, weight: .bold))
                     }.padding(.horizontal, 6).padding(.bottom, 4).accessibilityElement(children: .combine)
                     ForEach(model.agenda.birthdays.filter { Calendar.current.isDate($0.date, inSameDayAs: day) }) { birthday in
-                        chip("Birthday", firstName(birthday) + (birthday.age.map { " \($0)" } ?? ""), Theme.colour(birthday.person), birthday.person)
+                        chip("Birthday", firstName(birthday) + (birthday.age.map { " \($0)" } ?? ""), Theme.hue(birthday.person), birthday.person)
                     }
                     ForEach(model.agenda.events.filter { Calendar.current.isDate($0.date, inSameDayAs: day) }) { event in
-                        chip((event.isAllDay ? "" : model.phrases.time(event.date) + " ") + event.title, names(event), colour(event), event.people.first)
+                        chip((event.isAllDay ? "" : model.phrases.time(event.date) + " ") + event.title, names(event), hue(event), event.people.first)
                     }
                 }
                 .padding(5).padding(.vertical, 6)
@@ -123,19 +123,19 @@ struct TodayPage: View {
         }
         .foregroundStyle(Theme.ink)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Theme.card, in: .rect(cornerRadius: 18))
+        .onCard()
     }
 
-    private func chip(_ title: String, _ detail: String, _ colour: Color?, _ person: EntityID?) -> some View {
+    private func chip(_ title: String, _ detail: String, _ hue: Hue?, _ person: EntityID?) -> some View {
         Button { if let person { navigator.open(.person(person)) } } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).fontWeight(.semibold).lineLimit(3)
                 if !detail.isEmpty { Text(detail).lineLimit(1) }
             }
-            .font(.system(size: 12)).foregroundStyle(colour == nil ? Theme.ink : Theme.onColour)
+            .font(.system(size: 12)).foregroundStyle(hue?.ink ?? Theme.ink)
             .padding(.horizontal, 7).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(colour ?? Theme.quiet, in: .rect(cornerRadius: 9))
+            .background(hue?.tint ?? Theme.quiet, in: .rect(cornerRadius: 11))
             .contentShape(.rect)
         }.buttonStyle(.plain).help(title)
     }
@@ -153,7 +153,7 @@ struct TodayPage: View {
                                 TwoLines(title: person.firstName, detail: ago(person.id) ?? "Never")
                                 Spacer(minLength: 0)
                             }
-                            .lineLimit(1).padding(12).background(Theme.card, in: .rect(cornerRadius: 16)).contentShape(.rect)
+                            .lineLimit(1).padding(12).onCard(radius: 22)
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -182,16 +182,18 @@ struct TodayPage: View {
             Card {
                 ForEach(birthdays) { birthday in
                     let isSoon = model.phrases.days(from: model.now, to: birthday.date) <= 1
+                    let hue = Theme.hue(birthday.person)
                     Button { navigator.open(.person(birthday.person)) } label: {
                         HStack(spacing: 10) {
-                            Circle().fill(isSoon ? .white : Theme.colour(birthday.person)).frame(width: 12, height: 12).accessibilityHidden(true)
+                            Avatar(initials: model.graph.person(birthday.person)?.initials ?? "", hue: hue, size: 30)
                             Text(birthday.name + (birthday.age.map { ", \($0)" } ?? "")).fontWeight(.semibold).lineLimit(1)
                             Spacer(minLength: 8)
-                            Text(model.phrases.ahead(birthday.date)).fontWeight(isSoon ? .bold : .regular).foregroundStyle(isSoon ? Theme.onColour : Theme.muted)
+                            Text(model.phrases.ahead(birthday.date)).fontWeight(isSoon ? .bold : .regular).foregroundStyle(isSoon ? hue.ink : Theme.muted)
                         }
-                        .foregroundStyle(isSoon ? Theme.onColour : Theme.ink)
-                        .padding(.horizontal, 16).padding(.vertical, isSoon ? 13 : 10)
-                        .background(isSoon ? Theme.colour(birthday.person) : .clear)
+                        .foregroundStyle(isSoon ? hue.ink : Theme.ink)
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .background(isSoon ? hue.tint : .clear, in: .rect(cornerRadius: 18))
+                        .padding(.horizontal, 6)
                         .contentShape(.rect)
                     }.buttonStyle(.plain)
                 }
@@ -219,15 +221,15 @@ struct TodayPage: View {
 
     private func row(_ event: Event) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).fontWeight(.semibold).foregroundStyle(Theme.ink)
-                Text(model.phrases.ahead(event.date)).font(.system(size: 14)).foregroundStyle(Theme.muted)
-            }.lineLimit(1).minimumScaleFactor(0.8).frame(width: 74, alignment: .leading)
-            if let person = model.graph.person(event.people.first) { Avatar(person, size: 40) } else {
-                Image(systemName: "calendar").frame(width: 40, height: 40).background(Theme.quiet, in: .circle).foregroundStyle(Theme.ink).accessibilityHidden(true)
+            if let person = model.graph.person(event.people.first) { Avatar(person) } else {
+                Image(systemName: "calendar").frame(width: 44, height: 44).background(Hue.grey.tint, in: .circle).foregroundStyle(Hue.grey.ink).accessibilityHidden(true)
             }
             TwoLines(title: event.title, detail: event.place ?? names(event)).lineLimit(1)
             Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).fontWeight(.semibold).foregroundStyle(Theme.ink)
+                Text(model.phrases.ahead(event.date)).font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }.fixedSize()
         }.padding(.horizontal, 14).padding(.vertical, 9).contentShape(.rect)
     }
 
@@ -243,10 +245,9 @@ struct TodayPage: View {
                             Text(model.phrases.ahead(birthday.date))
                             Text(birthday.age.map { "turns \($0)" } ?? " ")
                         }
-                        .font(.system(size: 14, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(Theme.onColour)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        .background(Theme.colour(birthday.person), in: .rect(cornerRadius: 16))
-                        .contentShape(.rect)
+                        .font(.system(size: 14, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(Theme.hue(birthday.person).ink)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                        .onCard(Theme.hue(birthday.person).tint, radius: 22, hasShadow: false)
                     }.buttonStyle(.plain)
                 }
             }
@@ -310,31 +311,32 @@ struct TodayPage: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(model.people.isEmpty ? "No people yet" : "You’re all done!").fontWeight(.semibold).foregroundStyle(Theme.ink)
                 if model.people.isEmpty, !AppModel.isMac { Text("Turn on sync on your Mac, then add this iPhone.").foregroundStyle(Theme.muted) }
-            }.padding(16)
+            }.padding(.horizontal, 16).padding(.vertical, 10)
         }
     }
 
     private func main(_ item: Item, _ nudge: Nudge, _ person: Person) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let hue = Theme.hue(person.id)
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Button { navigator.open(.person(person.id)) } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(item.title).font(.system(size: 20, weight: .bold)).tracking(-0.4)
+                        Text(item.title).font(.system(size: 20, weight: .bold)).tracking(-0.2)
                         Text(item.detail).font(.system(size: 15))
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                 }.buttonStyle(.plain)
-                tick(item)
+                tick(item, hue.ink)
             }
             HStack(spacing: 8) {
                 let choice = choice(nudge.action)
-                Button(choice.title) { open(choice.sheet, for: person.id) }.buttonStyle(.pill(.onColour, fills: true))
+                Button(choice.title) { open(choice.sheet, for: person.id) }.buttonStyle(.pill(.filled(hue), fills: true))
                     .reachPopover(choice.sheet == .call ? .call : .message, person: person, sheet: choosing(for: person.id))
-                Button("Tomorrow") { putOff(nudge) }.buttonStyle(.pill(.whiteOnColour, fills: true))
+                Button("Tomorrow") { putOff(nudge) }.buttonStyle(.pill(.raised(hue), fills: true))
             }
         }
-        .foregroundStyle(Theme.onColour)
-        .padding(16)
-        .background(Theme.colour(person.id), in: .rect(cornerRadius: 20))
+        .foregroundStyle(hue.ink)
+        .padding(18)
+        .onCard(hue.tint, hasShadow: false)
         .contextMenu { if nudge.action == .pickDate { Button("Pick a date", systemImage: "calendar") { open(.plan(nudge), for: person.id) } } }
     }
 
@@ -365,10 +367,10 @@ struct TodayPage: View {
         }
     }
 
-    private func tick(_ item: Item) -> some View {
+    private func tick(_ item: Item, _ ink: Color = Theme.accent) -> some View {
         Button { finish(item) } label: {
-            Image(systemName: "circle").font(.system(size: 26, weight: .medium)).frame(width: AppModel.isMac ? 30 : 44, height: AppModel.isMac ? 30 : 44).contentShape(.rect)
-        }.buttonStyle(.plain).foregroundStyle(item.id == items.first?.id && item.nudge != nil ? Theme.onColour : Theme.ink).accessibilityLabel("Done")
+            Image(systemName: "circle").font(.system(size: 26, weight: .light)).frame(width: AppModel.isMac ? 30 : 44, height: AppModel.isMac ? 30 : 44).contentShape(.rect)
+        }.buttonStyle(.plain).foregroundStyle(ink).accessibilityLabel("Done")
     }
 
     private func open(_ sheet: PersonSheet, for person: EntityID) { (acting, self.sheet) = (person, sheet) }

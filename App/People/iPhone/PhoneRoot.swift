@@ -18,7 +18,7 @@ struct PhoneRoot: View {
             Tab("Log", systemImage: "list.bullet", value: Tabs.log) { Pages { LogPage() } }
             Tab("Sync", systemImage: "lock", value: Tabs.sync) { SyncPage() }.badge(model.conflicts.count)
         }
-        .tint(Theme.ink)
+        .tint(Theme.accent)
         .problemAlert($model.problem)
         .fullScreenCover(isPresented: $isJoining) {
             JoinFlow {
@@ -27,7 +27,7 @@ struct PhoneRoot: View {
             }
             .problemAlert($model.problem)
             .overlay(alignment: .topTrailing) {
-                if model.syncStatus == .found { Button("Not now") { isJoining = false }.fontWeight(.semibold).foregroundStyle(Theme.onColour).padding(20) }
+                if model.syncStatus == .found { Button("Not now") { isJoining = false }.fontWeight(.semibold).foregroundStyle(Hue.plum.ink).padding(20) }
             }
         }
         .onChange(of: model.syncStatus, initial: true) { _, status in

@@ -76,7 +76,7 @@ struct BetweenYou: View {
                     Text(summary ?? last.headline).font(.system(size: AppModel.isMac ? 14 : 16, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(5)
                     Text(amount).font(.system(size: 14)).foregroundStyle(Theme.muted)
                     Button("See everything") { navigator.open(.history(subject)) }.buttonStyle(.pill(.quiet, fills: true)).padding(.top, 6)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 10)
             }
             .task(id: Key(subject: subject, revision: model.revision)) {
                 amount = await model.contactThisYear(subject)
@@ -98,7 +98,7 @@ private struct GroupsSection: View {
             ForEach(model.graph.groups, id: \.self) { group in
                 let isMember = person.tags.contains(group)
                 Button(PeopleGraph.title(ofGroup: group)) { model.perform { try model.store.setMember(person.id, of: group, to: !isMember) } }
-                    .buttonStyle(.pill(isMember ? .primary : .plain)).accessibilityAddTraits(isMember ? .isSelected : [])
+                    .buttonStyle(.pill(isMember ? .marked(Theme.hue(person.id)) : .plain)).accessibilityAddTraits(isMember ? .isSelected : [])
             }
             Button("Group", systemImage: "plus") { isAdding = true }.buttonStyle(.pill(.plain))
         }
@@ -127,15 +127,15 @@ private struct NotesSection: View {
                             Text(model.phrases.short(note.date)).font(.system(size: 13)).foregroundStyle(Theme.muted)
                         }
                         .font(.system(size: AppModel.isMac ? 14 : 16))
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12).contentShape(.rect)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 9).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { model.perform { try model.store.delete(note.id) } } }
                 }
                 if notes.count > Self.few, !showsAll {
                     Button { showsAll = true } label: {
-                        Text("Show all \(notes.count)").fontWeight(.semibold).foregroundStyle(Theme.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12).contentShape(.rect)
+                        Text("Show all \(notes.count)").fontWeight(.semibold).foregroundStyle(Theme.accent)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 9).contentShape(.rect)
                     }.buttonStyle(.plain).font(.system(size: 15))
                 }
             }
@@ -150,12 +150,17 @@ private struct PersonHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(person.name)
-                .font(.system(size: AppModel.isMac ? 34 : 44, weight: .bold)).tracking(-1.4)
-                .lineLimit(3).minimumScaleFactor(0.6)
-                .accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(.system(size: AppModel.isMac ? 14 : 16, weight: .medium)).padding(.top, 4)
-            if let role { Text(role).font(.system(size: 14)).padding(.top, 2) }
+            HStack(spacing: AppModel.isMac ? 14 : 16) {
+                Avatar(person, size: AppModel.isMac ? 60 : 76)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(person.name)
+                        .font(.system(size: AppModel.isMac ? 24 : 30, weight: .bold)).tracking(-0.3)
+                        .lineLimit(3).minimumScaleFactor(0.6)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(subtitle).font(.system(size: AppModel.isMac ? 14 : 15))
+                    if let role { Text(role).font(.system(size: 14)) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(spacing: 8) {
                 button("Message", "bubble.left") { sheet = .message }
                     .reachPopover(.message, person: person, sheet: $sheet)
@@ -163,13 +168,10 @@ private struct PersonHeader: View {
                     .reachPopover(.call, person: person, sheet: $sheet)
                 button("Add note", "pencil") { sheet = .note(nil) }
             }
-            .padding(.top, 16)
+            .padding(.top, 18)
         }
-        .foregroundStyle(Theme.onColour)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20).padding(.bottom, 18)
-        .padding(.top, AppModel.isMac ? 28 : 108)
-        .background(Theme.colour(person.id))
+        .padding(.horizontal, AppModel.isMac ? 16 : 20)
+        .pageHeader(Theme.hue(person.id))
     }
 
     private var role: String? {
@@ -184,10 +186,20 @@ private struct PersonHeader: View {
                 Text(title).font(.system(size: AppModel.isMac ? 12 : 14, weight: .semibold))
             }
             .frame(maxWidth: .infinity, minHeight: AppModel.isMac ? 52 : 62)
-            .background(.white, in: .rect(cornerRadius: 16))
+            .background(Theme.raised, in: .rect(cornerRadius: 20))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+    }
+}
+
+extension View {
+    /// The top of a page about one person, in their colour up to the edges.
+    func pageHeader(_ hue: Hue) -> some View {
+        self.foregroundStyle(hue.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 20).padding(.top, AppModel.isMac ? 28 : 108)
+            .background(hue.tint, in: .rect(bottomLeadingRadius: AppModel.isMac ? 28 : 36, bottomTrailingRadius: AppModel.isMac ? 28 : 36))
     }
 }
 
@@ -209,7 +221,7 @@ struct ReachOutcome: View {
                         }.buttonStyle(.pill(.primary, fills: true))
                         Button("Not yet") { model.opened = nil }.buttonStyle(.pill(.quiet, fills: true))
                     }.padding(.top, 8)
-                }.padding(16)
+                }.padding(.horizontal, 16).padding(.vertical, 10)
             }
         } else if let recorded, model.graph.outreach[person.id]?.contains(where: { $0.id == recorded }) == true {
             Card {
@@ -220,7 +232,7 @@ struct ReachOutcome: View {
                         model.perform { try model.store.delete(recorded) }
                         self.recorded = nil
                     }.buttonStyle(.pill(.quiet))
-                }.padding(16)
+                }.padding(.horizontal, 16).padding(.vertical, 6)
             }
         }
     }
@@ -251,8 +263,8 @@ private struct DetailsCard: View {
             }
             ForEach([Field.name, Field.organisation, Field.jobTitle].filter { person.conflicts[$0] != nil }, id: \.self) { conflict(name($0), $0) }
             Button("Edit details") { sheet = .details }
-                .buttonStyle(.plain).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-                .padding(.horizontal, 16).padding(.vertical, 13)
+                .buttonStyle(.plain).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.accent)
+                .padding(.horizontal, 16).padding(.vertical, 11)
         }
     }
 
@@ -280,11 +292,11 @@ private struct DetailsCard: View {
                             Text(text(other)).font(.system(size: 14, weight: .bold))
                         }
                         Spacer()
-                        Button("Use this") { model.perform { try model.store.use(other, for: key, of: person.id) } }.buttonStyle(.pill(.onColour))
+                        Button("Use this") { model.perform { try model.store.use(other, for: key, of: person.id) } }.buttonStyle(.pill(.filled(Theme.hue(person.id))))
                     }
-                    .foregroundStyle(Theme.onColour)
+                    .foregroundStyle(Theme.hue(person.id).ink)
                     .padding(12)
-                    .background(Theme.colour(person.id).mix(with: .white, by: 0.7), in: .rect(cornerRadius: 14))
+                    .background(Theme.hue(person.id).tint, in: .rect(cornerRadius: 16))
                     .padding(.horizontal, 12).padding(.bottom, 12)
                 }
             }
@@ -328,7 +340,7 @@ private struct KeepInTouchCard: View {
             }
             .disabled(OnDeviceModel.problem != nil && !person.readsMessages).padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .font(.system(size: 15)).foregroundStyle(Theme.ink).tint(Theme.green)
+        .font(.system(size: 15)).foregroundStyle(Theme.ink).tint(Theme.accent)
         #if os(macOS)
         .toggleStyle(.switch)
         #endif
@@ -371,6 +383,6 @@ private struct PersonActions: View {
         Button(action: action) {
             Text(title).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }
-        .buttonStyle(.plain).font(.system(size: 15)).foregroundStyle(Theme.ink).padding(.horizontal, 16).padding(.vertical, 13)
+        .buttonStyle(.plain).font(.system(size: 15)).foregroundStyle(Theme.ink).padding(.horizontal, 16).padding(.vertical, 11)
     }
 }

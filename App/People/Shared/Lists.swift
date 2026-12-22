@@ -13,8 +13,8 @@ struct SearchField: View {
                 Button("Clear", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.muted)
             }
         }
-        .padding(.horizontal, 12).frame(minHeight: AppModel.isMac ? 34 : 44)
-        .background(Theme.muted.opacity(0.14), in: .rect(cornerRadius: 12))
+        .padding(.horizontal, 14).frame(minHeight: AppModel.isMac ? 34 : 44)
+        .background(Theme.card, in: .capsule)
     }
 }
 
@@ -73,10 +73,9 @@ struct SearchResultList: View {
             SectionTitle(title)
             LazyVStack(spacing: 0) {
                 ForEach(hits) { hit in
-                    if hit.id != hits.first?.id { Theme.line.frame(height: 1) }
                     if let person = hit.person { Button { navigator.open(.subject(person)) } label: { row(hit) }.buttonStyle(.plain) } else { row(hit) }
                 }
-            }.background(Theme.card).clipShape(.rect(cornerRadius: 18))
+            }.padding(.vertical, 6).onCard(hasShadow: false)
         }
     }
 
@@ -106,7 +105,7 @@ func marked(_ text: String, _ query: String) -> AttributedString {
     for word in query.split(separator: " ") {
         var start = result.startIndex
         while let range = result[start...].range(of: String(word), options: [.caseInsensitive, .diacriticInsensitive]) {
-            result[range].backgroundColor = Theme.yellow.opacity(0.55)
+            result[range].backgroundColor = Hue.yellow.mid
             start = range.upperBound
         }
     }

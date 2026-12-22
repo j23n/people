@@ -135,8 +135,8 @@ struct MailForm: View {
     }
 
     @ViewBuilder private var form: some View {
-        Text(start.isKnown ? "Sign in again" : "Add email").font(.system(size: 23, weight: .bold)).tracking(-0.4).padding([.horizontal, .top], 20)
-        if let problem { Text(problem).fontWeight(.semibold).colourCard(Theme.yellow, padding: 12).padding([.horizontal, .top], 20) }
+        Text(start.isKnown ? "Sign in again" : "Add email").font(.system(size: 23, weight: .bold)).tracking(-0.2).padding([.horizontal, .top], 20)
+        if let problem { Text(problem).fontWeight(.semibold).colourCard(.yellow, padding: 12).padding([.horizontal, .top], 20) }
         Form {
             Section {
                 TextField("Email", text: $address, prompt: Text("you@example.com")).disabled(start.isKnown)
@@ -182,7 +182,7 @@ struct MailForm: View {
 
     private func arriving(_ account: MailAccount) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("You’re signed in").font(.system(size: 23, weight: .bold)).tracking(-0.4)
+            Text("You’re signed in").font(.system(size: 23, weight: .bold)).tracking(-0.2)
             switch model.mail.status[account.id] ?? .idle {
             case let .reading(count):
                 Text(count == 0 ? "Looking for emails…" : "\(count.formatted()) emails so far").foregroundStyle(Theme.muted)

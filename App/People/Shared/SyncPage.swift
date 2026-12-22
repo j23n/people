@@ -67,15 +67,15 @@ struct SyncPage: View {
         switch model.syncStatus {
         case .off:
             VStack(alignment: .leading, spacing: 12) {
-                Text("Sync your iPhone and Mac").font(.system(size: 23, weight: .bold)).tracking(-0.4)
+                Text("Sync your iPhone and Mac").font(.system(size: 23, weight: .bold)).tracking(-0.2)
                 Text("End-to-end encrypted, through your iCloud")
-                Button("Turn on sync") { place = .recoveryCode }.buttonStyle(.pill(.onColour))
-            }.colourCard(Theme.sky)
+                Button("Turn on sync") { place = .recoveryCode }.buttonStyle(.pill(.filled(.plum)))
+            }.colourCard(.plum)
         case .found, .removed:
             VStack(alignment: .leading, spacing: 12) {
-                Text(model.syncStatus == .found ? "Sync is on for another device" : "Add it again?").font(.system(size: 23, weight: .bold)).tracking(-0.4)
-                Button("Add this \(AppModel.isMac ? "Mac" : "iPhone")") { place = .join }.buttonStyle(.pill(.onColour))
-            }.colourCard(Theme.sky)
+                Text(model.syncStatus == .found ? "Sync is on for another device" : "Add it again?").font(.system(size: 23, weight: .bold)).tracking(-0.2)
+                Button("Add this \(AppModel.isMac ? "Mac" : "iPhone")") { place = .join }.buttonStyle(.pill(.filled(.plum)))
+            }.colourCard(.plum)
         default: EmptyView()
         }
     }
@@ -87,7 +87,7 @@ struct SyncPage: View {
         HStack(alignment: .top, spacing: 24) {
             VStack(spacing: 14) {
                 if model.conflicts.isEmpty && model.decisions.isEmpty {
-                    Card { Text("No conflicts").foregroundStyle(Theme.muted).padding(16) }.padding(.top, 22)
+                    Card { Text("No conflicts").foregroundStyle(Theme.muted).padding(.horizontal, 16).padding(.vertical, 10) }.padding(.top, 22)
                 } else {
                     if !model.conflicts.isEmpty { SectionTitle(needs(model.conflicts.count)) }
                     ForEach(model.conflicts) { ReviewCard(item: $0) }
@@ -108,13 +108,13 @@ struct SyncPage: View {
         if !model.conflicts.isEmpty {
             Button { place = .review } label: {
                 HStack(spacing: 14) {
-                    Text("\(model.conflicts.count)").font(.system(size: 19, weight: .bold)).frame(width: 44, height: 44).background(.white, in: .circle)
+                    Text("\(model.conflicts.count)").font(.system(size: 19, weight: .bold)).frame(width: 44, height: 44).background(Theme.raised, in: .circle)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(needs(model.conflicts.count)).font(.system(size: 18, weight: .bold))
                         Text("Different on your devices").font(.system(size: 15))
                     }
                     Spacer()
-                }.colourCard(Theme.orange, padding: 16)
+                }.colourCard(.orange, padding: 16)
             }.buttonStyle(.plain).padding(.top, 16)
         }
         devices
@@ -139,7 +139,7 @@ struct SyncPage: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(model.waitingEdits) edit\(model.waitingEdits == 1 ? "" : "s") waiting").font(.system(size: 18, weight: .bold))
                 Text("They’ll sync when you’re back online").font(.system(size: 15))
-            }.colourCard(Theme.yellow, padding: 16).padding(.top, 16)
+            }.colourCard(.yellow, padding: 16).padding(.top, 16)
         }
     }
 
@@ -149,8 +149,8 @@ struct SyncPage: View {
             ForEach(model.devices) { device in
                 Button { place = .device(device.id) } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: device.isMac ? "laptopcomputer" : "iphone").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.ink)
-                            .frame(width: 40, height: 40).background(Theme.quiet, in: .rect(cornerRadius: 12))
+                        Image(systemName: device.isMac ? "laptopcomputer" : "iphone").font(.system(size: 18, weight: .medium)).foregroundStyle(Hue.plum.ink)
+                            .frame(width: 40, height: 40).background(Hue.plum.tint, in: .rect(cornerRadius: 14))
                         TwoLines(title: device.isThisDevice ? "This \(device.isMac ? "Mac" : "iPhone")" : device.name, detail: detail(device))
                         Spacer(minLength: 0)
                     }.padding(.horizontal, 14).padding(.vertical, 12).contentShape(.rect)
@@ -177,9 +177,9 @@ struct SyncPage: View {
 }
 
 extension View {
-    func colourCard(_ colour: Color, padding: CGFloat = 20) -> some View {
-        self.foregroundStyle(Theme.onColour).frame(maxWidth: .infinity, alignment: .leading).padding(padding)
-            .background(colour, in: .rect(cornerRadius: 22)).contentShape(.rect)
+    func colourCard(_ hue: Hue, padding: CGFloat = 20) -> some View {
+        self.foregroundStyle(hue.ink).frame(maxWidth: .infinity, alignment: .leading).padding(padding)
+            .onCard(hue.tint, hasShadow: false)
     }
 }
 
