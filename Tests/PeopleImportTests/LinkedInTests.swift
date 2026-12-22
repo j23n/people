@@ -18,6 +18,8 @@ private final class FakeLinkedIn: @unchecked Sendable {
     var domains: [String: [[[String: String]]]] = [:]
     var changes: [String] = []
     var member: String? = "urn:li:person:me"
+    /// Whether you are signed up yet, which can take minutes after a token was made.
+    var isReady = true
     /// What to answer instead, by path or kind of data.
     var statuses: [String: Int] = [:]
 
@@ -35,6 +37,7 @@ private final class FakeLinkedIn: @unchecked Sendable {
         let path = request.url?.lastPathComponent ?? "", query = Self.query(request)
         func reply(_ text: String, _ status: Int = 200) -> (data: Data, status: Int) { (Data(text.utf8), status) }
         if let status = statuses[query["domain"] ?? path] ?? statuses[path] { return reply(#"{"code":"","message":"No","status":\#(status)}"#, status) }
+        if !isReady { return reply(#"{"message":"com.linkedin.restli.server.RestLiServiceException [HTTP Status:404]","status":404}"#, 404) }
         switch path {
         case "memberAuthorizations":
             if request.httpMethod == "POST" { member = "urn:li:person:me"; return reply("", 201) }
@@ -152,6 +155,26 @@ struct LinkedInAccountTests {
         linkedIn.server.domains["INBOX"] = [[row(0, "Hello", from: "mara-lindqvist", to: ["me-myself"])]]
         #expect(try await linkedIn.importer.update(now: now.addingTimeInterval(3600)) == 1)
         #expect(try linkedIn.importer.summary()?.isPreparing == false)
+    }
+
+    @Test func connectsBeforeLinkedInIsReady() async throws {
+        linkedIn.server.isReady = false
+        #expect(try await linkedIn.read([row(0, "Hello", from: "mara-lindqvist", to: ["me-myself"])]) == 0)
+        #expect(linkedIn.secrets.values["linkedin"] == Data("token".utf8))
+        #expect(try linkedIn.importer.summary()?.isPreparing == true)
+        // Until there is something, it looks again every time.
+        linkedIn.server.isReady = true
+        #expect(try await linkedIn.importer.update(now: now.addingTimeInterval(15 * 60)) == 1)
+        #expect(try linkedIn.importer.state()?.member == "urn:li:person:me")
+    }
+
+    @Test func doesNotBlameTheTokenTooEarly() async throws {
+        linkedIn.server.statuses = ["memberAuthorizations": 404, "memberChangeLogs": 403]
+        await #expect(throws: LinkedInError.notAllowed) { try await linkedIn.read([]) }
+        #expect(try linkedIn.importer.summary()?.needsToken == false)
+        linkedIn.server.statuses["memberAuthorizations"] = nil
+        await #expect(throws: LinkedInError.notAllowed) { try await linkedIn.importer.update(now: now) }
+        #expect(try linkedIn.importer.summary()?.needsToken == true)
     }
 
     @Test func looksOnceAnHour() async throws {
