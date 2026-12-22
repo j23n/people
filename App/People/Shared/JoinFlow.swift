@@ -44,16 +44,16 @@ struct JoinFlow: View {
     }
 
     private var start: some View {
-        ColourPage(colour: Theme.sky, symbol: AppModel.isMac ? "laptopcomputer" : "iphone") {
-            Text("Add this \(device)").font(.system(size: 34, weight: .bold)).tracking(-0.8)
+        ColourPage(hue: .plum, symbol: AppModel.isMac ? "laptopcomputer" : "iphone") {
+            Text("Add this \(device)").font(.system(size: 34, weight: .bold)).tracking(-0.3)
             Text("On your other device, open Sync and choose Add a device.").font(.system(size: 17))
         } actions: {
             if AppModel.isMac {
-                Button("Type the code") { step = .type }.buttonStyle(.pill(.onColour, fills: true))
+                Button("Type the code") { step = .type }.buttonStyle(.pill(.filled(.plum), fills: true))
             } else {
-                Button("Scan a code") { step = .scan }.buttonStyle(.pill(.onColour, fills: true))
+                Button("Scan a code") { step = .scan }.buttonStyle(.pill(.filled(.plum), fills: true))
             }
-            Button("Use recovery code") { step = .recover }.buttonStyle(.pill(.whiteOnColour, fills: true))
+            Button("Use recovery code") { step = .recover }.buttonStyle(.pill(.raised(.plum), fills: true))
         }
     }
 
@@ -75,7 +75,7 @@ struct JoinFlow: View {
 
 /// A coloured full page with its buttons at the bottom.
 private struct ColourPage<Content: View, Actions: View>: View {
-    let colour: Color
+    let hue: Hue
     let symbol: String
     @ViewBuilder let content: Content
     @ViewBuilder let actions: Actions
@@ -84,16 +84,16 @@ private struct ColourPage<Content: View, Actions: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             Spacer()
             Image(systemName: symbol).font(.system(size: 34, weight: .medium)).frame(width: 84, height: 84)
-                .background(.white, in: .rect(cornerRadius: 24)).padding(.bottom, 12).accessibilityHidden(true)
+                .background(Theme.raised, in: .rect(cornerRadius: 26)).padding(.bottom, 12).accessibilityHidden(true)
             content
             Spacer()
             VStack(spacing: 10) { actions }.frame(maxWidth: .infinity)
         }
-        .foregroundStyle(Theme.onColour)
+        .foregroundStyle(hue.ink)
         .frame(maxWidth: 420)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(colour)
+        .background(hue.tint)
     }
 }
 
@@ -114,17 +114,17 @@ private struct CodeEntry<Footer: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Button("Back", systemImage: "chevron.left", action: back).buttonStyle(.plain).fontWeight(.semibold).padding(.bottom, 10)
-            Text(title).font(.system(size: 30, weight: .bold)).tracking(-0.8)
+            Text(title).font(.system(size: 30, weight: .bold)).tracking(-0.3)
             Text(detail).foregroundStyle(Theme.muted)
             TextField("ABCD EFGH …", text: $text, axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(2...4)
-                .font(.system(size: 22, weight: .bold, design: .monospaced))
+                .font(.system(size: 22, weight: .bold, design: .monospaced)).fontDesign(.monospaced)
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.characters)
                 #endif
                 .focused($isFocused)
-                .padding(16).background(Theme.card, in: .rect(cornerRadius: 14))
+                .padding(16).background(Theme.card, in: .rect(cornerRadius: 16))
                 .onChange(of: text) { isWrong = false }
             if isWrong { Text(problem).foregroundStyle(Theme.danger) }
             footer
@@ -150,11 +150,11 @@ private struct WaitingPage: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        ColourPage(colour: Theme.sky, symbol: "touchid") {
-            Text("Approve it on your other device").font(.system(size: 34, weight: .bold)).tracking(-0.8)
+        ColourPage(hue: .plum, symbol: "touchid") {
+            Text("Approve it on your other device").font(.system(size: 34, weight: .bold)).tracking(-0.3)
             Text("This \(device) is called “\(AppModel.deviceName)” there.").font(.system(size: 17))
         } actions: {
-            Button("Cancel", action: cancel).buttonStyle(.pill(.whiteOnColour, fills: true))
+            Button("Cancel", action: cancel).buttonStyle(.pill(.raised(.plum), fills: true))
         }
         .task { await wait() }
     }
@@ -192,9 +192,9 @@ private struct AddedPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Spacer()
-            Image(systemName: "checkmark").font(.system(size: 26, weight: .bold)).foregroundStyle(Theme.onColour)
-                .frame(width: 64, height: 64).background(Theme.green, in: .circle).accessibilityHidden(true)
-            Text("\(device) added").font(.system(size: 34, weight: .bold)).tracking(-0.8)
+            Image(systemName: "checkmark").font(.system(size: 26, weight: .bold)).foregroundStyle(Hue.green.ink)
+                .frame(width: 64, height: 64).background(Hue.green.mid, in: .circle).accessibilityHidden(true)
+            Text("\(device) added").font(.system(size: 34, weight: .bold)).tracking(-0.3)
             Card {
                 FactRow(label: "People, notes and reminders", value: model.lastSynced == nil && model.people.isEmpty ? "Loading" : "Ready")
                 ForEach(model.history.months.prefix(Self.monthsShown)) { month in

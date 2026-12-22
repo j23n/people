@@ -3,19 +3,21 @@ import SwiftUI
 
 extension Color {
     /// The system may ask for either version from any thread.
-    nonisolated init(light: UInt32, dark: UInt32) {
+    nonisolated init(light: UInt32, dark: UInt32, lightOpacity: Double = 1, darkOpacity: Double = 1) {
         @Sendable func parts(_ hex: UInt32) -> (Double, Double, Double) {
             (Double(hex >> 16 & 0xFF) / 255, Double(hex >> 8 & 0xFF) / 255, Double(hex & 0xFF) / 255)
         }
         #if os(macOS)
         self.init(nsColor: NSColor(name: nil) { @Sendable appearance in
-            let (r, g, b) = parts(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
-            return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let (r, g, b) = parts(isDark ? dark : light)
+            return NSColor(srgbRed: r, green: g, blue: b, alpha: isDark ? darkOpacity : lightOpacity)
         })
         #else
         self.init(uiColor: UIColor { @Sendable traits in
-            let (r, g, b) = parts(traits.userInterfaceStyle == .dark ? dark : light)
-            return UIColor(red: r, green: g, blue: b, alpha: 1)
+            let isDark = traits.userInterfaceStyle == .dark
+            let (r, g, b) = parts(isDark ? dark : light)
+            return UIColor(red: r, green: g, blue: b, alpha: isDark ? darkOpacity : lightOpacity)
         })
         #endif
     }
@@ -23,67 +25,93 @@ extension Color {
     nonisolated init(hex: UInt32) { self.init(light: hex, dark: hex) }
 }
 
-/// The app itself is grey and white. Colour comes from people.
+/// One colour in three strengths. The ink is readable on the other two.
+struct Hue {
+    /// Fills cards and headers.
+    let tint: Color
+    /// Fills small things, such as avatars.
+    let mid: Color
+    /// Text and icons.
+    let ink: Color
+
+    static let orange = Hue(tint: Color(light: 0xFFE9DC, dark: 0x44241B), mid: Color(light: 0xFFCFB3, dark: 0x743414), ink: Color(light: 0x85380F, dark: 0xFFDBC6))
+    static let green = Hue(tint: Color(light: 0xDDF4E8, dark: 0x17312E), mid: Color(light: 0xB5E6CF, dark: 0x134F3D), ink: Color(light: 0x0F5A41, dark: 0xC8ECDB))
+    static let yellow = Hue(tint: Color(light: 0xFFF1C9, dark: 0x392B15), mid: Color(light: 0xFBDF90, dark: 0x5D4208), ink: Color(light: 0x694A00, dark: 0xFCE7AC))
+    static let blue = Hue(tint: Color(light: 0xE0EBFF, dark: 0x1F2B4A), mid: Color(light: 0xBFD5FF, dark: 0x234179), ink: Color(light: 0x23498A, dark: 0xCFE0FF))
+    static let pink = Hue(tint: Color(light: 0xFFE4EC, dark: 0x471C33), mid: Color(light: 0xFFC5D7, dark: 0x792248), ink: Color(light: 0x8C234E, dark: 0xFFD4E1))
+    static let lime = Hue(tint: Color(light: 0xEDF5CF, dark: 0x2D3019), mid: Color(light: 0xD5E699, dark: 0x424D11), ink: Color(light: 0x48570B, dark: 0xE0ECB2))
+    static let violet = Hue(tint: Color(light: 0xEBE5FF, dark: 0x2F244E), mid: Color(light: 0xD4C8FF, dark: 0x463484), ink: Color(light: 0x4D3897, dark: 0xDFD6FF))
+    static let sky = Hue(tint: Color(light: 0xDBF1F8, dark: 0x182F3D), mid: Color(light: 0xB1E0EF, dark: 0x144A5D), ink: Color(light: 0x115468, dark: 0xC4E8F3))
+    static let plum = Hue(tint: Color(light: 0xECE6F6, dark: 0x372E4A), mid: Color(light: 0xD9CCEF, dark: 0x55447A), ink: Color(light: 0x5F4A8C, dark: 0xDCCFF8))
+    static let grey = Hue(tint: Color(light: 0xECEAF0, dark: 0x2A2533), mid: Color(light: 0xDEDAE6, dark: 0x443D50), ink: Color(light: 0x4F475D, dark: 0xDDD7E6))
+}
+
+/// The app itself is white, lavender and plum. Other colours come from people.
 enum Theme {
-    static let ink = Color(light: 0x16181D, dark: 0xF2F3F5)
-    static let muted = Color(light: 0x5A606C, dark: 0xA3A9B5)
-    static let line = Color(light: 0xE3E5EA, dark: 0x2E3138)
-    static let page = Color(light: 0xF1F2F5, dark: 0x0F1013)
-    static let card = Color(light: 0xFFFFFF, dark: 0x1C1E23)
-    static let quiet = Color(light: 0xF1F2F5, dark: 0x2A2D34)
-    static let danger = Color(hex: 0xC4231C)
-    static let unnamed = Color(light: 0xD6DAE2, dark: 0x3A3E47)
+    static let ink = Color(light: 0x322B3D, dark: 0xF1EDF6)
+    static let muted = Color(light: 0x6B6478, dark: 0xAEA6BB)
+    static let page = Color(light: 0xF6F4F9, dark: 0x17141C)
+    static let card = Color(light: 0xFFFFFF, dark: 0x241F2C)
+    /// A box inside a card.
+    static let quiet = Color(light: 0xF4F1F8, dark: 0x2F2939)
+    static let accent = Color(light: 0x5F4A8C, dark: 0xCDBDF2)
+    static let danger = Color(light: 0xB5382F, dark: 0xFF9D90)
+    /// Text on the accent, a hue's ink or the danger colour, which are dark in
+    /// light mode and light in dark mode.
+    static let onInk = Color(light: 0xFFFFFF, dark: 0x241F2C)
+    /// Buttons and boxes on a tinted card.
+    static let raised = Color(light: 0xFFFFFF, dark: 0xFFFFFF, darkOpacity: 0.12)
+    static let shadow = Color(light: 0x3E2C60, dark: 0x000000, lightOpacity: 0.07, darkOpacity: 0)
+    /// Text on a white box that stays white in dark mode, for codes to scan.
+    static let onWhite = Color(hex: 0x322B3D)
 
-    /// Text on top of a person's colour, which is bright in both appearances.
-    static let onColour = Color(hex: 0x16181D)
-    static let sky = Color(hex: 0x45C4EA)
-    static let green = Color(hex: 0x2CC295)
-    static let yellow = Color(hex: 0xFFC21F)
-    static let orange = Color(hex: 0xFF7A45)
+    /// `PersonSummary.colour(of:)` picks from these, so their order stays.
+    static let people: [Hue] = [.orange, .green, .yellow, .blue, .pink, .lime, .violet, .sky]
 
-    static let people: [Color] = [
-        orange, green, yellow, Color(hex: 0x5B9BFF), Color(hex: 0xFF6FA8), Color(hex: 0xB6D938), Color(hex: 0xA78BFF), sky,
-    ]
-
-    static func colour(_ person: EntityID) -> Color { people[PersonSummary.colour(of: person)] }
-    static func colour(_ summary: PersonSummary) -> Color { summary.colour.map { people[$0] } ?? unnamed }
+    static func hue(_ person: EntityID) -> Hue { people[PersonSummary.colour(of: person)] }
+    static func hue(_ summary: PersonSummary) -> Hue { summary.colour.map { people[$0] } ?? .grey }
 }
 
 struct Avatar: View {
     let initials: String
-    let colour: Color
+    let hue: Hue
     var size: CGFloat = 44
 
     var body: some View {
         Text(initials)
             .font(.system(size: size * 0.36, weight: .bold))
-            .foregroundStyle(colour == Theme.unnamed ? Theme.ink : Theme.onColour)
+            .foregroundStyle(hue.ink)
             .frame(width: size, height: size)
-            .background(colour, in: .circle)
+            .background(hue.mid, in: .circle)
             .accessibilityHidden(true)
     }
 }
 
 extension Avatar {
-    init(_ person: Person, size: CGFloat = 44) { self.init(initials: person.initials, colour: Theme.colour(person.id), size: size) }
-    init(_ summary: PersonSummary, size: CGFloat = 44) { self.init(initials: summary.initials, colour: Theme.colour(summary), size: size) }
+    init(_ person: Person, size: CGFloat = 44) { self.init(initials: person.initials, hue: Theme.hue(person.id), size: size) }
+    init(_ summary: PersonSummary, size: CGFloat = 44) { self.init(initials: summary.initials, hue: Theme.hue(summary), size: size) }
 }
 
-/// Rounded buttons in the three weights the design uses.
+/// Rounded buttons in the weights the design uses.
 struct PillStyle: ButtonStyle {
-    enum Weight { case primary, plain, quiet, danger, onColour, whiteOnColour }
+    enum Weight {
+        case primary, plain, quiet, danger
+        /// On a card in this hue: the main button, the one beside it, and one that is on.
+        case filled(Hue), raised(Hue), marked(Hue)
+    }
     var weight: Weight = .primary
     var fills = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let (background, text): (Color, Color) = switch weight {
-        case .primary: (Theme.ink, Theme.page)
+        case .primary: (Theme.accent, Theme.onInk)
         case .plain: (Theme.card, Theme.ink)
-        case .quiet: (Theme.quiet, Theme.ink)
-        case .danger: (Theme.danger, .white)
-        case .onColour: (Theme.onColour, .white)
-        case .whiteOnColour: (.white, Theme.onColour)
+        case .quiet: (Hue.plum.tint, Hue.plum.ink)
+        case .danger: (Theme.danger, Theme.onInk)
+        case let .filled(hue): (hue.ink, Theme.onInk)
+        case let .raised(hue): (Theme.raised, hue.ink)
+        case let .marked(hue): (hue.mid, hue.ink)
         }
         configuration.label
             .font(.system(size: AppModel.isMac ? 14 : 15, weight: .semibold))
@@ -101,21 +129,28 @@ extension ButtonStyle where Self == PillStyle {
     static func pill(_ weight: PillStyle.Weight = .primary, fills: Bool = false) -> PillStyle { PillStyle(weight: weight, fills: fills) }
 }
 
-/// A white rounded box with lines between its rows.
+extension View {
+    /// Puts the view on a rounded card. A long list goes without the shadow,
+    /// which is slow to draw around thousands of rows.
+    func onCard(_ colour: Color = Theme.card, radius: CGFloat = 24, hasShadow: Bool = true) -> some View {
+        background {
+            RoundedRectangle(cornerRadius: radius).fill(colour).shadow(color: hasShadow ? Theme.shadow : .clear, radius: 12, y: 6)
+        }.contentShape(.rect(cornerRadius: radius))
+    }
+}
+
+/// A white rounded box with rows in it.
 struct Card<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 0) {
             Group(subviews: content) { rows in
-                ForEach(rows) { row in
-                    if row.id != rows.first?.id { Theme.line.frame(height: 1) }
-                    row.frame(maxWidth: .infinity, alignment: .leading)
-                }
+                ForEach(rows) { $0.frame(maxWidth: .infinity, alignment: .leading) }
             }
         }
-        .background(Theme.card)
-        .clipShape(.rect(cornerRadius: 18))
+        .padding(.vertical, 6)
+        .onCard()
     }
 }
 
@@ -136,7 +171,7 @@ struct PageTitle: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: AppModel.isMac ? 28 : 34, weight: .bold)).tracking(-0.8).foregroundStyle(Theme.ink)
+            Text(title).font(.system(size: AppModel.isMac ? 28 : 34, weight: .bold)).tracking(-0.3).foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
             if let subtitle { Text(subtitle).foregroundStyle(Theme.muted) }
         }
@@ -157,7 +192,7 @@ struct FactRow: View {
             Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing).textSelection(.enabled)
         }
         .font(.system(size: 15))
-        .padding(.horizontal, 16).padding(.vertical, 13)
+        .padding(.horizontal, 16).padding(.vertical, 10)
         .accessibilityElement(children: .combine)
     }
 }

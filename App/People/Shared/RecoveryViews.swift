@@ -14,30 +14,29 @@ struct RecoveryCodePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Save your recovery code").font(.system(size: AppModel.isMac ? 34 : 30, weight: .bold)).tracking(-0.8)
+                    Text("Save your recovery code").font(.system(size: AppModel.isMac ? 34 : 30, weight: .bold)).tracking(-0.3)
                     Text("You need it to get your data back if you lose all your devices. It can’t be reset.").font(.system(size: 17))
                 }
                 VStack(alignment: .leading, spacing: 14) {
                     LazyVGrid(columns: Array(repeating: GridItem(spacing: 8), count: AppModel.isMac ? 4 : 2), spacing: 8) {
                         ForEach(Array(code.groups.enumerated()), id: \.offset) { _, group in
-                            Text(group).font(.system(size: 22, weight: .bold, design: .monospaced))
-                                .frame(maxWidth: .infinity, minHeight: 56).background(.white, in: .rect(cornerRadius: 12))
+                            Text(group).font(.system(size: 22, weight: .bold, design: .monospaced)).fontDesign(.monospaced)
+                                .frame(maxWidth: .infinity, minHeight: 56).background(Theme.raised, in: .rect(cornerRadius: 14))
                         }
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(code.text.map(String.init).joined(separator: " "))
                     HStack(spacing: 8) {
-                        Button("Print") { RecoveryPaper.printCode(code) }.buttonStyle(.pill(.onColour))
-                        Button("Copy") { RecoveryPaper.copyCode(code) }.buttonStyle(.pill(.whiteOnColour))
+                        Button("Print") { RecoveryPaper.printCode(code) }.buttonStyle(.pill(.filled(.yellow)))
+                        Button("Copy") { RecoveryPaper.copyCode(code) }.buttonStyle(.pill(.raised(.yellow)))
                     }
                 }
-                .foregroundStyle(Theme.onColour)
-                .padding(20).background(Theme.yellow, in: .rect(cornerRadius: 22))
+                .colourCard(.yellow)
                 Text("Keep it on paper, away from your devices.")
                     .foregroundStyle(Theme.muted)
                 Toggle("I’ve saved the code", isOn: $isSaved)
                     .fontWeight(.semibold)
-                    .padding(16).background(Theme.quiet, in: .rect(cornerRadius: 14))
+                    .padding(16).background(Theme.card, in: .rect(cornerRadius: 16))
                     #if os(macOS)
                     .toggleStyle(.checkbox)
                     #endif
@@ -55,7 +54,7 @@ struct RecoveryCodePage: View {
             .padding(AppModel.isMac ? 40 : 20)
             .frame(maxWidth: .infinity)
         }
-        .background(AppModel.isMac ? Theme.card : Theme.page)
+        .background(Theme.page)
     }
 }
 

@@ -79,7 +79,7 @@ struct LogRow: View {
     private var detail: String { (topics.map(sentence) ?? entry.detail).replacingOccurrences(of: "\n", with: " ") }
 
     @ViewBuilder private var avatar: some View {
-        if case let .person(id) = entry.subject, let person = model.graph.person(id) { Avatar(person, size: 40) } else { Avatar(initials: "?", colour: Theme.unnamed, size: 40) }
+        if case let .person(id) = entry.subject, let person = model.graph.person(id) { Avatar(person, size: 40) } else { Avatar(initials: "?", hue: .grey, size: 40) }
     }
 }
 
@@ -134,7 +134,7 @@ struct LogEditor: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Log interaction").font(.system(size: 26, weight: .bold)).tracking(-0.6).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                    Text("Log interaction").font(.system(size: 26, weight: .bold)).tracking(-0.2).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
                     if person == nil { who }
                     SectionTitle("How")
                     Chips(options: [(Channel.inPerson, "Met"), (.phone, "Call"), (.message, "Message"), (.email, "Email")], selection: $channel)
@@ -146,7 +146,7 @@ struct LogEditor: View {
                     }
                     SectionTitle("Note")
                     TextField("Optional", text: $text, axis: .vertical).textFieldStyle(.plain).lineLimit(3...8)
-                        .padding(14).background(Theme.card, in: .rect(cornerRadius: 14))
+                        .padding(14).background(Theme.card, in: .rect(cornerRadius: 16))
                 }.padding(20)
             }
             HStack(spacing: 8) {
@@ -178,7 +178,7 @@ struct LogEditor: View {
             ForEach(people) { person in
                 Button { chosen = person.id } label: {
                     VStack(spacing: 6) {
-                        Avatar(person, size: 50).padding(3).overlay { if chosen == person.id { Circle().stroke(Theme.ink, lineWidth: 2.5) } }
+                        Avatar(person, size: 50).padding(3).overlay { if chosen == person.id { Circle().stroke(Theme.hue(person.id).ink, lineWidth: 2.5) } }
                         Text(person.firstName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     }.frame(maxWidth: .infinity).contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityAddTraits(chosen == person.id ? .isSelected : [])

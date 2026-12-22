@@ -94,7 +94,7 @@ struct ImportProblems: View {
                 if !broken.isEmpty {
                     Text("Couldn’t read \(broken.map(\.rawValue).formatted()) on this version of macOS")
                 }
-            }.colourCard(Theme.yellow, padding: 16).padding(.top, 14)
+            }.colourCard(.yellow, padding: 16).padding(.top, 14)
         }
     }
 
@@ -107,7 +107,7 @@ struct ImportProblems: View {
             Spacer()
             Button("Open Settings") {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
-            }.buttonStyle(.pill(.onColour))
+            }.buttonStyle(.pill(.filled(.yellow)))
         }
     }
 }

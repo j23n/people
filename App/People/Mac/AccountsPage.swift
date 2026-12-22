@@ -66,9 +66,9 @@ struct AccountRow<Action: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).font(.system(size: 17, weight: .medium))
-                .foregroundStyle(needsYou ? Theme.onColour : Theme.ink)
+                .foregroundStyle(needsYou ? Hue.yellow.ink : Hue.plum.ink)
                 .frame(width: 42, height: 42)
-                .background(needsYou ? Theme.yellow : Theme.quiet, in: .rect(cornerRadius: 12))
+                .background(needsYou ? Hue.yellow.mid : Hue.plum.tint, in: .rect(cornerRadius: 14))
             TwoLines(title: title, detail: detail)
             Spacer(minLength: 0)
             action
@@ -80,7 +80,7 @@ struct AccountRow<Action: View>: View {
 
 /// Marks an account that works.
 struct Connected: View {
-    var body: some View { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.ink).accessibilityLabel("Connected") }
+    var body: some View { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.accent).accessibilityLabel("Connected") }
 }
 
 /// What macOS keeps, which needs permission but no sign-in.

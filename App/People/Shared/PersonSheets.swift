@@ -80,7 +80,7 @@ struct ReachList: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text(kind == .message ? "Message \(person.firstName)" : "Call \(person.firstName)")
-                    .font(.system(size: AppModel.isMac ? 18 : 26, weight: .bold)).tracking(-0.5).foregroundStyle(Theme.ink)
+                    .font(.system(size: AppModel.isMac ? 18 : 26, weight: .bold)).tracking(-0.2).foregroundStyle(Theme.ink)
                 if let reason { Text(reason).foregroundStyle(Theme.muted).padding(.top, 2) }
                 if options.isEmpty {
                     Text(kind == .message ? "No number or email" : "No number").foregroundStyle(Theme.muted).padding(.top, 14)
@@ -106,9 +106,9 @@ struct ReachList: View {
     private func row(_ option: Reaching.Option) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol(option.channel)).font(.system(size: 17, weight: .medium))
-                .foregroundStyle(option == options.first ? Theme.onColour : Theme.ink)
+                .foregroundStyle((option == options.first ? Theme.hue(person.id) : .grey).ink)
                 .frame(width: 42, height: 42)
-                .background(option == options.first ? Theme.colour(person.id) : Theme.quiet, in: .rect(cornerRadius: 12))
+                .background(option == options.first ? Theme.hue(person.id).mid : Hue.grey.tint, in: .rect(cornerRadius: 14))
             TwoLines(title: option.channel.name, detail: detail(option))
             Spacer(minLength: 0)
             Image(systemName: staysHere(option) ? "pencil" : "arrow.up.right").foregroundStyle(Theme.muted)

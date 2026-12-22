@@ -83,7 +83,7 @@ struct PeoplePage: View {
             Menu("Add", systemImage: "plus") {
                 Button("New person", systemImage: "person") { isAdding = true }
                 Button("New group", systemImage: "person.2") { editing = EditedGroup() }
-            }.labelStyle(.iconOnly).font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44)
+            }.labelStyle(.iconOnly).font(.system(size: 20, weight: .semibold)).foregroundStyle(Hue.plum.ink).frame(width: 46, height: 46).background(Hue.plum.tint, in: .circle)
         }
         SearchField(prompt: "Search", text: $query).padding(.top, 8)
         #endif
@@ -110,7 +110,7 @@ struct PeoplePage: View {
                     Spacer()
                     Text("\(model.toReview)")
                     Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
-                }.fontWeight(.semibold).padding(16).background(Theme.card, in: .rect(cornerRadius: 18)).contentShape(.rect)
+                }.fontWeight(.semibold).padding(16).onCard().contentShape(.rect)
             }.buttonStyle(.plain).padding(.top, 12)
         }
         HStack {
@@ -160,10 +160,9 @@ struct PeoplePage: View {
             SectionTitle(section.title)
             LazyVStack(spacing: 0) {
                 ForEach(section.people) { person in
-                    if person.id != section.people.first?.id { Theme.line.frame(height: 1) }
                     Button { open(person) } label: { row(person) }.buttonStyle(.plain).id(person.id)
                 }
-            }.background(Theme.card).clipShape(.rect(cornerRadius: 18))
+            }.padding(.vertical, 6).onCard(hasShadow: false)
         }
     }
 
@@ -197,8 +196,9 @@ struct PeoplePage: View {
             Text(headline(person)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.system(size: 14)).lineLimit(1)
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(isSelected ? Theme.colour(person).opacity(0.2) : .clear)
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(isSelected ? Theme.hue(person).tint : .clear, in: .rect(cornerRadius: 18))
+        .padding(.horizontal, 6)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

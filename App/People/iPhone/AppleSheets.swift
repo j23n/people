@@ -99,10 +99,10 @@ struct ScanPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.1)).clipShape(.rect(cornerRadius: 26))
             Text("Scan the code").font(.system(size: 26, weight: .bold))
             Text("On your other device, open Sync and choose Add a device.")
-            Button("Type the code", action: typeInstead).buttonStyle(.pill(.whiteOnColour, fills: true))
+            Button("Type the code", action: typeInstead).buttonStyle(.pill(.raised(.plum), fills: true))
         }
         .foregroundStyle(.white).padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.onColour)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0x17141C))
         .task {
             _ = await AVCaptureDevice.requestAccess(for: .video)
             canScan = DataScannerViewController.isSupported && DataScannerViewController.isAvailable

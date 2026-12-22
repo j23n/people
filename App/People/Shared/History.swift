@@ -146,13 +146,13 @@ private struct HistoryRow: View {
         }.padding(.horizontal, 12).padding(.bottom, 14)
     }
 
-    private var colour: Color { if case let .person(id) = entry.subject { Theme.colour(model.graph.resolve(id) ?? id) } else { Theme.sky } }
+    private var hue: Hue { if case let .person(id) = entry.subject { Theme.hue(model.graph.resolve(id) ?? id) } else { .plum } }
 
     private func bubble(_ message: ConversationMessage) -> some View {
         Text(marked(message.text, query)).font(.system(size: AppModel.isMac ? 13 : 16)).textSelection(.enabled)
-            .foregroundStyle(message.isOutgoing ? Theme.onColour : Theme.ink)
+            .foregroundStyle(message.isOutgoing ? hue.ink : Theme.ink)
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(message.isOutgoing ? colour : Theme.quiet, in: .rect(cornerRadius: 16))
+            .background(message.isOutgoing ? hue.tint : Theme.quiet, in: .rect(cornerRadius: 18))
             .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
             .padding(message.isOutgoing ? .leading : .trailing, 44)
     }

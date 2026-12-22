@@ -54,7 +54,7 @@ struct RoundButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.page).frame(width: 46, height: 46).background(Theme.ink, in: .circle)
+            Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).foregroundStyle(Hue.plum.ink).frame(width: 46, height: 46).background(Hue.plum.tint, in: .circle)
         }.buttonStyle(.plain).accessibilityLabel(title)
     }
 }
@@ -76,19 +76,18 @@ struct GroupEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(group == nil ? "New group" : "Edit group").font(.system(size: 26, weight: .bold)).tracking(-0.6).accessibilityAddTraits(.isHeader)
+                Text(group == nil ? "New group" : "Edit group").font(.system(size: 26, weight: .bold)).tracking(-0.2).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if group != nil { Button("Delete") { confirmsDeletion = true }.buttonStyle(.pill(.danger)) }
             }
-            TextField("Name", text: $title).textFieldStyle(.plain).padding(14).background(Theme.card, in: .rect(cornerRadius: 14))
+            TextField("Name", text: $title).textFieldStyle(.plain).padding(14).background(Theme.card, in: .rect(cornerRadius: 16))
             SearchField(prompt: "Search people", text: $query)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(people) { person in
-                        if person.id != people.first?.id { Theme.line.frame(height: 1) }
                         row(person)
                     }
-                }.background(Theme.card).clipShape(.rect(cornerRadius: 18))
+                }.padding(.vertical, 6).onCard(hasShadow: false)
             }
             HStack(spacing: 8) {
                 Button("Cancel") { dismiss() }.buttonStyle(.pill(.plain, fills: true)).keyboardShortcut(.cancelAction)
@@ -125,7 +124,7 @@ struct GroupEditor: View {
                     Avatar(summary, size: 34)
                     Text(summary.name).fontWeight(.medium).lineLimit(1)
                     Spacer()
-                    Image(systemName: isMember ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).accessibilityHidden(true)
+                    Image(systemName: isMember ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).foregroundStyle(Theme.accent).accessibilityHidden(true)
                 }.padding(.horizontal, 14).padding(.vertical, 7).contentShape(.rect)
             }.buttonStyle(.plain).accessibilityAddTraits(isMember ? .isSelected : [])
         }
