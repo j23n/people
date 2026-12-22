@@ -1,8 +1,14 @@
 # People
 
-A local-first app for Mac and iPhone that keeps track of the people in your life: who they are, when you last spoke, and when to get in touch.
+A local-first app for Mac and iPhone that keeps track of the people in your life: who they are, when you were last in touch, and when to be again.
 
-The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal messages. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both show the same people, one timeline per person, search across chats and notes, and reminders that clear themselves once you have been in touch.
+The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal messages. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both have the same three tabs:
+
+- **Today**: events, birthdays and reminders for the days ahead. Reminders clear themselves once you have been in touch.
+- **People**: everyone by when you were last in contact, in groups you make yourself, each with a contact card and a searchable history.
+- **Log**: every message, call, meeting and email, day by day. Add what the app can't see with Log interaction.
+
+Numbers and addresses without a name wait under To review.
 
 The app never writes a message for you. It opens the right place with only the recipient filled in.
 
@@ -20,7 +26,7 @@ Generate it again after pulling changes. Then, under Product › Scheme › Edit
 
 ## Check your own Mac
 
-The app is only useful if your history matches your contacts. This prints everyone with the date you last spoke, and how many of your one-to-one messages from the last 90 days match someone and are readable. The goal is 90%.
+The app is only useful if your history matches your contacts. This prints everyone with the date you were last in touch, and how many of your one-to-one messages from the last 90 days match someone and are readable. The goal is 90%.
 
 ```sh
 swift run people-scan
@@ -82,7 +88,7 @@ brew install signal-cli
 | `Sources/people-scan` | The command line check above |
 | `App` | The Mac and iPhone app |
 
-Spotting questions and plans, and saying what a conversation was about, uses Apple's model on the device. Without Apple Intelligence both are off.
+Spotting questions and plans, and saying what conversations were about, uses Apple's model on the device. Without Apple Intelligence both are off.
 
 `Scripts/build.sh` generates the project and builds both apps without signing. It keeps the full output in `logs/`.
 
@@ -92,4 +98,4 @@ Spotting questions and plans, and saying what a conversation was about, uses App
 
 ## Not here yet
 
-LinkedIn history, replying to emails in the app, Outlook accounts, and writing changes back to Apple Contacts.
+LinkedIn history, a settings page, reminders for a whole group, replying to emails in the app, Outlook accounts, and writing changes back to Apple Contacts.

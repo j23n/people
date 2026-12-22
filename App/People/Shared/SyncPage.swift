@@ -20,7 +20,7 @@ struct SyncPage: View {
         case .addDevice: AddDevicePage { place = .overview }
         case let .device(id): DevicePage(id: id) { place = .overview }
         case .settled: SettledPage { place = .overview }
-        case .review: ReviewPage(conflictsOnly: true) { place = .overview }
+        case .review: ConflictsPage { place = .overview }
         }
     }
 
@@ -299,30 +299,5 @@ private struct SettledCard: View {
     private func detail(_ change: SettledChange) -> String {
         let when = model.phrases.ago(change.at).lowercased()
         return change.outcome == .bothKept ? "Both edits kept, \(when)" : "Two versions, \(when)"
-    }
-}
-
-struct ReviewPage: View {
-    var conflictsOnly = false
-    var back: (() -> Void)?
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let items = conflictsOnly ? model.conflicts : model.review
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let back { BackButton("Sync", action: back) }
-                PageTitle(title: conflictsOnly ? "Conflicts" : "To review")
-                if items.isEmpty {
-                    Text("You’re all done!").foregroundStyle(Theme.muted).padding(4)
-                }
-                LazyVStack(spacing: 14) { ForEach(items) { ReviewCard(item: $0) } }
-                DecisionList()
-            }
-            .frame(maxWidth: 640)
-            .padding(AppModel.isMac ? 32 : 16)
-            .frame(maxWidth: .infinity)
-        }
-        .background(Theme.page)
     }
 }

@@ -104,10 +104,15 @@ struct HistoryTests {
         ])
         store.didChange()
         let people = try store.people(now: date(2026, 12, 22))
-        #expect(people.map(\.name) == [stranger.formatted, "Owen Achebe"])
+        #expect(people.map(\.name) == ["Owen Achebe"])
+        #expect(try store.unnamed(now: date(2026, 12, 22)).map(\.name) == [stranger.formatted])
         #expect(people.last?.lastContact?.headline == "Lunch in January?")
         let id = try #require(try store.graph().people.keys.first)
-        #expect(try store.timeline(.person(id), now: date(2026, 12, 22)).entries.map(\.title) == ["Missed call", "Hi all", "Lunch in January?", "Hello"])
+        #expect(try store.timeline(.person(id), now: date(2026, 12, 22)).entries.map(\.detail) == ["Missed call", "Hi all", "Lunch in January?", "Hello"])
+        try store.ignore(stranger)
+        #expect(try store.unnamed(now: date(2026, 12, 22)).isEmpty)
+        try store.unignore(stranger)
+        #expect(try store.unnamed(now: date(2026, 12, 22)).count == 1)
     }
 
     @Test func savingAgainAddsNothing() throws {
@@ -190,7 +195,7 @@ struct NudgeTests {
         store.didChange()
         let nudge = try #require(try store.digest(now: now, calendar: berlin).nudges.first)
         #expect(nudge.title == "Catch up with Elise")
-        #expect(nudge.detail == "7 months since you spoke")
+        #expect(nudge.detail == "Last contacted 7 months ago")
         try store.recordOutreach(to: id, by: .message, at: now)
         let after = try store.digest(now: now, calendar: berlin)
         #expect(after.nudges.isEmpty)
@@ -227,7 +232,7 @@ struct NudgeTests {
         try await store.readSignals(with: FakeReader(), now: now)
         let nudge = try #require(try store.digest(now: now, calendar: berlin).nudges.first)
         #expect(nudge.title == "Plan lunch with Owen")
-        #expect(nudge.detail.hasPrefix("Owen suggested January on "))
+        #expect(nudge.detail == "Owen suggested January")
         try store.addReminder("Lunch with Owen", about: id, on: date(2027, 1, 12), source: "1")
         #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
         #expect(try store.digest(now: now, calendar: berlin).upcoming.map(\.text) == ["Lunch with Owen"])
@@ -265,7 +270,7 @@ struct NudgeTests {
         let id = try store.addPerson(named: "Tobias Renner", identities: [owen])
         try store.history.save([HistoryItem(id: "m", channel: .meeting, direction: .none, date: date(2026, 12, 21, 10), participants: [owen], title: "Budget review", duration: 3600)])
         store.didChange()
-        #expect(try store.digest(now: now, calendar: berlin).nudges.map(\.title) == ["Note from Budget review?"])
+        #expect(try store.digest(now: now, calendar: berlin).nudges.map { [$0.title, $0.detail] } == [["Add a note about Tobias", "Budget review, yesterday"]])
         try store.addNote("Wants numbers by March", about: id, on: now)
         #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
     }
@@ -274,9 +279,9 @@ struct NudgeTests {
         let store = try makeStore()
         let id = try store.addPerson(named: "Owen Achebe", identities: [owen])
         try store.recordOutreach(to: id, by: .message, at: now)
-        #expect(try store.timeline(.person(id), now: now).entries.map(\.title) == ["Message sent"])
+        #expect(try store.timeline(.person(id), now: now).entries.map(\.amount) == ["Message sent"])
         try store.history.save([text("1", owen, "See you at one", at: now.addingTimeInterval(20), outgoing: true)])
-        #expect(try store.timeline(.person(id), now: now.addingTimeInterval(60)).entries.map(\.title) == ["See you at one"])
+        #expect(try store.timeline(.person(id), now: now.addingTimeInterval(60)).entries.map(\.detail) == ["See you at one"])
     }
 }
 
@@ -290,6 +295,80 @@ struct PhraseTests {
         #expect(phrases.ago(date(2026, 12, 1)) == "3 weeks ago")
         #expect(phrases.ago(date(2026, 5, 20)) == "7 months ago")
         #expect(phrases.full(phrases.now) == "Tuesday 22 December")
-        #expect(phrases.duration(14 * 60) == "14 minutes")
+        #expect([14, 60, 90].map { phrases.shortDuration($0 * 60) } == ["14 min", "1 h", "1 h 30 min"])
+        #expect([date(2026, 12, 21), date(2026, 12, 1), date(2025, 12, 1)].map(phrases.day) == ["Yesterday", "Tuesday 1 December", "Monday 1 December 2025"])
+        #expect([date(2026, 12, 23), date(2026, 12, 24), date(2027, 2, 14)].map(phrases.ahead) == ["Tomorrow", "Thursday", "14 February"])
+    }
+}
+
+struct GroupTests {
+    @Test func groupsFollowTheirPeople() throws {
+        let store = try makeStore()
+        let owen = try store.addPerson(named: "Owen Achebe"), hanna = try store.addPerson(named: "Hanna Virtanen"), mara = try store.addPerson(named: "Mara Lindqvist")
+        // What an earlier version wrote for its Personal switch.
+        try store.edit(mara) { try $0.set(Field.tag("personal"), true) }
+        try store.setGroup(nil, title: " Climbing ", members: [owen, hanna])
+        #expect(try store.graph().groups == ["Climbing", "personal"])
+        #expect(PeopleGraph.title(ofGroup: "personal") == "Personal")
+        try store.setGroup("personal", title: "Personal", members: [mara, owen])
+        #expect(try store.graph().members(ofGroup: "personal") == [mara, owen])
+        try store.setGroup("personal", title: "Friends", members: [mara])
+        #expect(try store.graph().groups == ["Climbing", "Friends"])
+        #expect(try store.people().first { $0.id == .person(owen) }?.groups == ["Climbing"])
+        // Another group's name joins the two.
+        try store.setGroup("Friends", title: "climbing", members: [mara])
+        #expect(try store.graph().groups == ["Climbing"] && store.graph().members(ofGroup: "Climbing").count == 3)
+        try store.setMember(owen, of: "Climbing", to: false)
+        try store.setGroup("Climbing", title: "Climbing", members: [])
+        #expect(try store.graph().groups.isEmpty)
+    }
+
+    @Test func leavingAGroupAfterAMerge() throws {
+        let store = try makeStore()
+        let one = try store.addPerson(named: "Clara Novak"), two = try store.addPerson(named: "Clara Nováková")
+        try store.setGroup(nil, title: "Choir", members: [two])
+        try store.merge(two, into: one)
+        #expect(try store.graph().members(ofGroup: "Choir") == [one])
+        try store.setMember(one, of: "Choir", to: false)
+        #expect(try store.graph().groups.isEmpty)
+    }
+}
+
+struct AgendaTests {
+    private let now = date(2026, 12, 22, 10), ines = phone("0171 2345678")
+
+    private func meeting(_ id: String, _ title: String, at date: Date, with people: [Identity], place: String? = nil, minutes: Double? = 60) -> HistoryItem {
+        HistoryItem(id: id, channel: .meeting, direction: .none, date: date, participants: people, title: title, text: place, duration: minutes.map { $0 * 60 })
+    }
+
+    @Test func eventsAheadAreNotContactYet() throws {
+        let store = try makeStore()
+        let id = try store.addPerson(named: "Ines Cardoso", identities: [ines])
+        try store.addNote("Starts a new job in March", about: id, on: date(2026, 12, 16))
+        try store.history.save([
+            HistoryItem(id: "call", channel: .phone, direction: .incoming, date: date(2026, 12, 18), participants: [ines], duration: 60),
+            meeting("lunch", "Lunch with Ines", at: date(2026, 12, 22, 12, 30), with: [ines], place: "Café Linde"),
+            meeting("dentist", "Dentist", at: date(2026, 12, 24, 9), with: [], minutes: nil),
+            meeting("later", "Skiing", at: date(2026, 12, 29, 9), with: [ines]),
+        ])
+        store.didChange()
+        let events = try store.agenda(now: now, calendar: berlin).events
+        #expect(events.map(\.title) == ["Lunch with Ines", "Dentist"])
+        #expect(events[0].people == [id] && events[0].place == "Café Linde" && events[0].note == "Starts a new job in March")
+        #expect(events[0].lastContact.map(Phrases(now: now, calendar: berlin).contact) == "Called 4 days ago")
+        #expect(events[1].isAllDay && events[1].people.isEmpty)
+        #expect(try store.people(now: now).first?.lastContact?.channel == .phone)
+        #expect(try store.timeline(.person(id), now: now, calendar: berlin).entries.map(\.detail) == ["Phone call", "Starts a new job in March"])
+    }
+
+    @Test func birthdaysAndRecentContact() throws {
+        let store = try makeStore()
+        let id = try store.addPerson(named: "Ines Cardoso", identities: [ines]), jonas = try store.addPerson(named: "Jonas Meier")
+        try store.edit(id) { try $0.set(Field.birthday, "--04-19") }
+        try store.edit(jonas) { try $0.set(Field.birthday, "1986-12-23") }
+        try store.history.save([text("1", ines, "Old", at: date(2026, 12, 20)), text("2", ines, "New", at: date(2026, 12, 21))])
+        let agenda = try store.agenda(now: now, calendar: berlin)
+        #expect(agenda.birthdays.map(\.name) == ["Jonas Meier", "Ines Cardoso"] && agenda.birthdays.map(\.age) == [40, nil])
+        #expect(agenda.recent.map(\.detail) == ["New"])
     }
 }

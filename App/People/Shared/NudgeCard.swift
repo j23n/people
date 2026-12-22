@@ -1,59 +1,50 @@
 import PeopleKit
 import SwiftUI
 
-/// The one nudge that matters most, in the person's colour.
+/// A reason to get in touch, on the person's own page.
 struct NudgeCard: View {
     let nudge: Nudge
-    let person: Person
     @Binding var sheet: PersonSheet?
-    /// On the person's own page, where the header already has their colour.
-    var isInline = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                if !isInline { Avatar(initials: person.initials, colour: .white, size: 56) }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(nudge.title).font(.system(size: isInline ? 19 : 23, weight: .bold)).tracking(-0.4)
-                    Text(nudge.detail).font(.system(size: 15))
-                }
-                Spacer(minLength: 0)
-            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(nudge.title).font(.system(size: 19, weight: .bold)).tracking(-0.4)
+                Text(nudge.detail).font(.system(size: 15))
+            }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
-                Button(nudge.actionTitle) { nudge.act(model, sheet: $sheet) }.buttonStyle(.pill(isInline ? .primary : .onColour, fills: true))
-                Button("Later") { model.perform { try model.store.dismiss(nudge, until: model.tomorrow) } }.buttonStyle(.pill(isInline ? .quiet : .whiteOnColour, fills: true))
+                Button(title, action: act).buttonStyle(.pill(.primary, fills: true))
+                Button("Tomorrow") { model.perform { try model.store.dismiss(nudge, until: model.tomorrow) } }.buttonStyle(.pill(.quiet, fills: true))
             }
         }
-        .foregroundStyle(isInline ? Theme.ink : Theme.onColour)
+        .foregroundStyle(Theme.ink)
         .padding(18)
-        .background(isInline ? Theme.card : Theme.colour(person.id), in: .rect(cornerRadius: isInline ? 18 : 22))
+        .background(Theme.card, in: .rect(cornerRadius: 18))
         .contextMenu { Button("Dismiss") { model.perform { try model.store.dismiss(nudge) } } }
     }
-}
 
-extension AppModel {
-    var tomorrow: Date { Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) ?? now }
-}
-
-extension Nudge {
-    var actionTitle: String {
-        switch action {
+    private var title: String {
+        switch nudge.action {
         case .pickDate: "Pick a date"
-        case .write: "Write"
+        case .write: "Message"
         case .call: "Call"
         case .addNote: "Add note"
         case .markDone: "Done"
         }
     }
 
-    func act(_ model: AppModel, sheet: Binding<PersonSheet?>) {
-        switch action {
-        case .pickDate: sheet.wrappedValue = .plan(self)
-        case .write: sheet.wrappedValue = .message
-        case .call: sheet.wrappedValue = .call
-        case .addNote: sheet.wrappedValue = .note(nil)
-        case .markDone: if let reminder { model.perform { try model.store.finish(reminder) } }
+    private func act() {
+        switch nudge.action {
+        case .pickDate: sheet = .plan(nudge)
+        case .write: sheet = .message
+        case .call: sheet = .call
+        case .addNote: sheet = .note(nil)
+        case .markDone: if let reminder = nudge.reminder { model.perform { try model.store.finish(reminder) } }
         }
     }
+}
+
+extension AppModel {
+    var tomorrow: Date { Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) ?? now }
 }

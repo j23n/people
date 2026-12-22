@@ -42,6 +42,8 @@ public struct Importer: Sendable {
 
     static let firstCalendarYears = 4
     static let calendarOverlap: TimeInterval = 30 * 86400
+    /// How far ahead events are read, so the iPhone has them while offline.
+    static let calendarAhead: TimeInterval = 30 * 86400
 
     init(store: PeopleStore, region: String, messagesPath: String, callsPath: String,
          contacts: @escaping @Sendable () throws -> [ImportedContact],
@@ -111,13 +113,14 @@ public struct Importer: Sendable {
         let last: Date? = try store.setting("import.calendarAt")
         let start = last?.addingTimeInterval(-Self.calendarOverlap)
             ?? Calendar.current.date(byAdding: .year, value: -Self.firstCalendarYears, to: now) ?? now
-        let found = try meetings(start, now)
+        let end = now.addingTimeInterval(Self.calendarAhead)
+        let found = try meetings(start, end)
         report.newItems += try save(found.items)
         try store.history.saveNames(found.names)
         // The calendar is asked for the whole period, so a meeting that is no
         // longer in it was moved or cancelled.
         let ids = Set(found.items.map(\.id))
-        let stored = try store.db.query("SELECT id FROM items WHERE channel = 'meeting' AND at >= ? AND at <= ?", [SQLValue(start), SQLValue(now)]) { $0.string(0) }
+        let stored = try store.db.query("SELECT id FROM items WHERE channel = 'meeting' AND at >= ? AND at <= ?", [SQLValue(start), SQLValue(end)]) { $0.string(0) }
         try store.history.delete(stored.filter { !ids.contains($0) })
         try store.setSetting("import.calendarAt", to: now)
     }

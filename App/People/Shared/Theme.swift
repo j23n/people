@@ -152,9 +152,9 @@ struct FactRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(label).foregroundStyle(Theme.ink)
+            Text(label).foregroundStyle(Theme.muted)
             Spacer(minLength: 16)
-            Text(value).foregroundStyle(Theme.muted).multilineTextAlignment(.trailing).textSelection(.enabled)
+            Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing).textSelection(.enabled)
         }
         .font(.system(size: 15))
         .padding(.horizontal, 16).padding(.vertical, 13)

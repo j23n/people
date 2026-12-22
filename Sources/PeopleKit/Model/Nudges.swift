@@ -27,6 +27,8 @@ public struct UpcomingNudge: Identifiable, Sendable, Hashable {
     public let person: EntityID
     public let date: Date
     public let text: String
+    /// Set for reminders, which can be ticked off early.
+    public var reminder: EntityID?
 }
 
 public struct Digest: Sendable, Equatable {
@@ -87,7 +89,7 @@ struct NudgeEngine {
                 let when = switch away { case 0: "today"; case 1: "tomorrow"; default: "on \(phrases.long(date))" }
                 let age = birthday.year.map { calendar.component(.year, from: date) - $0 }
                 let title = age.map { "\(name) turns \($0) \(when)" } ?? "\(possessive(name)) birthday is \(when)"
-                let detail = last.map { "Last spoke \(lowercasedFirst(phrases.ago($0.date)))" } ?? "No contact yet"
+                let detail = last.map { "Last contacted \(lowercasedFirst(phrases.ago($0.date)))" } ?? "No contact yet"
                 result.append(Nudge(id: "birthday:\(person.id.name):\(calendar.component(.year, from: date))", kind: .birthday,
                                     person: person.id, title: title, detail: detail, action: .write, date: date))
             }
@@ -101,7 +103,7 @@ struct NudgeEngine {
            let plan = signal.plan, !isHandled(item), !hasMet(person, since: item.date) {
             let who = item.direction == .outgoing ? "You" : name
             result.append(Nudge(id: "plan:\(item.id)", kind: .plan, person: person.id, title: "Plan \(plan.activity) with \(name)",
-                                detail: "\(who) suggested \(plan.time.map { "\($0) " } ?? "it ")on \(phrases.long(item.date))",
+                                detail: "\(who) suggested \(plan.time ?? "it on \(phrases.long(item.date))")",
                                 action: .pickDate, date: item.date))
         } else if let (item, signal) = messages.first, item.direction == .incoming, signal.asksForAnswer, !isHandled(item),
                   last.map({ $0.date <= item.date }) ?? true, phrases.days(from: item.date, to: now) >= Self.replyAfterDays {
@@ -110,7 +112,7 @@ struct NudgeEngine {
         }
 
         if let due = dueDate(person), due <= today {
-            let detail = last.map { "\(phrases.span(days: phrases.days(from: $0.date, to: now))) since you spoke" } ?? "No contact yet"
+            let detail = last.map { "Last contacted \(lowercasedFirst(phrases.ago($0.date)))" } ?? "No contact yet"
             result.append(Nudge(id: "touch:\(person.id.name):\(last.map { Int($0.date.timeIntervalSince1970) } ?? 0)", kind: .keepInTouch,
                                 person: person.id, title: "Catch up with \(name)", detail: detail, action: .call, date: due))
         }
@@ -118,7 +120,7 @@ struct NudgeEngine {
         if let meeting = recentMeetings[person.id], phrases.days(from: meeting.date, to: now) <= Self.meetingDays, end(of: meeting) <= now,
            !(graph.notes[person.id] ?? []).contains(where: { $0.date >= meeting.date }) {
             result.append(Nudge(id: "meeting:\(meeting.id):\(person.id.name)", kind: .afterMeeting, person: person.id,
-                                title: "Note from \(meeting.title ?? "your meeting")?", detail: "You met \(name) \(lowercasedFirst(phrases.ago(meeting.date)))",
+                                title: "Add a note about \(name)", detail: "\(meeting.title ?? "Meeting"), \(lowercasedFirst(phrases.ago(meeting.date)))",
                                 action: .addNote, date: meeting.date))
         }
         return result
@@ -142,7 +144,7 @@ struct NudgeEngine {
         }
         for reminder in graph.reminders[person.id] ?? [] where reminder.doneAt == nil && reminder.date > now && reminder.date <= limit
             && calendar.startOfDay(for: reminder.date) > today {
-            result.append(.init(id: reminder.id.rawValue, person: person.id, date: reminder.date, text: reminder.title))
+            result.append(.init(id: reminder.id.rawValue, person: person.id, date: reminder.date, text: reminder.title, reminder: reminder.id))
         }
         return result
     }

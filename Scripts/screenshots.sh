@@ -9,8 +9,10 @@ screens=(
   "today|-tab today"
   "people|-tab people"
   "person|-tab people -person owen-10"
-  "conversation|-tab people -person owen-10 -conversation YES"
-  "search|-tab search -query harbour"
+  "everything|-tab people -person owen-10 -history YES"
+  "search|-tab people -query harbour"
+  "log|-tab log"
+  "log-interaction|-tab log -adding YES"
   "review|-tab review"
   "accounts|-tab accounts"
   "accounts-mailbox|-tab accounts -mailbox YES"
@@ -37,7 +39,6 @@ if [ "$platform" = iPhone ]; then
   done
 else
   for screen in "${screens[@]}"; do
-    [ "${screen%%|*}" = today ] && continue
     # shellcheck disable=SC2086
     "$app/Contents/MacOS/People" -demo ${screen#*|} &
     pid=$!

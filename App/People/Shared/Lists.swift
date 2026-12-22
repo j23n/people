@@ -1,33 +1,6 @@
 import PeopleKit
 import SwiftUI
 
-enum PeopleFilter: String, CaseIterable, Identifiable {
-    case everyone, personal, work, unnamed
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .everyone: "Everyone"
-        case .personal: "Personal"
-        case .work: "Work"
-        case .unnamed: "No name"
-        }
-    }
-
-    func includes(_ person: PersonSummary) -> Bool {
-        switch self {
-        case .everyone: true
-        case .personal: person.isPersonal
-        case .work: person.isWork
-        case .unnamed: if case .unnamed = person.id { true } else { false }
-        }
-    }
-
-    func apply(to people: [PersonSummary], query: String = "") -> [PersonSummary] {
-        people.filter { includes($0) && (query.isEmpty || $0.name.localizedStandardContains(query)) }
-    }
-}
-
 struct SearchField: View {
     let prompt: String
     @Binding var text: String
@@ -68,31 +41,31 @@ private struct SearchTask: ViewModifier {
 }
 
 /// People, notes and messages that match, with the match marked.
-struct SearchResultList<Link: View>: View {
+struct SearchResultList: View {
     let query: String
     let results: SearchResults
-    @ViewBuilder let link: (PersonSummary.Subject, AnyView) -> Link
     @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
 
     var body: some View {
         let count = results.people.count + results.notes.count + results.messages.count
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-            Text(count == 0 ? "No results" : "\(count) result\(count == 1 ? "" : "s")").font(.system(size: 15)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 14)
-            if !results.people.isEmpty {
-                SectionTitle("People")
-                Card {
-                    ForEach(results.people.prefix(8)) { person in
-                        link(person.id, AnyView(HStack(spacing: 12) {
+        Text(count == 0 ? "No results" : "\(count) result\(count == 1 ? "" : "s")").font(.system(size: 15)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 14)
+        if !results.people.isEmpty {
+            SectionTitle("People")
+            Card {
+                ForEach(results.people.prefix(8)) { person in
+                    Button { navigator.open(.subject(person.id)) } label: {
+                        HStack(spacing: 12) {
                             Avatar(person, size: 36)
-                            TwoLines(title: person.name, detail: person.lastContact.map { "Last spoke \(model.phrases.ago($0.date).lowercased())" } ?? "No contact yet")
+                            TwoLines(title: person.name, detail: model.phrases.lastContacted(person.lastContact))
                             Spacer(minLength: 0)
-                        }.padding(.horizontal, 14).padding(.vertical, 8).contentShape(.rect)))
-                    }
+                        }.padding(.horizontal, 14).padding(.vertical, 8).contentShape(.rect)
+                    }.buttonStyle(.plain)
                 }
             }
-            section("Notes", results.notes)
-            section("Chats", results.messages)
         }
+        section("Notes", results.notes)
+        section("Messages", results.messages)
     }
 
     @ViewBuilder private func section(_ title: String, _ hits: [SearchResults.Message]) -> some View {
@@ -101,7 +74,7 @@ struct SearchResultList<Link: View>: View {
             LazyVStack(spacing: 0) {
                 ForEach(hits) { hit in
                     if hit.id != hits.first?.id { Theme.line.frame(height: 1) }
-                    if let person = hit.person { link(person, AnyView(row(hit))) } else { row(hit) }
+                    if let person = hit.person { Button { navigator.open(.subject(person)) } label: { row(hit) }.buttonStyle(.plain) } else { row(hit) }
                 }
             }.background(Theme.card).clipShape(.rect(cornerRadius: 18))
         }
@@ -114,20 +87,8 @@ struct SearchResultList<Link: View>: View {
                 Spacer()
                 Text(hit.detail).font(.system(size: 14)).foregroundStyle(Theme.muted)
             }
-            Text(marked(hit.text)).foregroundStyle(Theme.ink).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+            Text(marked(excerpt(hit.text), query)).foregroundStyle(Theme.ink).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
         }.padding(.horizontal, 16).padding(.vertical, 11).contentShape(.rect)
-    }
-
-    private func marked(_ text: String) -> AttributedString {
-        var result = AttributedString(excerpt(text))
-        for word in query.split(separator: " ") {
-            var start = result.startIndex
-            while let range = result[start...].range(of: String(word), options: [.caseInsensitive, .diacriticInsensitive]) {
-                result[range].backgroundColor = Theme.yellow.opacity(0.55)
-                start = range.upperBound
-            }
-        }
-        return result
     }
 
     /// Long messages start a little before the first match.
@@ -137,4 +98,22 @@ struct SearchResultList<Link: View>: View {
               text.distance(from: text.startIndex, to: match.lowerBound) > 80 else { return text }
         return "…" + text[text.index(match.lowerBound, offsetBy: -40)...]
     }
+}
+
+/// The text with the words of a search marked.
+func marked(_ text: String, _ query: String) -> AttributedString {
+    var result = AttributedString(text)
+    for word in query.split(separator: " ") {
+        var start = result.startIndex
+        while let range = result[start...].range(of: String(word), options: [.caseInsensitive, .diacriticInsensitive]) {
+            result[range].backgroundColor = Theme.yellow.opacity(0.55)
+            start = range.upperBound
+        }
+    }
+    return result
+}
+
+extension Phrases {
+    /// "Last contacted 3 weeks ago"
+    func lastContacted(_ last: LastContact?) -> String { last.map { "Last contacted \(ago($0.date).lowercased())" } ?? "No contact yet" }
 }

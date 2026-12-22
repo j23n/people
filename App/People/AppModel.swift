@@ -35,8 +35,19 @@ final class AppModel {
     private(set) var graph = PeopleGraph()
     private(set) var people: [PersonSummary] = []
     private(set) var digest = Digest()
+    private(set) var agenda = Agenda()
+    private var allUnnamed: [PersonSummary] = []
     private var openReview: [ReviewItem] = []
     var review: [ReviewItem] { reopened + openReview.filter { item in !reopened.contains { $0.id == item.id } } }
+    /// Conflicts between devices are under Sync, and everything else is under To review.
+    var conflicts: [ReviewItem] { review.filter(\.isConflict) }
+    var matches: [ReviewItem] { review.filter { !$0.isConflict } }
+    /// Numbers and addresses without a person. Those with a likely one are in `matches`.
+    var unnamed: [PersonSummary] {
+        let guessed = Set(matches.compactMap { if case let .knownName(identity, _, _) = $0 { PersonSummary.Subject.unnamed(identity) } else { nil } })
+        return allUnnamed.filter { !guessed.contains($0.id) }
+    }
+    var toReview: Int { matches.count + unnamed.count }
     private(set) var settled: [SettledChange] = []
     private(set) var waitingEdits = 0
     /// Goes up whenever anything above changes.
@@ -70,6 +81,7 @@ final class AppModel {
     }
 
     private var reloading: Task<Void, Never>?
+    private var loadedAt = Date.distantPast
     private var pendingSync: Task<Void, Never>?
 
     /// `folder` is where the app keeps its files.
@@ -150,7 +162,14 @@ final class AppModel {
         UIApplication.shared.registerForRemoteNotifications()
         #endif
         // Notifications can be late or missing, so also look now and then.
-        Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); await sync() } }
+        Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                // A new day has other events, birthdays and reminders.
+                if !Calendar.current.isDate(loadedAt, inSameDayAs: now) { reload() }
+                await sync()
+            }
+        }
     }
 
     private var cloudStore: CloudKitObjectStore? { get async { await engine?.objectStore as? CloudKitObjectStore } }
@@ -178,10 +197,11 @@ final class AppModel {
             let now = now
             do {
                 let result = try await Task.detached {
-                    (try store.graph(), try store.people(now: now), try store.digest(now: now), try store.reviewItems(),
+                    (try store.graph(), try store.people(now: now), try store.unnamed(now: now), try store.digest(now: now), try store.agenda(now: now), try store.reviewItems(),
                      try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)), try store.entities.waitingEdits)
                 }.value
-                (graph, people, digest, openReview, settled, waitingEdits) = result
+                (graph, people, allUnnamed, digest, agenda, openReview, settled, waitingEdits) = result
+                loadedAt = now
                 revision += 1
                 #if os(iOS)
                 if !isDemo { DailyReminder.reschedule(store: store) }
@@ -198,22 +218,32 @@ final class AppModel {
         return Date()
     }
     var phrases: Phrases { Phrases(now: now) }
-    var conflicts: [ReviewItem] { review.filter(\.isConflict) }
 
-    func timeline(_ subject: PersonSummary.Subject, limit: Int) async -> Timeline {
+    func timeline(_ subject: PersonSummary.Subject, kind: TimelineEntry.Kind?, matching query: String, limit: Int) async -> Timeline {
         let store = store, now = now
-        return await Task.detached { (try? store.timeline(subject, now: now, limit: limit)) ?? Timeline() }.value
+        return await Task.detached { (try? store.timeline(subject, kind: kind, matching: query, now: now, limit: limit)) ?? Timeline() }.value
     }
 
-    func page(of conversation: Conversation) async -> (messages: [ConversationMessage], earlier: Conversation?, later: Conversation?) {
+    func log(_ kind: TimelineEntry.Kind?, limit: Int) async -> Timeline {
+        let store = store, now = now
+        return await Task.detached { (try? store.log(kind, now: now, limit: limit)) ?? Timeline() }.value
+    }
+
+    func messages(in conversation: Conversation, matching query: String) async -> [ConversationMessage] {
         let store = store
-        return await Task.detached {
-            ((try? store.messages(in: conversation)) ?? [], try? store.conversation(nextTo: conversation, later: false), try? store.conversation(nextTo: conversation, later: true))
-        }.value
+        return await Task.detached { (try? store.messages(in: conversation, matching: query)) ?? [] }.value
+    }
+
+    func contactThisYear(_ subject: PersonSummary.Subject) async -> String {
+        let store = store, now = now
+        return await Task.detached { (try? store.contactThisYear(subject, now: now)) ?? "" }.value
     }
 
     /// What it was about, or nil without Apple Intelligence.
     func topics(of conversation: Conversation) async -> String? { try? await store.topics(of: conversation, with: ModelTopicReader()) }
+
+    /// The latest between you, or nil without Apple Intelligence.
+    func summary(of subject: PersonSummary.Subject) async -> String? { try? await store.summary(of: subject, with: ModelTopicReader(), now: now) }
 
     func search(_ text: String) async -> SearchResults {
         let store = store, now = now
@@ -232,7 +262,8 @@ final class AppModel {
     /// An answer given on the review list, kept so it can be taken back.
     struct Decision: Identifiable {
         let id = UUID()
-        let item: ReviewItem
+        /// Nil when it was about someone without a name.
+        let item: ReviewItem?
         let text: String
         let undo: (() throws -> Void)?
     }
@@ -241,10 +272,10 @@ final class AppModel {
     /// Questions that were answered and asked again.
     private var reopened: [ReviewItem] = []
 
-    func decide(_ item: ReviewItem, _ text: String, _ action: () throws -> Void, undo: (() throws -> Void)? = nil) {
+    func decide(_ item: ReviewItem?, _ text: String, _ action: () throws -> Void, undo: (() throws -> Void)? = nil) {
         perform {
             try action()
-            reopened.removeAll { $0.id == item.id }
+            reopened.removeAll { $0.id == item?.id }
             decisions.insert(Decision(item: item, text: text, undo: undo), at: 0)
         }
     }
@@ -254,7 +285,7 @@ final class AppModel {
             try decision.undo?()
             decisions.removeAll { $0.id == decision.id }
             // Two devices no longer disagree, so the store won't ask again.
-            if decision.item.isConflict { reopened.append(decision.item) }
+            if let item = decision.item, item.isConflict { reopened.append(item) }
         }
     }
 

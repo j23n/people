@@ -228,11 +228,11 @@ struct MailImporterTests {
         server.add("INBOX", 2, from: "owen@example.com", to: "me@example.com")
         server.add("Sent", 3, from: "me@example.com", to: "owen@example.com", subject: "Yes, gladly")
         _ = try await importer.update(signIn(), now: now)
-        let people = try store.people(now: now)
+        let people = try store.unnamed(now: now)
         #expect(people.map(\.name) == ["owen@example.com"])
         let timeline = try store.timeline(.unnamed(owen), now: now)
-        #expect(timeline.entries.map(\.title) == ["Yes, gladly", "Hello"])
-        #expect(timeline.entries.map(\.detail) == ["Email from you", "Email from owen@example.com"])
+        #expect(timeline.entries.map { [$0.amount, $0.detail] } == [["2 emails", "Yes, gladly"]])
+        #expect(try store.messages(in: #require(timeline.entries.first?.conversation)).map(\.text) == ["Hello", "Yes, gladly"])
     }
 
     @Test func leavesOutExcludedPeople() async throws {

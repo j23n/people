@@ -10,8 +10,8 @@ public struct PersonSummary: Identifiable, Sendable, Hashable {
     public let id: Subject
     public let name: String
     public let initials: String
-    public let isWork: Bool
-    public let isPersonal: Bool
+    /// The groups this person is in.
+    public let groups: [String]
     public let lastContact: LastContact?
 
     /// Which of the palette's colours belongs to this person. The same on
@@ -26,18 +26,6 @@ public struct PersonSummary: Identifiable, Sendable, Hashable {
         let hash = person.rawValue.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
         return Int((hash >> 32) % UInt64(colourCount))
     }
-}
-
-/// One line in the history with a person.
-public struct TimelineEntry: Identifiable, Sendable, Hashable {
-    public enum Kind: Sendable, Hashable { case imported(Channel), conversation(Conversation), note, outreach(Channel) }
-    public let id: String
-    public let kind: Kind
-    public let title: String
-    public let detail: String
-    public let date: Date
-    /// Set for entries written in this app, which can be edited or deleted.
-    public let entity: EntityID?
 }
 
 public struct SearchResults: Sendable, Equatable {
@@ -148,32 +136,46 @@ public final class PeopleStore: Sendable {
 
     public func people(now: Date = Date()) throws -> [PersonSummary] {
         let graph = try graph()
-        let latest = try history.latestDirect()
+        let contacts = lastContacts(graph, latest: try history.latestDirect(until: now), phrases: Phrases(now: now))
+        return Self.sorted(graph.people.values.map { summary($0, contact: contacts[$0.id]) })
+    }
+
+    /// Numbers and accounts you were in touch with that belong to nobody yet.
+    public func unnamed(now: Date = Date()) throws -> [PersonSummary] {
+        let graph = try graph()
         let phrases = Phrases(now: now)
-        let contacts = lastContacts(graph, latest: latest, phrases: phrases)
-        var result = graph.people.values.map { summary($0, contact: contacts[$0.id]) }
+        let isKnowable = try knowable(graph)
+        return Self.sorted(try history.latestDirect(until: now).compactMap { identity, item in
+            guard graph.owner(of: identity) == nil, isKnowable(identity, item.channel), graph.dismissals[Self.ignored(identity)] == nil else { return nil }
+            return PersonSummary(id: .unnamed(identity), name: graph.name(of: identity), initials: "?", groups: [],
+                                 lastContact: LastContact(date: item.date, headline: phrases.headline(item), channel: item.channel))
+        })
+    }
+
+    /// Tells whether someone without a name is worth showing. Companies that
+    /// text without a number, short codes and people who were only ever invited
+    /// to the same meeting would swamp the lists. So would every shop that ever
+    /// sent an email.
+    func knowable(_ graph: PeopleGraph) throws -> (Identity, Channel) -> Bool {
         let answered = try history.answeredByEmail()
-        for (identity, item) in latest where graph.owner(of: identity) == nil {
-            // Companies that text without a number, short codes and people who
-            // were only ever invited to the same meeting would swamp the list.
-            // So would every shop that ever sent an email.
-            guard identity.kind != .sender, identity.kind != .phone || identity.value.hasPrefix("+"), item.channel != .meeting,
-                  item.channel != .email || answered.contains(identity),
-                  !graph.exclusions.contains(identity.key) else { continue }
-            result.append(PersonSummary(id: .unnamed(identity), name: graph.name(of: identity), initials: "?", isWork: false, isPersonal: false,
-                                        lastContact: LastContact(date: item.date, headline: phrases.headline(item), channel: item.channel)))
+        return { identity, channel in
+            identity.kind != .sender && (identity.kind != .phone || identity.value.hasPrefix("+")) && channel != .meeting
+                && (channel != .email || answered.contains(identity)) && !graph.exclusions.contains(identity.key)
         }
-        return result.sorted {
+    }
+
+    private static func sorted(_ people: [PersonSummary]) -> [PersonSummary] {
+        people.sorted {
             let (a, b) = ($0.lastContact?.date ?? .distantPast, $1.lastContact?.date ?? .distantPast)
             return a == b ? $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending : a > b
         }
     }
 
     private func summary(_ person: Person, contact: LastContact?) -> PersonSummary {
-        PersonSummary(id: .person(person.id), name: person.name, initials: person.initials, isWork: person.isWork, isPersonal: person.isPersonal, lastContact: contact)
+        PersonSummary(id: .person(person.id), name: person.name, initials: person.initials, groups: person.tags, lastContact: contact)
     }
 
-    private func lastContacts(_ graph: PeopleGraph, latest: [Identity: HistoryItem], phrases: Phrases) -> [EntityID: LastContact] {
+    func lastContacts(_ graph: PeopleGraph, latest: [Identity: HistoryItem], phrases: Phrases) -> [EntityID: LastContact] {
         graph.people.mapValues { person -> LastContact? in
             var options = person.identities.compactMap { latest[$0] }.filter { $0.date <= phrases.now }.map {
                 LastContact(date: $0.date, headline: phrases.headline($0), channel: $0.channel)
@@ -214,7 +216,7 @@ public final class PeopleStore: Sendable {
     private func nudgeEngine(now: Date, calendar: Calendar) throws -> NudgeEngine {
         let graph = try graph()
         let phrases = Phrases(now: now, calendar: calendar)
-        let latest = try history.latestDirect()
+        let latest = try history.latestDirect(until: now)
         var readable: [EntityID: [(HistoryItem, MessageSignal)]] = [:]
         for person in graph.people.values where person.readsMessages {
             readable[person.id] = try readableItems(person, now: now).compactMap { item in try storedSignal(item.id).map { (item, $0) } }
@@ -313,7 +315,7 @@ public final class PeopleStore: Sendable {
         var results = SearchResults()
         func matches(_ text: String?) -> Bool { text?.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
         let digits = query.filter(\.isNumber)
-        results.people = try people(now: now).filter { summary in
+        results.people = try (people(now: now) + unnamed(now: now)).filter { summary in
             guard case let .person(id) = summary.id, let person = graph.person(id) else { return matches(summary.name) }
             return [person.name, person.organisation, person.jobTitle, person.address, person.howMet].contains(where: matches)
                 || person.tags.contains(where: matches)
@@ -331,7 +333,7 @@ public final class PeopleStore: Sendable {
             }
             let source = hit.item.channel == .message ? "Text" : hit.item.channel.name
             return .init(id: hit.id, person: subject, name: hit.item.direction == .outgoing ? "You to \(name)" : name,
-                         detail: "\(source), \(phrases.short(hit.item.date))", text: hit.item.text ?? hit.item.title ?? "", date: hit.item.date)
+                         detail: "\(source), \(phrases.short(hit.item.date))", text: (hit.item.channel == .meeting ? hit.item.title : hit.item.text ?? hit.item.title) ?? "", date: hit.item.date)
         }
         return results
     }
@@ -350,16 +352,6 @@ public final class PeopleStore: Sendable {
 
     public func edit(_ id: EntityID, _ body: (EntityStore.Draft) throws -> Void) throws {
         try change { _ = try entities.edit(id, body) }
-    }
-
-    public func setTag(_ tag: String, on person: EntityID, to value: Bool) throws {
-        try change {
-            // A merged person shows everyone's tags, so take it off them all.
-            for member in try graph().person(person)?.members ?? [person] {
-                let has = try entities.record(member)?[flag: Field.tag(tag)] ?? false
-                if value ? member == person : has { try entities.edit(member) { try $0.set(Field.tag(tag), to: value ? .bool(true) : nil) } }
-            }
-        }
     }
 
     public func link(_ identity: Identity, to person: EntityID?) throws {
@@ -467,6 +459,15 @@ public final class PeopleStore: Sendable {
     }
 
     public func undismissName(_ identity: Identity) throws { try delete(EntityID(.dismissal, "name:\(identity.key)")) }
+
+    private static func ignored(_ identity: Identity) -> String { "unnamed:\(identity.key)" }
+
+    /// Stops asking whose number this is.
+    public func ignore(_ identity: Identity) throws {
+        try change { _ = try entities.edit(EntityID(.dismissal, Self.ignored(identity))) { try $0.set(Field.until, .distantFuture as Date) } }
+    }
+
+    public func unignore(_ identity: Identity) throws { try delete(EntityID(.dismissal, Self.ignored(identity))) }
 
     /// Notes that the person sent something or called, which clears nudges.
     @discardableResult

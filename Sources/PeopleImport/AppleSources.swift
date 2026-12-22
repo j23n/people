@@ -77,25 +77,32 @@ enum AppleCalendar {
     static func read(from start: Date, to end: Date) throws -> ImportedMeetings {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { throw ImportProblem.notAllowed }
         let store = EKEventStore()
+        let now = Date()
         var result = ImportedMeetings(items: [], names: [:])
         // EventKit looks at no more than four years at once.
         var from = start
         while from < end {
             let to = min(Calendar.current.date(byAdding: .year, value: 1, to: from) ?? end, end)
             for event in store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil)) {
-                guard event.endDate <= end, event.startDate >= start, event.status != .canceled, let attendees = event.attendees,
-                      !attendees.contains(where: { $0.isCurrentUser && $0.participantStatus == .declined }) else { continue }
+                // The app has birthdays already, and subscribed calendars hold
+                // holidays and the like.
+                guard event.startDate >= start, event.status != .canceled, ![.birthday, .subscription].contains(event.calendar.type) else { continue }
+                let attendees = event.attendees ?? []
+                guard !attendees.contains(where: { $0.isCurrentUser && $0.participantStatus == .declined }) else { continue }
                 let others = attendees.filter { !$0.isCurrentUser && $0.participantType != .room && $0.participantType != .resource }
                 let people = others.compactMap { person -> (Identity, String?)? in
                     guard person.url.scheme?.lowercased() == "mailto", let identity = Identity(person.url.absoluteString.removingPercentEncoding ?? "", region: "DE") else { return nil }
                     return (identity, person.name)
                 }
-                guard !people.isEmpty else { continue }
+                // Alone, it says nothing about contact, but it is still part of the
+                // days ahead.
+                guard !people.isEmpty || event.endDate > now else { continue }
                 for case let (identity, name?) in people { result.names[identity] = name }
                 let id = StableID.make("calendar", event.calendarItemExternalIdentifier ?? event.eventIdentifier ?? "", String(Int(event.occurrenceDate.timeIntervalSince1970)))
                 result.items.append(HistoryItem(
                     id: id, channel: .meeting, direction: .none, date: event.startDate, participants: people.map(\.0),
                     group: people.count > largeMeeting ? "event:\(id)" : nil, title: event.title,
+                    text: event.location.flatMap { $0.isEmpty ? nil : $0.replacingOccurrences(of: "\n", with: ", ") },
                     duration: event.isAllDay ? nil : event.endDate.timeIntervalSince(event.startDate)
                 ))
             }

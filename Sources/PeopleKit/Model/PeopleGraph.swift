@@ -47,6 +47,7 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var birthday: Birthday?
     public var howMet: String?
     public var metThrough: EntityID?
+    /// The groups this person is in.
     public var tags: [String]
     /// How many days may pass without contact. Nil means no reminders.
     public var intervalDays: Int?
@@ -58,12 +59,7 @@ public struct Person: Identifiable, Sendable, Hashable {
     /// Fields that two devices changed at the same time, by field name.
     public var conflicts: [String: [FieldVersion]]
 
-    public static let work = "work"
-    public static let personal = "personal"
-
     public var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
-    public var isWork: Bool { tags.contains(Self.work) }
-    public var isPersonal: Bool { tags.contains(Self.personal) }
 
     public var initials: String {
         let words = name.split(separator: " ").filter { $0.first?.isLetter == true }

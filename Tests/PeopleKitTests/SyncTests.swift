@@ -104,7 +104,7 @@ struct SyncTests {
         try mac.store.history.save([text("1", owen, "Lunch in January?", at: date(2026, 12, 1)), text("2", owen, "Hello", at: date(2026, 10, 1))])
         try await syncAll([mac, iphone])
         #expect(try iphone.store.people(now: clock.now).map(\.name) == ["Owen Achebe"])
-        #expect(try iphone.store.timeline(.person(id), now: clock.now).entries.map(\.title) == ["Lunch in January?", "Hello"])
+        #expect(try iphone.store.timeline(.person(id), now: clock.now).entries.map(\.detail) == ["Lunch in January?", "Hello"])
         #expect(try iphone.store.search("lunch").messages.count == 1)
         #expect(try await iphone.engine.historyProgress().months.map(\.id) == ["2026-12", "2026-10"])
 
@@ -363,7 +363,7 @@ struct SyncTests {
             switch Int.random(in: 0..<13, using: &random) {
             case 0, 1: try store.addPerson(named: "Person \(step)")
             case 2: if let id = people.randomElement(using: &random) { try store.edit(id) { try $0.set(Field.address, "Street \(step)") } }
-            case 3: if let id = people.randomElement(using: &random) { try store.setTag(["work", "personal"].randomElement(using: &random)!, on: id, to: .random(using: &random)) }
+            case 3: if let id = people.randomElement(using: &random) { try store.setMember(id, of: ["work", "Climbing"].randomElement(using: &random)!, to: .random(using: &random)) }
             case 4, 5: if let id = people.randomElement(using: &random) { try store.addNote("Note \(step)", about: id) }
             case 6: if let id = notes.randomElement(using: &random) { try store.setNote(id, text: "Edited \(step)") }
             case 7: if let id = notes.randomElement(using: &random) { try store.delete(id) }

@@ -52,9 +52,25 @@ public struct Phrases: Sendable {
     public func long(_ date: Date) -> String { format(.dateTime.day().month(.wide), date) }
     /// "Tuesday 22 December"
     public func full(_ date: Date) -> String { format(.dateTime.weekday(.wide).day().month(.wide), date).replacingOccurrences(of: ",", with: "") }
+    /// "Today", "Yesterday", "Tuesday 1 December", with the year when it isn't this one.
+    public func day(_ date: Date) -> String {
+        let days = days(from: date, to: now)
+        if (0...1).contains(days) { return ago(date) }
+        return full(date) + (calendar.isDate(date, equalTo: now, toGranularity: .year) || days < 0 ? "" : " \(calendar.component(.year, from: date))")
+    }
+    /// "Today", "Tomorrow", "Thursday", "14 February"
+    public func ahead(_ date: Date) -> String {
+        switch days(from: now, to: date) {
+        case ..<1: "Today"
+        case 1: "Tomorrow"
+        case ..<7: format(.dateTime.weekday(.wide), date)
+        default: long(date)
+        }
+    }
+    /// "Tue"
+    public func weekday(_ date: Date) -> String { format(.dateTime.weekday(.abbreviated), date) }
     /// "10:02"
     public func time(_ date: Date) -> String { format(.dateTime.hour().minute(), date) }
-    public func month(_ date: Date) -> String { format(.dateTime.month(.wide).year(), date) }
 
     /// "today at 10:02", "on 5 December at 09:15"
     public func moment(_ date: Date) -> String {
@@ -65,12 +81,21 @@ public struct Phrases: Sendable {
         }
     }
 
-    public func duration(_ seconds: TimeInterval) -> String {
-        let minutes = Int((seconds / 60).rounded())
-        if minutes < 1 { return "less than a minute" }
-        if minutes < 60 { return "\(minutes) minute\(minutes == 1 ? "" : "s")" }
-        let hours = minutes / 60, rest = minutes % 60
-        return "\(hours) hour\(hours == 1 ? "" : "s")" + (rest == 0 ? "" : " \(rest) min")
+    /// "45 min", "2 h", "1 h 30 min"
+    public func shortDuration(_ seconds: TimeInterval) -> String {
+        let minutes = max(Int((seconds / 60).rounded()), 1)
+        return [minutes >= 60 ? "\(minutes / 60) h" : nil, minutes % 60 > 0 ? "\(minutes % 60) min" : nil].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// "Called 4 days ago"
+    public func contact(_ last: LastContact) -> String {
+        let verb = switch last.channel {
+        case .phone, .facetime, .facetimeAudio: "Called"
+        case .meeting, .inPerson: "Met"
+        case .email: "Emailed"
+        case .message, .signal, .linkedin: "Wrote"
+        }
+        return "\(verb) \(ago(last.date).lowercased())"
     }
 
     /// The main line for an item, such as its text, its subject or "Phone call".
@@ -83,25 +108,6 @@ public struct Phrases: Sendable {
         case .meeting: item.title ?? "Meeting"
         case .inPerson: item.title ?? "In person"
         }
-    }
-
-    /// The smaller line under it, such as "Text from Owen".
-    public func detail(_ item: HistoryItem, with name: String, groupTitle: String? = nil) -> String {
-        let base: String
-        switch item.channel {
-        case .message, .signal, .linkedin:
-            let kind = switch item.channel { case .signal: "Signal message"; case .linkedin: "LinkedIn message"; default: "Text" }
-            base = item.direction == .outgoing ? "\(kind) from you" : "\(kind) from \(name)"
-        case .email: return item.direction == .outgoing ? "Email from you" : "Email from \(name)"
-        case .phone, .facetime, .facetimeAudio:
-            let who = item.direction == .outgoing ? "You" : name
-            if item.missed { return item.direction == .outgoing ? "You called, no answer" : "\(name) called" }
-            base = "\(who) called" + (item.duration.map { ", \(duration($0))" } ?? "")
-        case .meeting: base = item.duration.map { "Meeting, \(duration($0))" } ?? "Meeting"
-        case .inPerson: base = "In person"
-        }
-        guard item.group != nil, item.channel != .meeting else { return base }
-        return base + (item.title.map { ", in \($0)" } ?? ", in a group")
     }
 }
 

@@ -12,7 +12,7 @@ enum DemoData {
         Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)) ?? .distantPast
     }
 
-    // The endings give everyone the colour they have in the design.
+    // These ids give everyone the colour they have in the design.
     static let owen = EntityID(.person, "owen-10"), mara = EntityID(.person, "mara-2000"), tobias = EntityID(.person, "tobias-3000")
     static let ines = EntityID(.person, "ines-1000"), priya = EntityID(.person, "priya"), hanna = EntityID(.person, "hanna")
     static let samir = EntityID(.person, "samir-3000"), elise = EntityID(.person, "elise-9000"), jonas = EntityID(.person, "jonas-10")
@@ -56,20 +56,21 @@ enum DemoData {
             }
             for identity in [phone(number)] + more { try store.link(identity, to: id) }
         }
-        try add(owen, "Owen Achebe", 116, ["personal"], days: 42, birthday: "--02-14",
+        try add(owen, "Owen Achebe", 116, ["Climbing", "Old flat"], days: 42, birthday: "--02-14",
                 more: [Identity(.email, "owen@example.com"), Identity(.linkedin, "owen-achebe")]) {
-            try $0.set(Field.howMet, "Hiking group, through Hanna")
+            try $0.set(Field.howMet, "Hiking group")
+            try $0.set(Field.metThrough, hanna)
             try $0.set(Field.address, "3 Harbour Street")
             try $0.set(Field.readsMessages, true)
         }
-        try add(mara, "Mara Lindqvist", 101, ["personal"], days: 30)
-        try add(tobias, "Tobias Renner", 102, ["work"], more: [Identity(.email, "tobias@example.com")]) { try $0.set(Field.organisation, "Renner & Co") }
-        try add(ines, "Ines Cardoso", 103, ["personal"], days: 30)
-        try add(priya, "Priya Raman", 104, ["work"])
-        try add(hanna, "Hanna Virtanen", 105, ["personal"], days: 91)
-        try add(samir, "Samir Haddad", 106, ["work"])
-        try add(elise, "Elise Fontaine", 107, ["personal"], days: 182)
-        try add(jonas, "Jonas Meier", 108, ["personal"], birthday: "1986-12-23")
+        try add(mara, "Mara Lindqvist", 101, ["Climbing"], days: 30, birthday: "1990-12-27")
+        try add(tobias, "Tobias Renner", 102, ["Client project"], more: [Identity(.email, "tobias@example.com")]) { try $0.set(Field.organisation, "Renner & Co") }
+        try add(ines, "Ines Cardoso", 103, ["Old flat"], days: 30, birthday: "--01-03")
+        try add(priya, "Priya Raman", 104, ["Client project"], birthday: "1991-01-30")
+        try add(hanna, "Hanna Virtanen", 105, ["Climbing"], days: 42, birthday: "1988-11-09")
+        try add(samir, "Samir Haddad", 106, ["Client project"])
+        try add(elise, "Elise Fontaine", 107, [], days: 182, birthday: "--01-19")
+        try add(jonas, "Jonas Meier", 108, ["Old flat"], birthday: "1986-12-23")
         try store.addNote("Coffee at the harbour. Looking for a new flat.", about: owen, on: date(2026, 11, 28, 15))
         let note = EntityID(.note, "hanna-nuts")
         try store.edit(note) {
@@ -77,6 +78,7 @@ enum DemoData {
             try $0.setText(Field.text, "Allergic to nuts.")
             try $0.set(Field.date, date(2026, 10, 3))
         }
+        try store.addReminder("Return Hanna’s book", about: hanna, on: date(2026, 12, 24, 0))
     }
 
     private static func addHistory(to store: PeopleStore) throws {
@@ -99,6 +101,14 @@ enum DemoData {
         add(phone(105), .message, .outgoing, date(2026, 11, 9, 9), "Happy birthday!")
         add(phone(106), .meeting, .none, date(2026, 9, 18, 11), title: "Contract handover", minutes: 60)
         add(phone(107), .facetime, .incoming, date(2026, 5, 12, 20), minutes: 31)
+        // Still to come.
+        add(phone(103), .meeting, .none, date(2026, 12, 22, 12, 30), "Café Linde", title: "Lunch with Ines", minutes: 60)
+        add(phone(101), .meeting, .none, date(2026, 12, 22, 18), "Central station", title: "Train with Mara", minutes: 90)
+        add(phone(108), .meeting, .none, date(2026, 12, 23, 19), "14 Garden Row", title: "Dinner at Jonas’s", minutes: 180)
+        add(phone(105), .meeting, .none, date(2026, 12, 24, 15), title: "Call Hanna", minutes: 30)
+        add(phone(107), .meeting, .none, date(2026, 12, 26, 11), title: "Walk with Elise", minutes: 120)
+        add(phone(102), .meeting, .none, date(2026, 12, 28, 9, 30), title: "Planning", minutes: 60)
+        add(phone(104), .meeting, .none, date(2026, 12, 28, 14), title: "Review", minutes: 45)
         let talk = ["Did you two get home alright?", "Yes, just in time for dinner", "My legs hurt", "Mine too. Next time the short loop", "Any news on the flat?", "Two viewings this week, one by the canal", "Fingers crossed"]
         for (index, line) in talk.enumerated() { add(phone(116), .message, index.isMultiple(of: 2) ? .outgoing : .incoming, date(2026, 11, 30, 9, index * 4), line) }
         _ = try store.history.save(items)

@@ -237,13 +237,14 @@ public final class HistoryStore: Sendable {
         Dictionary(uniqueKeysWithValues: try db.query("SELECT identity, name FROM names") { (Identity(key: $0.string(0)), $0.string(1)) })
     }
 
-    /// The latest one-to-one contact with every identity.
-    public func latestDirect() throws -> [Identity: HistoryItem] {
+    /// The latest one-to-one contact with every identity. Meetings that are
+    /// still to come don't count.
+    public func latestDirect(until now: Date = Date()) throws -> [Identity: HistoryItem] {
         let rows = try db.query("""
         SELECT latest.identity, \(Self.columns.split(separator: ", ").map { "i.\($0)" }.joined(separator: ", "))
-        FROM (SELECT identity, MAX(at) AS at, item FROM participants WHERE direct = 1 GROUP BY identity) latest
+        FROM (SELECT identity, MAX(at) AS at, item FROM participants WHERE direct = 1 AND at <= ? GROUP BY identity) latest
         JOIN items i ON i.row = latest.item
-        """) { (Identity(key: $0.string(0)), Self.item($0, from: 1)) }
+        """, [SQLValue(now)]) { (Identity(key: $0.string(0)), Self.item($0, from: 1)) }
         return Dictionary(uniqueKeysWithValues: rows)
     }
 
@@ -256,32 +257,51 @@ public final class HistoryStore: Sendable {
     }
 
     /// History with any of these identities, newest first.
-    public func items(with identities: [Identity], directOnly: Bool = false, before: Date? = nil, since: Date? = nil, limit: Int = 200) throws -> [HistoryItem] {
+    public func items(with identities: [Identity], channels: Set<Channel>? = nil, directOnly: Bool = false, before: Date? = nil, since: Date? = nil,
+                      limit: Int = 200) throws -> [HistoryItem] {
         guard !identities.isEmpty else { return [] }
-        let marks = Array(repeating: "?", count: identities.count).joined(separator: ", ")
+        let known = Self.isIn("channel", channels)
         return try db.query("""
         SELECT \(Self.columns) FROM items WHERE row IN (
-            SELECT item FROM participants WHERE identity IN (\(marks)) AND direct >= ? AND at < ? AND at >= ? ORDER BY at DESC LIMIT ?)
+            SELECT p.item FROM participants p \(channels == nil ? "" : "JOIN items i ON i.row = p.item")
+            WHERE p.identity IN (\(Self.marks(identities.count))) AND p.direct >= ? AND p.at < ? AND p.at >= ?\(channels == nil ? "" : " AND i.\(known.sql)")
+            ORDER BY p.at DESC LIMIT ?)
         ORDER BY at DESC, id
-        """, identities.map { .text($0.key) } + [
-            SQLValue(directOnly), SQLValue(before ?? .distantFuture), SQLValue(since ?? .distantPast), SQLValue(limit),
-        ]) { Self.item($0) }
+        """, identities.map { .text($0.key) } + [SQLValue(directOnly), SQLValue(before ?? .distantFuture), SQLValue(since ?? .distantPast)] + known.values + [SQLValue(limit)]) {
+            Self.item($0)
+        }
+    }
+
+    /// One-to-one history with everyone, newest first.
+    func directItems(channels: Set<Channel>, until end: Date, limit: Int) throws -> [HistoryItem] {
+        let known = Self.isIn("channel", channels)
+        return try db.query("SELECT \(Self.columns) FROM items WHERE at <= ? AND grp IS NULL AND \(known.sql) ORDER BY at DESC, id LIMIT ?",
+                            [SQLValue(end)] + known.values + [SQLValue(limit)]) { Self.item($0) }
+    }
+
+    /// Meetings of any size that start between two times, earliest first.
+    func meetings(from start: Date, before end: Date) throws -> [HistoryItem] {
+        try db.query("SELECT \(Self.columns) FROM items WHERE channel = 'meeting' AND at >= ? AND at < ? ORDER BY at, id", [SQLValue(start), SQLValue(end)]) { Self.item($0) }
+    }
+
+    /// How much one-to-one history there is of each kind.
+    func counts(with identities: [Identity], since start: Date, until end: Date) throws -> [Channel: Int] {
+        guard !identities.isEmpty else { return [:] }
+        let rows = try db.query("""
+        SELECT i.channel, COUNT(DISTINCT i.row) FROM participants p JOIN items i ON i.row = p.item
+        WHERE p.identity IN (\(Self.marks(identities.count))) AND p.direct = 1 AND p.at >= ? AND p.at <= ? GROUP BY i.channel
+        """, identities.map { .text($0.key) } + [SQLValue(start), SQLValue(end)]) { (Channel(rawValue: $0.string(0)), $0.int(1)) }
+        return Dictionary(uniqueKeysWithValues: rows.compactMap { channel, count in channel.map { ($0, count) } })
+    }
+
+    private static func marks(_ count: Int) -> String { Array(repeating: "?", count: count).joined(separator: ", ") }
+    private static func isIn(_ column: String, _ channels: Set<Channel>?) -> (sql: String, values: [SQLValue]) {
+        ("\(column) IN (\(marks(channels?.count ?? 0)))", (channels ?? []).map { .text($0.rawValue) })
     }
 
     /// Everything in a group between two times, newest first.
     func items(inGroup group: String, from start: Date, before end: Date) throws -> [HistoryItem] {
         try db.query("SELECT \(Self.columns) FROM items WHERE grp = ? AND at >= ? AND at < ? ORDER BY at DESC, id", [.text(group), SQLValue(start), SQLValue(end)]) { Self.item($0) }
-    }
-
-    /// When the closest message in the same chat was, before or from a time.
-    func nextMessage(with identities: [Identity], group: String?, channels: Set<Channel>, later: Bool, than date: Date) throws -> Date? {
-        guard !identities.isEmpty else { return nil }
-        func marks(_ count: Int) -> String { Array(repeating: "?", count: count).joined(separator: ", ") }
-        return try db.query("""
-        SELECT i.at FROM participants p JOIN items i ON i.row = p.item
-        WHERE p.identity IN (\(marks(identities.count))) AND p.at \(later ? ">=" : "<") ? AND i.grp IS ? AND i.channel IN (\(marks(channels.count)))
-        ORDER BY p.at \(later ? "ASC" : "DESC") LIMIT 1
-        """, identities.map { .text($0.key) } + [SQLValue(date), SQLValue(group)] + channels.map { .text($0.rawValue) }) { $0.date(0) }.first
     }
 
     /// The last channel used with these identities, among the given ones.
@@ -291,14 +311,16 @@ public final class HistoryStore: Sendable {
 
     /// Finds every item containing all the words, newest first. The last word
     /// may be unfinished, so results appear while typing.
-    public func search(_ text: String, limit: Int = 100) throws -> [SearchHit] {
+    public func search(_ text: String, with identities: [Identity]? = nil, limit: Int = 100) throws -> [SearchHit] {
         let words = text.split { !($0.isLetter || $0.isNumber) }.map(String.init)
         guard !words.isEmpty else { return [] }
         let expression = words.map { "\"\($0)\"" }.joined(separator: " ") + "*"
         return try db.query("""
         SELECT \(Self.columns.split(separator: ", ").map { "i.\($0)" }.joined(separator: ", "))
-        FROM search JOIN items i ON i.row = search.rowid WHERE search MATCH ? ORDER BY i.at DESC LIMIT ?
-        """, [.text(expression), SQLValue(limit)]) { SearchHit(item: Self.item($0)) }
+        FROM search JOIN items i ON i.row = search.rowid
+        WHERE search MATCH ?\(identities.map { " AND i.row IN (SELECT item FROM participants WHERE identity IN (\(Self.marks($0.count))))" } ?? "")
+        ORDER BY i.at DESC LIMIT ?
+        """, [.text(expression)] + (identities ?? []).map { .text($0.key) } + [SQLValue(limit)]) { SearchHit(item: Self.item($0)) }
     }
 
     /// Every item, oldest first, for the export.

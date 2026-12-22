@@ -62,8 +62,6 @@ struct ReviewCard: View {
     }
 
     @ViewBuilder private func samePersonCard(_ first: Person, _ second: Person) -> some View {
-        title("Is this the same person?")
-        explain("Same name, but no number or email in common")
         HStack(alignment: .top, spacing: 12) {
             summary(first)
             summary(second)
@@ -72,7 +70,7 @@ struct ReviewCard: View {
             Button("Same person") {
                 model.decide(item, "\(first.name) is one person") { try model.store.merge(second.id, into: first.id) } undo: { try model.store.separate(second.id) }
             }.buttonStyle(.pill(.primary, fills: true))
-            Button("Different people") {
+            Button("Different") {
                 model.decide(item, "\(first.name) is two people") { try model.store.markDistinct(first.id, second.id) } undo: { try model.store.unmarkDistinct(first.id, second.id) }
             }.buttonStyle(.pill(.quiet, fills: true))
         }
@@ -80,7 +78,7 @@ struct ReviewCard: View {
 
     private func summary(_ person: Person) -> some View {
         let last = model.people.first { $0.id == .person(person.id) }?.lastContact
-        let facts = person.identities.prefix(3).map(name) + [person.organisation, last.map { "Last spoke \(model.phrases.ago($0.date).lowercased())" }].compactMap { $0 }
+        let facts = person.identities.prefix(3).map(name) + [person.organisation, last.map { model.phrases.lastContacted($0) }].compactMap { $0 }
         return VStack(alignment: .leading, spacing: 6) {
             Avatar(person, size: 40)
             Text(person.name).fontWeight(.semibold).foregroundStyle(Theme.ink)
@@ -123,50 +121,182 @@ struct DecisionList: View {
     }
 }
 
-/// A number or address nobody has named yet.
-struct UnnamedPage: View {
-    let identity: Identity
-    /// Called with the person once the number belongs to one.
-    var onLinked: (EntityID) -> Void = { _ in }
+/// Two devices that say different things.
+struct ConflictsPage: View {
+    let back: () -> Void
     @Environment(AppModel.self) private var model
-    @State private var conversation: Conversation?
-    @State private var name = ""
-    @State private var isNaming = false
-    @State private var isPicking = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                BackButton("Sync", action: back)
+                PageTitle(title: "Conflicts")
+                if model.conflicts.isEmpty { Text("You’re all done!").foregroundStyle(Theme.muted).padding(4) }
+                ForEach(model.conflicts) { ReviewCard(item: $0) }
+                DecisionList()
+            }
+            .frame(maxWidth: 640)
+            .padding(AppModel.isMac ? 32 : 16)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Theme.page)
+    }
+}
+
+/// People without a name, and people who may be the same.
+struct ReviewPage: View {
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(model.graph.name(of: identity)).font(.system(size: 30, weight: .bold)).tracking(-0.8).minimumScaleFactor(0.6).textSelection(.enabled)
-                    HStack(spacing: 8) {
-                        Button("New person") { isNaming = true }.buttonStyle(.pill(.primary, fills: true))
-                        Button("Existing person") { isPicking = true }.buttonStyle(.pill(.plain, fills: true))
+                PageTitle(title: model.toReview == 0 ? "To review" : "\(model.toReview) to review")
+                if model.toReview == 0 { Text("You’re all done!").foregroundStyle(Theme.muted).padding(4).padding(.top, 10) }
+                matches
+                unnamed
+                DecisionList()
+            }
+            .frame(maxWidth: 640)
+            .padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 0).padding(.bottom, 28)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Theme.page)
+    }
+
+    @ViewBuilder private var matches: some View {
+        if !model.matches.isEmpty {
+            SectionTitle("Same person?")
+            LazyVStack(spacing: 12) { ForEach(model.matches) { ReviewCard(item: $0) } }
+        }
+    }
+
+    @ViewBuilder private var unnamed: some View {
+        let unnamed = model.unnamed
+        if !unnamed.isEmpty {
+            SectionTitle("Who is this?")
+            LazyVStack(spacing: 12) {
+                ForEach(unnamed) { person in
+                    if case let .unnamed(identity) = person.id { UnnamedCard(person: person, identity: identity) }
+                }
+            }
+        }
+    }
+}
+
+private struct UnnamedCard: View {
+    let person: PersonSummary
+    let identity: Identity
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { navigator.open(.subject(person.id)) } label: {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        Avatar(person)
+                        TwoLines(title: person.name, detail: model.phrases.lastContacted(person.lastContact))
+                        Spacer(minLength: 0)
                     }
+                    if let last = person.lastContact {
+                        Text(last.headline).foregroundStyle(Theme.ink).lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10)
+                            .background(Theme.quiet, in: .rect(cornerRadius: 14))
+                    }
+                }.contentShape(.rect)
+            }.buttonStyle(.plain)
+            NamingForm(identity: identity)
+        }
+        .padding(16)
+        .background(Theme.card, in: .rect(cornerRadius: 18))
+    }
+}
+
+/// Says whose number or address it is.
+private struct NamingForm: View {
+    let identity: Identity
+    /// Called with the person once the number belongs to one.
+    var onLinked: (EntityID) -> Void = { _ in }
+    var onIgnored: () -> Void = {}
+    @Environment(AppModel.self) private var model
+    @State private var name = ""
+    @State private var isPicking = false
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                TextField("Name", text: $name).textFieldStyle(.plain).foregroundStyle(Theme.ink).autocorrectionDisabled()
+                    .padding(.horizontal, 14).frame(minHeight: AppModel.isMac ? 34 : 44)
+                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.muted, lineWidth: 1) }
+                    .onSubmit(save)
+                Button("Save", action: save).buttonStyle(.pill()).disabled(trimmed.isEmpty)
+            }
+            HStack(spacing: 8) {
+                Button("Someone I know") { isPicking = true }.buttonStyle(.pill(.quiet, fills: true))
+                Button("Ignore", action: ignore).buttonStyle(.pill(.quiet, fills: true))
+            }
+        }
+        .sheet(isPresented: $isPicking) { PersonPicker(title: "Who is this?", pick: link) }
+    }
+
+    private var label: String { model.graph.name(of: identity) }
+
+    private func save() {
+        guard !trimmed.isEmpty else { return }
+        let store = model.store, identity = identity
+        // Undo needs to know who was added.
+        var added: EntityID?
+        model.perform { added = try store.addPerson(named: trimmed, identities: [identity]) }
+        guard let added else { return }
+        model.decide(nil, "\(label) is \(trimmed)") {} undo: {
+            try store.link(identity, to: nil)
+            try store.delete(added)
+        }
+        onLinked(added)
+    }
+
+    private func link(_ person: EntityID) {
+        let store = model.store, identity = identity
+        model.decide(nil, "\(label) is \(model.graph.person(person)?.name ?? "")") { try store.link(identity, to: person) } undo: { try store.link(identity, to: nil) }
+        onLinked(person)
+    }
+
+    private func ignore() {
+        let store = model.store, identity = identity
+        model.decide(nil, "Ignored \(label)") { try store.ignore(identity) } undo: { try store.unignore(identity) }
+        onIgnored()
+    }
+}
+
+/// A number or address nobody has named yet.
+struct UnnamedPage: View {
+    let identity: Identity
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        let last = model.unnamed.first { $0.id == .unnamed(identity) }?.lastContact
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.graph.name(of: identity)).font(.system(size: 30, weight: .bold)).tracking(-0.8).minimumScaleFactor(0.6).textSelection(.enabled)
+                    Text(model.phrases.lastContacted(last)).font(.system(size: AppModel.isMac ? 14 : 16, weight: .medium))
                 }
                 .foregroundStyle(Theme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20).padding(.bottom, 18).padding(.top, AppModel.isMac ? 28 : 108)
                 .background(Theme.unnamed)
                 VStack(spacing: 0) {
-                    HistorySection(subject: .unnamed(identity), sheet: .constant(nil), conversation: $conversation)
+                    SectionTitle("Who is this?")
+                    NamingForm(identity: identity) { navigator.replace(with: $0) } onIgnored: { navigator.leave() }
+                        .padding(16).background(Theme.card, in: .rect(cornerRadius: 18))
+                    BetweenYou(subject: .unnamed(identity), last: last)
                 }.padding(.horizontal, 16).padding(.bottom, 32)
             }
         }
         .background(Theme.page)
         .ignoresSafeArea(edges: AppModel.isMac ? [] : .top)
-        .opensConversation($conversation)
-        .alert("Who is this?", isPresented: $isNaming) {
-            TextField("Name", text: $name)
-            Button("Save") {
-                model.perform { onLinked(try model.store.addPerson(named: name, identities: [identity])) }
-            }.disabled(name.isEmpty)
-            Button("Cancel", role: .cancel) {}
-        }
-        .sheet(isPresented: $isPicking) {
-            PersonPicker(title: "Whose is it?") { person in
-                model.perform { try model.store.link(identity, to: person) }
-                onLinked(person)
-            }
-        }
     }
 }

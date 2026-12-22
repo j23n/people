@@ -157,6 +157,14 @@ struct ImporterTests {
         #expect(try store.history.search("budget").isEmpty)
     }
 
+    @Test func cancelledEventsAheadDisappear() throws {
+        let event = HistoryItem(id: "e", channel: .meeting, direction: .none, date: now + 86400, participants: [], title: "Dentist", duration: 1800)
+        _ = importer(meetings: [event]).run(now: now)
+        #expect(try store.agenda(now: now).events.map(\.title) == ["Dentist"])
+        _ = importer().run(now: now)
+        #expect(try store.agenda(now: now).events.isEmpty)
+    }
+
     @Test func excludedPeopleAreNeverRead() throws {
         try messages.add(1, "Hello", at: now)
         try store.exclude(owen)

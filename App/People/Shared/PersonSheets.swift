@@ -51,6 +51,16 @@ struct PersonSheets: ViewModifier {
     }
 }
 
+extension View {
+    /// On the Mac the choices open beside the button. The iPhone uses a sheet.
+    func reachPopover(_ kind: ReachList.Kind, person: Person, sheet: Binding<PersonSheet?>) -> some View {
+        let which: PersonSheet = kind == .call ? .call : .message
+        return popover(isPresented: .init(get: { AppModel.isMac && sheet.wrappedValue == which }, set: { if !$0, sheet.wrappedValue == which { sheet.wrappedValue = nil } }), arrowEdge: .bottom) {
+            ReachList(person: person, kind: kind, sheet: sheet).frame(width: 300)
+        }
+    }
+}
+
 /// The places to write to someone or call them, last used first. Every one
 /// opens empty: the app fills in who it goes to and nothing else.
 struct ReachList: View {
@@ -195,30 +205,6 @@ struct NoteEditor: View {
             TextField("Note", text: $text, axis: .vertical).lineLimit(5...20)
         }
         .onAppear { text = note?.text ?? "" }
-    }
-}
-
-/// Records contact that no source sees.
-struct LogEditor: View {
-    let person: Person
-    @Environment(AppModel.self) private var model
-    @State private var text = ""
-    @State private var date = Date()
-    @State private var channel = Channel.inPerson
-
-    var body: some View {
-        FormSheet(title: "Log interaction", action: "Save") {
-            model.perform { try model.store.addNote(text, about: person.id, on: date, channel: channel) }
-        } content: {
-            Picker("How", selection: $channel) {
-                Text("In person").tag(Channel.inPerson)
-                Text("Phone").tag(Channel.phone)
-                Text("Signal").tag(Channel.signal)
-                Text("Email").tag(Channel.email)
-            }
-            DatePicker("When", selection: $date, in: ...Date())
-            TextField("Note", text: $text, axis: .vertical).lineLimit(3...12)
-        }
     }
 }
 
