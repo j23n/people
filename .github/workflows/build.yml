@@ -19,36 +19,23 @@ jobs:
       - uses: actions/checkout@v5
       - run: swift test
 
-  app:
+  # One job for both apps, because GitHub has few free Macs.
+  apps:
     runs-on: macos-26
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Mac
-            destination: generic/platform=macOS
-            products: Debug
-          - name: iPhone
-            destination: generic/platform=iOS Simulator
-            products: Debug-iphonesimulator
-    name: ${{ matrix.name }} app
     steps:
       - uses: actions/checkout@v5
-      # Debug to run it, and Release because that is what gets installed.
-      - name: Build
-        run: |
-          set -o pipefail
-          for configuration in Debug Release; do
-            xcodebuild build -project App/People.xcodeproj -scheme People -configuration $configuration \
-              -destination '${{ matrix.destination }}' -derivedDataPath build ONLY_ACTIVE_ARCH=YES ARCHS=arm64 \
-              CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS= | grep -E 'error|warning: (var|unused)|BUILD|\*\*'
-          done
-      - name: Take screenshots
-        run: Scripts/screenshots.sh ${{ matrix.name }} build/Build/Products/${{ matrix.products }}/People.app screenshots
+      - run: command -v xcodegen || brew install xcodegen
+      - run: Scripts/build.sh
+      - run: Scripts/screenshots.sh Mac build/Build/Products/Debug/People.app screenshots
+      - run: Scripts/screenshots.sh iPhone build/Build/Products/Debug-iphonesimulator/People.app screenshots
+      # Release checks more, and is what gets installed.
+      - run: Scripts/build.sh "Mac iPhone" Release
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshots-${{ matrix.name }}
-          path: screenshots
+          name: logs and screenshots
+          path: |
+            logs
+            screenshots
           if-no-files-found: ignore

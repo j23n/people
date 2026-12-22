@@ -8,7 +8,15 @@ The app never writes a message for you. It opens the right place with only the r
 
 ## Look at it first
 
-Open `App/People.xcodeproj` in Xcode 26 or later. Under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or an iPhone simulator. It shows made-up people and touches nothing of yours.
+The Xcode project is generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen). You need Xcode 26 or later.
+
+```sh
+brew install xcodegen
+xcodegen --spec App/project.yml
+open App/People.xcodeproj
+```
+
+Generate it again after pulling changes. Then, under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or an iPhone simulator. It shows made-up people and touches nothing of yours.
 
 ## Check your own Mac
 
@@ -49,6 +57,8 @@ Without a paid account you can still try sync: debug builds of the Mac app and a
 | `Sources/PeopleImport` | Readers for Contacts, Messages, calls and calendar |
 | `Sources/people-scan` | The command line check above |
 | `App` | The Mac and iPhone app |
+
+`Scripts/build.sh` generates the project and builds both apps without signing. It keeps the full output in `logs/`.
 
 `swift test` runs the tests on a Mac. On Linux, run `Scripts/setup-linux.sh` once first; it needs Rust.
 
