@@ -7,16 +7,18 @@ struct SyncPage: View {
     @Environment(AppModel.self) private var model
     @State private var place = Place.overview
 
-    enum Place: Equatable { case overview, recoveryCode, join, addDevice, device(String), settled, review }
+    enum Place: Equatable { case overview, turnOn, recoveryCode, join(JoinFlow.Step), recover, addDevice, device(String), settled, review }
 
     var body: some View {
         switch place {
         case .overview: overview
-        case .recoveryCode: RecoveryCodePage { place = .overview }
+        case .turnOn: TurnOnPage { place = .overview }
             #if os(iOS)
             .safeAreaInset(edge: .top) { BackButton("Sync") { place = .overview }.padding(.horizontal, 20) }
             #endif
-        case .join: JoinFlow { place = .overview }
+        case .recoveryCode: RecoveryCodePage { place = .overview }
+        case .recover: RecoverFlow(back: { place = .overview }) { place = .overview }
+        case let .join(step): JoinFlow(step: step) { place = .overview }
         case .addDevice: AddDevicePage { place = .overview }
         case let .device(id): DevicePage(id: id) { place = .overview }
         case .settled: SettledPage { place = .overview }
@@ -38,22 +40,39 @@ struct SyncPage: View {
         .background(Theme.page)
         .refreshable { await model.sync() }
         .task { await model.refreshSyncDetails() }
+        #if DEBUG
+        .onAppear {
+            switch UserDefaults.standard.string(forKey: "sync") {
+            case "code": place = .recoveryCode
+            case "keep": place = .join(.keep(PairingCode()))
+            case "number": place = .join(.waiting(PairingCode(), keeps: true))
+            case "different": place = .join(.different)
+            case "add": place = .addDevice
+            default: break
+            }
+        }
+        #endif
     }
 
+    private var questions: [SyncQuestion] { model.overview.questions }
+
     private var title: String {
-        switch model.syncStatus {
+        if questions.contains(where: \.stopsSync) { return "Not syncing" }
+        return switch model.syncStatus {
         case .on: model.isSyncing && !model.history.isReady ? "Loading chats" : model.waitingEdits > 0 ? "Sending edits" : "Up to date"
         case .offline: "Offline"
-        case .problem: "Not syncing"
+        case .problem, .cleared: "Not syncing"
         case .removed: "This device was removed"
         case .unavailable, .checking, .off, .found: "Sync"
         }
     }
 
     private var subtitle: String? {
-        switch model.syncStatus {
+        if questions.contains(where: \.stopsSync) { return "Your edits wait on this \(AppModel.isMac ? "Mac" : "iPhone")" }
+        return switch model.syncStatus {
         case .on, .offline: model.lastSynced.map { "Last synced \(model.phrases.moment($0))" }
         case let .problem(text): text
+        case .cleared: "The data in iCloud was deleted"
         case .checking: "Checking…"
         case .unavailable: "Not available in this build"
         case .off, .found: "Off"
@@ -61,20 +80,25 @@ struct SyncPage: View {
         }
     }
 
+    private var kind: String { AppModel.isMac ? "Mac" : "iPhone" }
+
     // MARK: Before sync
 
     @ViewBuilder private var notJoined: some View {
         switch model.syncStatus {
         case .off:
             VStack(alignment: .leading, spacing: 12) {
-                Text("Sync your iPhone and Mac").font(.system(size: 23, weight: .bold)).tracking(-0.2)
-                Text("End-to-end encrypted, through your iCloud")
-                Button("Turn on sync") { place = .recoveryCode }.buttonStyle(.pill(.filled(.plum)))
+                Text(model.hadOlderSync ? "Set up sync again" : "Sync your iPhone and Mac").font(.system(size: 23, weight: .bold)).tracking(-0.2)
+                if model.hadOlderSync {
+                    Text("This version syncs in a new way. Your people, notes and chats are still on this \(kind).")
+                    Text("You’ll get a new recovery code. The old one stops working.")
+                } else { Text("End-to-end encrypted, through your iCloud") }
+                Button(model.hadOlderSync ? "Set up sync" : "Turn on sync") { place = .turnOn }.buttonStyle(.pill(.filled(.plum)))
             }.colourCard(.plum)
         case .found, .removed:
             VStack(alignment: .leading, spacing: 12) {
                 Text(model.syncStatus == .found ? "Sync is on for another device" : "Add it again?").font(.system(size: 23, weight: .bold)).tracking(-0.2)
-                Button("Add this \(AppModel.isMac ? "Mac" : "iPhone")") { place = .join }.buttonStyle(.pill(.filled(.plum)))
+                Button("Add this \(kind)") { place = .join(.start) }.buttonStyle(.pill(.filled(.plum)))
             }.colourCard(.plum)
         default: EmptyView()
         }
@@ -86,6 +110,7 @@ struct SyncPage: View {
         #if os(macOS)
         HStack(alignment: .top, spacing: 24) {
             VStack(spacing: 14) {
+                asked
                 if model.conflicts.isEmpty && model.decisions.isEmpty {
                     Card { Text("No conflicts").foregroundStyle(Theme.muted).padding(.horizontal, 16).padding(.vertical, 10) }.padding(.top, 22)
                 } else {
@@ -104,6 +129,7 @@ struct SyncPage: View {
             }.frame(width: 380)
         }
         #else
+        asked
         waiting
         if !model.conflicts.isEmpty {
             Button { place = .review } label: {
@@ -127,6 +153,20 @@ struct SyncPage: View {
         }.padding(.top, 20)
         Text("End-to-end encrypted").font(.system(size: 14)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 14)
         #endif
+    }
+
+    /// What sync has to ask about the devices.
+    @ViewBuilder private var asked: some View {
+        if model.syncStatus == .cleared {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Turn sync back on?").font(.system(size: 21, weight: .bold))
+                Text("People’s data was deleted in iCloud’s settings. Everything is still on this \(kind), and goes back to iCloud when you turn sync on.").font(.system(size: 15))
+                Button("Turn on sync") { Task { await model.turnOnAgain() } }.buttonStyle(.pill(.filled(.orange)))
+            }.colourCard(.orange, padding: 18).padding(.top, 16)
+        }
+        ForEach(questions) { question in
+            QuestionCard(question: question) { place = .recover } join: { place = .join(.start) }.padding(.top, AppModel.isMac ? 0 : 16)
+        }
     }
 
     private func needs(_ count: Int) -> String {
@@ -167,12 +207,14 @@ struct SyncPage: View {
                 "Synced " + (Calendar.current.isDate($0, inSameDayAs: model.now) ? "at \(model.phrases.time($0))" : model.phrases.moment($0))
             } ?? "Not synced yet"
         }
-        return (device.importsHistory ? "Imports history. " : "") + synced
+        return (device.id == model.overview.importer ? "Imports history. " : "") + synced
     }
 
     private var recovery: some View { Card { recoveryRow } }
     @ViewBuilder private var recoveryRow: some View {
-        FactRow(label: "Recovery code", value: model.recoverySavedAt.map { "Saved \(model.phrases.long($0))" } ?? "Saved")
+        Button { place = .recoveryCode } label: {
+            FactRow(label: "Recovery code", value: model.recoverySavedAt.map { "Saved \(model.phrases.long($0))" } ?? "Saved").contentShape(.rect)
+        }.buttonStyle(.plain)
     }
 }
 
@@ -180,6 +222,72 @@ extension View {
     func colourCard(_ hue: Hue, padding: CGFloat = 20) -> some View {
         self.foregroundStyle(hue.ink).frame(maxWidth: .infinity, alignment: .leading).padding(padding)
             .onCard(hue.tint, hasShadow: false)
+    }
+}
+
+/// One question about the devices. An orange one stops sync until it's answered.
+private struct QuestionCard: View {
+    let question: SyncQuestion
+    let enterCode: () -> Void
+    let join: () -> Void
+    @Environment(AppModel.self) private var model
+    @State private var isWorking = false
+
+    private var kind: String { AppModel.isMac ? "Mac" : "iPhone" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch question {
+            case let .removedButThere(id, name):
+                heading("Is “\(name)” still yours?")
+                Text("Another device removed it, but it still gets your data. This \(kind) sends nothing until you decide.")
+                HStack(spacing: 8) {
+                    remove(id, name, .orange)
+                    Button("Keep it") { run { try await $0.keep(id) } }.buttonStyle(.pill(.raised(.orange)))
+                }
+            case let .removedEachOther(stopsSync):
+                heading("Two devices removed each other")
+                Text("Enter your recovery code to choose which devices stay." + (stopsSync ? "" : " This \(kind) still syncs with the devices below."))
+                Button("Enter recovery code", action: enterCode).buttonStyle(.pill(.filled(.orange)))
+            case .codeChanged(let date):
+                heading("Your recovery code changed")
+                Text("Changed on another device, \(model.phrases.moment(date)). The code you saved before no longer works.")
+                Button("OK") { run { try await $0.confirmCodeChange() } }.buttonStyle(.pill(.filled(.yellow)))
+            case .setUpTwice:
+                heading("Sync is also on for another device")
+                Text("Both set it up at the same time. Add this \(kind) to the other one, so that they sync with each other.")
+                Button("Add this \(kind)", action: join).buttonStyle(.pill(.filled(.yellow)))
+            case let .quiet(id, name, since):
+                heading("Do you still use “\(name)”?")
+                Text("It hasn’t synced since \(model.phrases.long(since)). Things you delete stay in iCloud until it syncs or you remove it.")
+                HStack(spacing: 8) {
+                    remove(id, name, .yellow)
+                    Button("Keep it") { run { try await $0.keep(id) } }.buttonStyle(.pill(.raised(.yellow)))
+                }
+            }
+        }
+        .font(.system(size: 15))
+        .disabled(isWorking)
+        .colourCard(isUrgent ? .orange : .yellow, padding: 18)
+    }
+
+    private var isUrgent: Bool { switch question { case .removedButThere, .removedEachOther: true; case .codeChanged, .setUpTwice, .quiet: false } }
+
+    private func heading(_ text: String) -> some View { Text(text).font(.system(size: 21, weight: .bold)) }
+
+    private func remove(_ id: String, _ name: String, _ hue: Hue) -> some View {
+        Button(isWorking ? "Removing…" : "Remove it") {
+            run(asking: "Remove “\(name)” from your devices") { try await $0.remove(id) }
+        }.buttonStyle(.pill(.filled(hue)))
+    }
+
+    private func run(asking reason: String? = nil, _ work: @escaping (PeopleSync) async throws -> Void) {
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            if let reason, await !DeviceOwner.confirm(reason) { return }
+            if await model.manage(work) { await model.sync() }
+        }
     }
 }
 
@@ -211,9 +319,9 @@ private struct DevicePage: View {
                     Card {
                         FactRow(label: "Last synced", value: (device.isThisDevice ? model.lastSynced : device.lastSynced).map { sentence(model.phrases.moment($0)) } ?? "Not yet")
                         FactRow(label: "Added", value: model.phrases.long(device.addedAt) + (device.id == model.devices.min { $0.addedAt < $1.addedAt }?.id ? ", first device" : ""))
-                        if device.isMac { FactRow(label: "Imports history", value: device.importsHistory ? "Yes" : "No") }
+                        if device.isMac { FactRow(label: "Imports history", value: device.id == model.overview.importer ? "Yes" : "No") }
                     }
-                    if device.isMac, !device.importsHistory {
+                    if device.isMac, device.id != model.overview.importer {
                         Button("Import history on this Mac") { run { try await $0.makeImporter(id) } }.buttonStyle(.pill(.plain, fills: true)).disabled(isWorking)
                     }
                     if !device.isThisDevice { removal(device) }
@@ -228,7 +336,7 @@ private struct DevicePage: View {
 
     @ViewBuilder private func removal(_ device: SyncDevice) -> some View {
         let kind = device.isMac ? "Mac" : "iPhone"
-        Text("A removed \(kind) stops syncing but keeps the data it has." + (device.importsHistory ? " Another Mac has to take over importing." : "")).foregroundStyle(Theme.muted).padding(.top, 10)
+        Text("A removed \(kind) stops syncing but keeps the data it has." + (device.id == model.overview.importer ? " Another Mac then takes over importing." : "")).foregroundStyle(Theme.muted).padding(.top, 10)
         Button(isWorking ? "Removing…" : "Remove this \(kind)") { confirmsRemoval = true }.buttonStyle(.pill(.danger, fills: true)).disabled(isWorking)
             .confirmationDialog("Remove “\(device.name)”?", isPresented: $confirmsRemoval, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
@@ -237,17 +345,14 @@ private struct DevicePage: View {
             }
     }
 
-    private func run(asking reason: String? = nil, _ work: @escaping (SyncEngine) async throws -> Void) {
-        guard let engine = model.engine else { return }
+    private func run(asking reason: String? = nil, _ work: @escaping (PeopleSync) async throws -> Void) {
         isWorking = true
         Task {
             defer { isWorking = false }
             if let reason, await !DeviceOwner.confirm(reason) { return }
-            do {
-                try await work(engine)
-                await model.sync()
-                back()
-            } catch { model.problem = AppModel.explain(error) }
+            guard await model.manage(work) else { return }
+            await model.sync()
+            back()
         }
     }
 }

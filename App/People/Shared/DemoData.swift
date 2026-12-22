@@ -16,6 +16,8 @@ enum DemoData {
     static let owen = EntityID(.person, "owen-10"), mara = EntityID(.person, "mara-2000"), tobias = EntityID(.person, "tobias-3000")
     static let ines = EntityID(.person, "ines-1000"), priya = EntityID(.person, "priya"), hanna = EntityID(.person, "hanna")
     static let samir = EntityID(.person, "samir-3000"), elise = EntityID(.person, "elise-9000"), jonas = EntityID(.person, "jonas-10")
+    /// Only what has a random name can come back after it was deleted.
+    static let note = EntityID(.note, "5d0a2c1e-7f43-4b7e-9a51-3c8e6f20b914")
     static let otherHanna = EntityID(.person, "hanna-2")
 
     private static func phone(_ number: Int) -> Identity { Identity(.phone, "+12025550\(number)") }
@@ -27,18 +29,20 @@ enum DemoData {
         let other = try PeopleStore(path: folder.appending(path: "other.db").path, key: nil)
         try addPeople(to: here)
         try addHistory(to: here)
-        try exchange(here, other, number: 1)
-        try disagree(here, other)
-        try exchange(other, here, number: 1)
-        _ = try here.entities.takeOutbox(number: 2)
 
-        let model = AppModel(store: here, engine: nil, isDemo: true)
-        let synced = date(2026, 12, 22, 10, 2), isMac = AppModel.isMac
-        var history = HistoryProgress()
-        history.months = [.init(id: "2026-12", loaded: 2, total: 2), .init(id: "2026-11", loaded: 1, total: 1), .init(id: "2026-10", loaded: 1, total: 3), .init(id: "2026-09", loaded: 0, total: 1)]
-        let mine = SyncDevice(id: here.device, name: isMac ? "Mac" : "iPhone", isMac: isMac, isThisDevice: true, importsHistory: isMac, addedAt: date(2026, 12, isMac ? 20 : 21), lastSynced: synced)
-        let others = SyncDevice(id: other.device, name: isMac ? "iPhone" : "Mac", isMac: !isMac, isThisDevice: false, importsHistory: !isMac, addedAt: date(2026, 12, isMac ? 21 : 20), lastSynced: synced)
-        model.showDemo(devices: [mine, others], names: [mine.id: mine.name, others.id: others.name], history: history, syncedAt: synced)
+        let synced = date(2026, 12, 22, 10, 2), isMac = AppModel.isMac, objects = FolderObjectStore(folder: folder.appending(path: "store"))
+        func sync(_ store: PeopleStore, _ name: String) throws -> PeopleSync {
+            try PeopleSync(store: store, folder: folder.appending(path: name), objects: objects, secrets: DemoSecrets(), deviceName: name, deviceKind: name.lowercased(),
+                           usesEnclave: false, clock: { synced })
+        }
+        let mine = try sync(here, isMac ? "Mac" : "iPhone"), others = try sync(other, isMac ? "iPhone" : "Mac")
+        let model = AppModel(store: here, sync: mine, isDemo: true)
+        Task {
+            do {
+                try await disagree(here, mine, other, others)
+                await model.showDemo(syncedAt: synced)
+            } catch { model.problem = "\(error)" }
+        }
         model.mail.showDemo(MailAccount(address: "me@example.com", server: "imap.example.com", username: "me@example.com"), MailSummary(count: 940, oldest: date(2023, 3, 3), updatedAt: synced))
         #if os(macOS)
         model.signal.showDemo(SignalAccount(number: "+12025550100", aci: nil), SignalSummary(count: 1206, calls: 18, oldest: date(2021, 5, 8), linkedAt: date(2026, 12, 20), updatedAt: synced))
@@ -75,7 +79,6 @@ enum DemoData {
         try add(elise, "Elise Fontaine", 107, [], days: 182, birthday: "--01-19")
         try add(jonas, "Jonas Meier", 108, ["Old flat"], birthday: "1986-12-23")
         try store.addNote("Coffee at the harbour. Looking for a new flat.", about: owen, on: date(2026, 11, 28, 15))
-        let note = EntityID(.note, "hanna-nuts")
         try store.edit(note) {
             $0.set(Field.person, hanna)
             $0.setText(Field.text, "Allergic to nuts.")
@@ -134,20 +137,36 @@ enum DemoData {
         }
     }
 
-    /// Edits on both devices that neither knew about.
-    private static func disagree(_ here: PeopleStore, _ other: PeopleStore) throws {
-        let note = EntityID(.note, "hanna-nuts")
+    /// Adds the other device, and has both edit what neither knew about.
+    private static func disagree(_ here: PeopleStore, _ mine: PeopleSync, _ other: PeopleStore, _ others: PeopleSync) async throws {
+        try await mine.start(savedCode: RecoveryCode())
+        let code = PairingCode(), offered = date(2026, 12, 22, 10, 2)
+        try await others.requestToJoin(with: code, keepingWhatIsHere: false)
+        _ = try await others.continueJoining(with: code)
+        _ = try await mine.joinRequest(for: code, offeredAt: offered)
+        _ = try await others.continueJoining(with: code)
+        guard let request = try await mine.joinRequest(for: code, offeredAt: offered) else { return }
+        try await mine.approve(request, for: code, offeredAt: offered)
+        try await others.confirmJoining(with: code)
+        _ = try await others.continueJoining(with: code)
+        for device in [others, mine, others] { try await device.sync() }
+
         try here.link(phone(187), to: owen)
         try other.link(phone(187), to: samir)
         try other.edit(owen) { $0.set(Field.address, "8 Mill Lane") }
         try here.edit(owen) { $0.set(Field.address, "12 Quay Road") }
         try here.setNote(note, text: "Allergic to nuts. Moving to Turku in spring.")
         try other.delete(note)
+        for device in [others, mine, others, mine] { try await device.sync() }
     }
+}
 
-    private static func exchange(_ from: PeopleStore, _ to: PeopleStore, number: Int) throws {
-        try to.entities.apply(from.entities.takeOutbox(number: number), from: from.device, number: number)
-        to.didChange()
-    }
+/// Keeps the keys in memory.
+private nonisolated final class DemoSecrets: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: Data] = [:]
+    func read(_ name: String) throws -> Data? { lock.withLock { values[name] } }
+    func write(_ name: String, _ data: Data) throws { lock.withLock { values[name] = data } }
+    func remove(_ name: String) throws { lock.withLock { values[name] = nil } }
 }
 #endif

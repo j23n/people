@@ -44,7 +44,7 @@ struct AddDevicePage: View {
                 Text("Add a device").font(.system(size: 34, weight: .bold)).tracking(-0.3)
                 NumberedStep(1, "Open People on the new device")
                 NumberedStep(2, "Scan this code")
-                NumberedStep(3, "Approve it here")
+                NumberedStep(3, "Compare the number on both")
                 if isExpired {
                     Text("Code expired").foregroundStyle(Theme.muted)
                     Button("New code") { renew() }.buttonStyle(.pill())
@@ -69,10 +69,12 @@ struct AddDevicePage: View {
                 Button("Done", action: onDone).buttonStyle(.pill(.filled(.plum)))
             } else if let request {
                 Text("Add “\(request.name)”?").font(.system(size: 30, weight: .bold)).tracking(-0.3)
+                Text("Check that the \(request.isMac ? "Mac" : "iPhone") shows this number:")
+                ComparisonNumber(number: request.confirmation)
                 Text("It will be able to read all your people, notes and messages.")
                 HStack(spacing: 8) {
-                    Button(isApproving ? "Adding…" : "Approve", systemImage: "touchid") { approve(request) }.buttonStyle(.pill(.filled(.plum), fills: true)).disabled(isApproving)
-                    Button("Don’t add") { renew() }.buttonStyle(.pill(.raised(.plum), fills: true)).disabled(isApproving)
+                    Button(isApproving ? "Adding…" : "Same number, add it") { approve(request) }.buttonStyle(.pill(.filled(.plum), fills: true)).disabled(isApproving)
+                    Button("It’s different") { renew() }.buttonStyle(.pill(.raised(.plum), fills: true)).disabled(isApproving)
                 }
             }
         }
@@ -80,10 +82,10 @@ struct AddDevicePage: View {
     }
 
     private func listen() async {
-        guard let engine = model.engine, !model.isDemo else { return }
+        guard let sync = model.devicesSync, !model.isDemo else { return }
         while !Task.isCancelled, request == nil {
             do {
-                request = try await engine.joinRequest(for: code, offeredAt: offeredAt)
+                request = try await sync.joinRequest(for: code, offeredAt: offeredAt)
             } catch SyncError.codeExpired {
                 isExpired = true
                 return
@@ -100,9 +102,9 @@ struct AddDevicePage: View {
         isApproving = true
         Task {
             defer { isApproving = false }
-            guard await DeviceOwner.confirm("Add “\(request.name)” to your devices"), let engine = model.engine else { return }
+            guard await DeviceOwner.confirm("Add “\(request.name)” to your devices"), let sync = model.devicesSync else { return }
             do {
-                try await engine.approve(request, for: code, offeredAt: offeredAt)
+                try await sync.approve(request, for: code, offeredAt: offeredAt)
                 addedName = request.name
                 await model.sync()
             } catch {
@@ -113,9 +115,9 @@ struct AddDevicePage: View {
     }
 
     private func cancel() {
-        guard addedName == nil, let engine = model.engine else { return }
+        guard addedName == nil, !isApproving, let sync = model.devicesSync else { return }
         let code = code
-        Task { try? await engine.cancelOffer(code) }
+        Task { try? await sync.cancelOffer(code) }
     }
 
     private func renew() {

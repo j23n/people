@@ -17,15 +17,18 @@ final class AppModel {
         case on
         case offline(String)
         case problem(String)
+        /// Someone deleted the app's data in iCloud's settings.
+        case cleared
         case removed
 
         var isJoined: Bool {
-            switch self { case .on, .offline, .problem: true; default: false }
+            switch self { case .on, .offline, .problem, .cleared: true; default: false }
         }
     }
 
     let store: PeopleStore
-    let engine: SyncEngine?
+    let devicesSync: PeopleSync?
+    private let cloud: CloudKitObjectStore?
     let mail: MailModel
     #if os(macOS)
     let signal: SignalModel
@@ -62,12 +65,16 @@ final class AppModel {
 
     private(set) var syncStatus = SyncStatus.checking
     private(set) var isSyncing = false
-    private(set) var devices: [SyncDevice] = []
-    private(set) var deviceNames: [String: String] = [:]
-    private(set) var history = HistoryProgress()
-    private(set) var lastSynced: Date?
-    private(set) var recoverySavedAt: Date?
-    private(set) var rejected: [String] = []
+    /// The devices, and what they have to ask.
+    private(set) var overview = SyncOverview()
+    /// Whether the app's own sync was on here, before SyncKit.
+    private(set) var hadOlderSync = false
+    var devices: [SyncDevice] { overview.devices }
+    var history: HistoryProgress { overview.history }
+    var lastSynced: Date? { overview.lastSynced }
+    var recoverySavedAt: Date? { overview.recoveryCodeSavedAt }
+    /// What the person has to decide on the sync page.
+    var syncDecisions: Int { conflicts.count + overview.questions.count }
 
     private(set) var importReport: ImportReport?
     private(set) var importedAt: Date?
@@ -92,9 +99,10 @@ final class AppModel {
     private var pendingSync: Task<Void, Never>?
 
     /// `folder` is where the app keeps its files.
-    init(store: PeopleStore, engine: SyncEngine?, mail: MailImporter? = nil, linkedIn: LinkedInImporter? = nil, folder: URL? = nil, isDemo: Bool = false) {
+    init(store: PeopleStore, sync: PeopleSync?, cloud: CloudKitObjectStore? = nil, mail: MailImporter? = nil, linkedIn: LinkedInImporter? = nil, folder: URL? = nil, isDemo: Bool = false) {
         self.store = store
-        self.engine = engine
+        devicesSync = sync
+        self.cloud = cloud
         self.mail = MailModel(importer: mail)
         #if os(macOS)
         signal = SignalModel(importer: folder.map { SignalImporter(store: store, folder: $0) })
@@ -116,21 +124,27 @@ final class AppModel {
         values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
         let store = try PeopleStore(path: folder.appending(path: "people.db").path, key: secrets.databaseKey())
-        let engine = try objects(for: store).map { try SyncEngine(store: store, objects: $0, secrets: secrets, deviceName: deviceName, isMac: isMac) }
-        return AppModel(store: store, engine: engine, mail: try MailImporter(store: store, secrets: secrets), linkedIn: try LinkedInImporter(store: store, secrets: secrets), folder: folder)
+        let syncFolder = folder.appending(path: "sync"), cloud = cloudObjects(folder: syncFolder, secrets: secrets)
+        let sync = try (cloud.map { $0 as any ObjectStore } ?? testObjects).map { objects in
+            try PeopleSync(store: store, folder: syncFolder, objects: objects, secrets: secrets, deviceName: deviceName, deviceKind: isMac ? "mac" : "iphone")
+        }
+        return AppModel(store: store, sync: sync, cloud: cloud, mail: try MailImporter(store: store, secrets: secrets), linkedIn: try LinkedInImporter(store: store, secrets: secrets), folder: folder)
     }
 
-    /// iCloud where the build has access to it. Debug builds without it can
-    /// use a folder both the Mac app and the Simulator can reach.
-    private static func objects(for store: PeopleStore) throws -> (any ObjectStore)? {
+    /// iCloud, where the build has access to it.
+    private static func cloudObjects(folder: URL, secrets: KeychainSecretStore) -> CloudKitObjectStore? {
         let info = Bundle.main.infoDictionary ?? [:]
-        if info["PeopleCloud"] as? String == "YES", let container = info["PeopleCloudContainer"] as? String {
-            return try CloudKitObjectStore(container: container, settings: store)
-        }
+        guard info["PeopleCloud"] as? String == "YES", let container = info["PeopleCloudContainer"] as? String else { return nil }
+        return CloudKitObjectStore(container: container, folder: folder, secrets: secrets)
+    }
+
+    /// Debug builds without iCloud can use a folder both the Mac app and the
+    /// Simulator can reach.
+    private static var testObjects: (any ObjectStore)? {
         #if DEBUG && (os(macOS) || targetEnvironment(simulator))
-        return try FolderObjectStore(folder: URL(filePath: "/Users/Shared/PeopleSyncTest"))
+        FolderObjectStore(folder: URL(filePath: "/Users/Shared/PeopleSyncTest"))
         #else
-        return nil
+        nil
         #endif
     }
 
@@ -158,7 +172,7 @@ final class AppModel {
         AppDelegate.onRemoteChange = { [weak self] in await self?.sync() }
         Task {
             await checkSync()
-            if let cloud = await cloudStore { try? await cloud.subscribe() }
+            try? await cloud?.subscribe()
         }
         #if os(macOS)
         NSApplication.shared.registerForRemoteNotifications()
@@ -179,8 +193,6 @@ final class AppModel {
             }
         }
     }
-
-    private var cloudStore: CloudKitObjectStore? { get async { await engine?.objectStore as? CloudKitObjectStore } }
 
     // MARK: Reading
 
@@ -284,9 +296,9 @@ final class AppModel {
 
     /// "This Mac", "your iPhone" or the device's own name.
     func deviceName(_ id: String) -> String {
-        if id == store.device { return Self.isMac ? "this Mac" : "this iPhone" }
-        guard let name = deviceNames[id] else { return "another device" }
-        return name == "iPhone" || name == "Mac" ? "your \(name)" : name
+        guard let device = overview.names[id] else { return "another device" }
+        if device.isThisDevice { return Self.isMac ? "this Mac" : "this iPhone" }
+        return device.name == "iPhone" || device.name == "Mac" ? "your \(device.name)" : device.name
     }
 
     // MARK: Changing
@@ -349,7 +361,7 @@ final class AppModel {
     func importNow(isAsked: Bool = false) async {
         guard !isDemo, importedSoFar == nil else { return }
         // Another Mac may be the one that imports.
-        if syncStatus.isJoined, await engine?.importsHistory == false { return }
+        if let devicesSync, (try? await devicesSync.importsHistory) == false { return }
         importedSoFar = 0
         let importer = Importer(store: store)
         let report = await Task.detached {
@@ -389,34 +401,32 @@ final class AppModel {
     // MARK: Syncing
 
     func checkSync() async {
-        guard let engine else { syncStatus = .unavailable; return }
-        switch await engine.phase {
-        case .on:
+        guard let devicesSync else { syncStatus = .unavailable; return }
+        switch await devicesSync.phase {
+        case .on, .catchingUp:
             syncStatus = .on
             await refreshSyncDetails()
             await sync()
         case .removed: syncStatus = .removed
         case .off:
-            do { syncStatus = try await engine.vaultExists() ? .found : .off } catch { syncStatus = Self.status(for: error, joined: false) }
+            hadOlderSync = (try? await devicesSync.hadOlderSync) ?? false
+            do { syncStatus = try await devicesSync.vaultExists() ? .found : .off } catch { syncStatus = Self.status(for: error, joined: false) }
         }
     }
 
     func sync() async {
-        guard let engine, !isDemo else { return }
-        guard await engine.phase == .on else {
-            if syncStatus == .off || syncStatus == .checking { await checkSync() }
+        guard let devicesSync, !isDemo else { return }
+        switch await devicesSync.phase {
+        case .on, .catchingUp: break
+        case .off, .removed:
+            if !syncStatus.isJoined, syncStatus != .found, syncStatus != .removed { await checkSync() }
             return
         }
         isSyncing = true
         defer { isSyncing = false }
         do {
-            let report = try await engine.sync { progress in Task { @MainActor in self.history = progress } }
-            rejected = report.rejected
-            syncStatus = report.rejected.isEmpty ? .on : .problem("Some synced data couldn’t be verified and was skipped.")
-        } catch SyncError.cleared {
-            // Someone deleted the app's data in iCloud's settings. Offers to
-            // turn sync on, or to join the device that did so first.
-            do { syncStatus = try await engine.vaultExists() ? .found : .off } catch { syncStatus = Self.status(for: error, joined: true) }
+            let report = try await devicesSync.sync { progress in Task { @MainActor in self.overview.history = progress } }
+            syncStatus = Self.status(for: report)
         } catch { syncStatus = Self.status(for: error, joined: true) }
         await refreshSyncDetails()
         #if os(iOS)
@@ -425,36 +435,67 @@ final class AppModel {
     }
 
     func refreshSyncDetails() async {
-        guard let engine else { return }
-        devices = (try? await engine.devices()) ?? []
-        deviceNames = await engine.deviceNames()
-        history = (try? await engine.historyProgress()) ?? HistoryProgress()
-        lastSynced = await engine.lastSynced
-        recoverySavedAt = await engine.recoveryCodeSavedAt
+        guard let devicesSync, let overview = try? await devicesSync.overview() else { return }
+        self.overview = overview
         waitingEdits = (try? store.entities.waitingEdits) ?? 0
+    }
+
+    private static func status(for report: SyncReport) -> SyncStatus {
+        if report.needsNewerApp { return status(for: SyncError.needsNewerApp, joined: true) }
+        if report.isLeftOut { return .problem("Another device changed the list of devices at the same moment. If this stays, add this device again.") }
+        return report.rejected.isEmpty ? .on : .problem("Some synced data couldn’t be verified and was skipped.")
     }
 
     private static func status(for error: any Error, joined: Bool) -> SyncStatus {
         switch error {
         case let ObjectStoreError.unavailable(reason): .offline(reason)
+        case is CloudDataCleared: .cleared
+        case is CancellationError: joined ? .on : .checking
         case SyncError.removed: .removed
-        case SyncError.wentBackwards: .problem("The sync data in iCloud is older than this device’s.")
-        case SyncError.untrusted: .problem("An unknown device changed the device list. Syncing has stopped.")
-        default: .problem("\(error)")
+        case SyncError.keyringStalemate: .problem("Your edits wait on this device")
+        case SyncError.needsNewerApp: .problem("Another device has a newer version of People. Update this one.")
+        default: .problem(explain(error))
+        }
+    }
+
+    /// Does something with the devices, and shows a message if it fails.
+    /// Returns whether it worked.
+    @discardableResult
+    func manage(_ work: (PeopleSync) async throws -> Void) async -> Bool {
+        guard let devicesSync else { return false }
+        do {
+            try await work(devicesSync)
+            await refreshSyncDetails()
+            return true
+        } catch is CancellationError { return false } catch {
+            problem = Self.explain(error)
+            return false
         }
     }
 
     func turnOnSync(with code: RecoveryCode) async -> Bool {
-        guard let engine else { return false }
+        guard let devicesSync else { return false }
         do {
-            try await engine.start(savedCode: code)
-            syncStatus = .on
-            await sync()
-            return true
+            try await devicesSync.start(savedCode: code)
         } catch SyncError.alreadySetUp {
             syncStatus = .found
-        } catch { problem = "Couldn’t start sync. \(Self.explain(error))" }
-        return false
+            return false
+        } catch {
+            // It may be on all the same, and only the first sync failed. The
+            // code counts then.
+            guard await devicesSync.phase == .on else {
+                problem = "Couldn’t start sync. \(Self.explain(error))"
+                return false
+            }
+        }
+        await joined()
+        return true
+    }
+
+    /// Goes on after the app's data was deleted in iCloud's settings.
+    func turnOnAgain() async {
+        await manage { _ in if let cloud { try await cloud.startAgain() } }
+        await sync()
     }
 
     static func explain(_ error: any Error) -> String {
@@ -464,6 +505,10 @@ final class AppModel {
         case SyncError.codeExpired: "The code has expired."
         case SyncError.notSetUp: "No sync data in this iCloud account."
         case SyncError.untrusted: "The reply didn’t come from your other device."
+        case SyncError.notReady: "This device is still syncing. Try again in a moment."
+        case SyncError.incomplete, SyncError.keyringIncomplete: "iCloud doesn’t show everything yet. Try again in a few minutes."
+        case SyncError.needsNewerApp: "Another device has a newer version of People. Update this one."
+        case SyncError.keyringStalemate: "Your devices disagree. Enter your recovery code under Sync."
         default: "\(error)"
         }
     }
@@ -475,10 +520,15 @@ final class AppModel {
     }
 
     #if DEBUG
-    /// Fills in what the demo can't get from a real second device.
-    func showDemo(devices: [SyncDevice], names: [String: String], history: HistoryProgress, syncedAt: Date) {
-        (self.devices, deviceNames, self.history) = (devices, names, history)
-        (lastSynced, recoverySavedAt, importedAt, syncStatus) = (syncedAt, syncedAt.addingTimeInterval(-2 * 86400), syncedAt.addingTimeInterval(-1320), .on)
+    /// Fills in what the demo can't get from a real sync.
+    func showDemo(syncedAt: Date) async {
+        await refreshSyncDetails()
+        // Pictures of what sync only asks when something is wrong.
+        if UserDefaults.standard.string(forKey: "sync") == "questions", let other = devices.last {
+            overview.questions = [.removedButThere(id: other.id, name: "Old iPhone"), .removedEachOther(stopsSync: true), .setUpTwice, .codeChanged(syncedAt),
+                                  .quiet(id: other.id, name: "Old iPhone", since: syncedAt.addingTimeInterval(-99 * 86400))]
+        }
+        (importedAt, syncStatus) = (syncedAt.addingTimeInterval(-1320), .on)
     }
     #endif
 }

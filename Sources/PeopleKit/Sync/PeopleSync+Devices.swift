@@ -7,6 +7,14 @@ extension PairingCode {
     public init?(_ text: String) { self.init(text, app: PeopleSync.app.id) }
 }
 
+extension SyncDevice {
+    public var isMac: Bool { kind == "mac" }
+}
+
+extension JoinRequest {
+    public var isMac: Bool { kind == "mac" }
+}
+
 /// What the sync page shows about the devices.
 public struct SyncOverview: Sendable, Equatable {
     public struct Name: Sendable, Equatable {
@@ -36,8 +44,8 @@ public enum SyncQuestion: Sendable, Equatable, Identifiable {
     /// Someone removed this device, but it still gets the data. Nothing is sent
     /// until the person removes it or lets it stay.
     case removedButThere(id: String, name: String)
-    /// Two devices removed each other, and the recovery code settles which stay.
-    /// This device may go on with one of them until then.
+    /// Two devices removed each other, and no third one can settle which stays:
+    /// only the recovery code does. This device may go on until then.
     case removedEachOther(stopsSync: Bool)
     /// Another device changed the recovery code, so the saved one is void.
     case codeChanged(Date)
@@ -75,7 +83,13 @@ extension PeopleSync {
     ///   - folder: where SyncKit keeps its files.
     ///   - deviceKind: `mac` or `iphone`.
     public init(store: PeopleStore, folder: URL, objects: any ObjectStore, secrets: any SecretStore, deviceName: String, deviceKind: String) throws {
-        self.init(store: store, engine: try SyncKit.SyncEngine(app: Self.app, folder: folder, store: objects, secrets: secrets, deviceName: deviceName, deviceKind: deviceKind))
+        try self.init(store: store, folder: folder, objects: objects, secrets: secrets, deviceName: deviceName, deviceKind: deviceKind, usesEnclave: true) { Date() }
+    }
+
+    init(store: PeopleStore, folder: URL, objects: any ObjectStore, secrets: any SecretStore, deviceName: String, deviceKind: String, usesEnclave: Bool,
+         clock: @escaping @Sendable () -> Date) throws {
+        self.init(store: store, engine: try SyncKit.SyncEngine(app: Self.app, folder: folder, store: objects, secrets: secrets, deviceName: deviceName, deviceKind: deviceKind,
+                                                               usesEnclave: usesEnclave, clock: clock), clock: clock)
     }
 
     public var phase: SyncPhase { get async { await engine.phase } }
@@ -103,7 +117,8 @@ extension PeopleSync {
         guard await engine.phase == .on else { return [] }
         var questions: [SyncQuestion] = []
         for id in lastReport.heldFor.sorted() { questions.append(.removedButThere(id: id, name: await engine.writer(id)?.name ?? "")) }
-        if isStuck || lastReport.isKeyringDisputed { questions.append(.removedEachOther(stopsSync: isStuck)) }
+        // Removing one of those settles it.
+        if isStuck || lastReport.isKeyringDisputed, lastReport.heldFor.isEmpty { questions.append(.removedEachOther(stopsSync: isStuck)) }
         if lastReport.otherVault?.wins == true { questions.append(.setUpTwice) }
         if let date = try store.setting("sync.codeChanged", as: Date.self) { questions.append(.codeChanged(date)) }
         for device in devices where lastReport.quietDevices.contains(device.id) {
@@ -201,13 +216,14 @@ extension PeopleSync {
     /// Otherwise there's one.
     public func sides(with code: RecoveryCode) async throws -> [KeyringSide] { try await engine.keyringSides(with: code) }
 
-    /// Gets everything back with the recovery code. The devices that aren't in
-    /// `keeping` are removed. What's on this device stays.
-    public func recover(with code: RecoveryCode, side: KeyringSide? = nil, acceptingLosses: Bool = false) async throws {
+    /// Gets everything back with the recovery code. The devices that aren't on
+    /// every side are removed, and can be added again. What's on this device
+    /// stays.
+    public func recover(with code: RecoveryCode, side: KeyringSide, acceptingLosses: Bool = false) async throws {
         try await handOver()
         let me = await engine.devices().first(where: \.isThisDevice)?.id
-        let keeping = side.map { side in Set(side.devices.map(\.id)).intersection(side.onEverySide).subtracting([me].compactMap { $0 }) } ?? []
-        let report = try await engine.recover(with: code, keeping: keeping, keepingEdits: true, side: side?.id, acceptingLosses: acceptingLosses)
+        let keeping = Set(side.devices.map(\.id)).intersection(side.onEverySide).filter { $0 != me }
+        let report = try await engine.recover(with: code, keeping: keeping, keepingEdits: true, side: side.id, acceptingLosses: acceptingLosses)
         try remember(report)
         try await show(report)
     }

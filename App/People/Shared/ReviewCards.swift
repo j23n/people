@@ -56,7 +56,8 @@ struct ReviewCard: View {
         HStack(spacing: 8) {
             Button("Keep it") { model.decide(item, "Kept “\(preview)”") { try model.store.keep(id) } }.buttonStyle(.pill(.primary, fills: true))
             Button("Delete it") {
-                model.decide(item, "Deleted “\(preview)”") { try model.store.delete(id) } undo: { try model.store.edit(id) { _ in } }
+                let record = try? model.store.entities.record(id)
+                model.decide(item, "Deleted “\(preview)”") { try model.store.delete(id) } undo: { if let record { try model.store.restore(record) } }
             }.buttonStyle(.pill(.quiet, fills: true))
         }
     }

@@ -15,9 +15,14 @@ extension PeopleSync {
     // MARK: Which Mac imports
 
     /// Whether what this device imports gets to the others. The others
-    /// shouldn't import. True before sync is on.
+    /// shouldn't import. True while this device has no sync.
     public var importsHistory: Bool {
-        get async throws { try await engine.phase == .off ? true : importer == thisDevice }
+        get async throws {
+            switch await engine.phase {
+            case .off, .removed: true
+            case .on, .catchingUp: try await importer == thisDevice
+            }
+        }
     }
 
     /// The ID of the device that imports.

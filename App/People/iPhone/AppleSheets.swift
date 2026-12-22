@@ -134,7 +134,7 @@ private struct Scanner: UIViewControllerRepresentable {
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]) {
             for case let .barcode(barcode) in added {
-                guard !isDone, let code = barcode.payloadStringValue.flatMap(PairingCode.init) else { continue }
+                guard !isDone, let code = barcode.payloadStringValue.flatMap({ PairingCode($0) }) else { continue }
                 isDone = true
                 onCode(code)
             }
