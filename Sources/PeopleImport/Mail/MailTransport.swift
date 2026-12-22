@@ -1,13 +1,23 @@
 import Foundation
 
+/// How a connection gets encrypted. There is no option without.
+public enum MailEncryption: String, Codable, Sendable, CaseIterable {
+    /// From the start.
+    case tls
+    /// Once the server has said hello.
+    case startTLS
+}
+
 public struct MailServer: Sendable, Equatable {
     public var host: String
     public var port: Int
+    /// Nil finds out which one the server wants.
+    public var encryption: MailEncryption?
     /// The certificate to insist on, for a server on this computer.
     public var certificate: String?
 
-    public init(host: String, port: Int, certificate: String? = nil) {
-        (self.host, self.port, self.certificate) = (host, port, certificate)
+    public init(host: String, port: Int, encryption: MailEncryption? = nil, certificate: String? = nil) {
+        (self.host, self.port, self.encryption, self.certificate) = (host, port, encryption, certificate)
     }
 
     /// Programs such as Proton Mail Bridge run a mail server for this computer
@@ -62,14 +72,13 @@ public final class NetworkTransport: MailTransport, @unchecked Sendable {
 
     // MARK: Opening
 
-    /// Encrypts from the start, or else asks the server to begin. Which one it
-    /// wants depends on its settings more than on its port.
+    /// Without a choice, encrypts from the start or else asks the server to
+    /// begin. Which one it wants depends on its settings more than on its port.
     public func open() async throws {
-        if server.port != 143 {
-            do { return try await connect(asksFirst: false) } catch MailError.notEncrypted {
-                // Port 993 is encrypted from the start by definition.
-                if server.port == 993 { throw MailError.notEncrypted }
-            }
+        // Two ports are only ever meant for one of them.
+        let encryption = server.encryption ?? [143: .startTLS, 993: .tls][server.port]
+        if encryption != .startTLS {
+            do { return try await connect(asksFirst: false) } catch MailError.notEncrypted where encryption == nil {}
             try Task.checkCancellation()
         }
         try await connect(asksFirst: true)
@@ -217,14 +226,22 @@ private final class StartTLS: NWProtocolFramerImplementation {
     static let key = "encryption"
     nonisolated(unsafe) static let definition = NWProtocolFramer.Definition(implementation: StartTLS.self)
     private static let longestLine = 8192
+    /// How long to wait for the hello, in milliseconds. A server that encrypts
+    /// from the start never says it.
+    private static let patience: UInt64 = 10_000
 
     private var line: [UInt8] = []
     private var hasAsked = false
+    private var isDone = false
 
     init(framer: NWProtocolFramer.Instance) {}
-    func start(framer: NWProtocolFramer.Instance) -> NWProtocolFramer.StartResult { .willMarkReady }
+    func start(framer: NWProtocolFramer.Instance) -> NWProtocolFramer.StartResult {
+        framer.scheduleWakeup(wakeupTime: .milliseconds(Self.patience))
+        return .willMarkReady
+    }
+
     func handleOutput(framer: NWProtocolFramer.Instance, message: NWProtocolFramer.Message, messageLength: Int, isComplete: Bool) {}
-    func wakeup(framer: NWProtocolFramer.Instance) {}
+    func wakeup(framer: NWProtocolFramer.Instance) { if !hasAsked, !isDone { _ = fail(framer) } }
     func stop(framer: NWProtocolFramer.Instance) -> Bool { true }
     func cleanup(framer: NWProtocolFramer.Instance) {}
 
@@ -259,6 +276,7 @@ private final class StartTLS: NWProtocolFramerImplementation {
 
     private func encrypt(_ framer: NWProtocolFramer.Instance) -> Int {
         guard let options = framer.options[Self.key] as? NWProtocolTLS.Options, (try? framer.prependApplicationProtocol(options: options)) != nil else { return fail(framer) }
+        isDone = true
         framer.passThroughOutput()
         framer.passThroughInput()
         framer.markReady()
@@ -266,6 +284,7 @@ private final class StartTLS: NWProtocolFramerImplementation {
     }
 
     private func fail(_ framer: NWProtocolFramer.Instance) -> Int {
+        isDone = true
         framer.markFailed(error: .posix(.EPROTONOSUPPORT))
         return 0
     }

@@ -7,11 +7,14 @@ public struct MailAccount: Codable, Sendable, Identifiable, Equatable {
     public var server: String
     public var port: Int
     public var username: String
+    /// Nil finds out which one the server wants.
+    public var encryption: MailEncryption?
     /// Set for a server on this computer, which is recognised by it.
     public var certificate: String?
 
-    public init(id: String = UUID().uuidString, address: String, server: String, port: Int = 993, username: String, certificate: String? = nil) {
-        (self.id, self.address, self.server, self.port, self.username, self.certificate) = (id, address, server, port, username, certificate)
+    public init(id: String = UUID().uuidString, address: String, server: String, port: Int = 993, username: String, encryption: MailEncryption? = nil, certificate: String? = nil) {
+        (self.id, self.address, self.server, self.port, self.username) = (id, address, server, port, username)
+        (self.encryption, self.certificate) = (encryption, certificate)
     }
 }
 

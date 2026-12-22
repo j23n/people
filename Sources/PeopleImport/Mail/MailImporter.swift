@@ -66,10 +66,10 @@ public struct MailImporter: Sendable {
 
     /// Checks the password with the server and keeps the account if it works.
     /// An account that is already there gets the new password.
-    public func signIn(address: String, password: String, server: String, port: Int = 993, username: String? = nil) async throws -> MailAccount {
+    public func signIn(address: String, password: String, server: String, port: Int = 993, encryption: MailEncryption? = nil, username: String? = nil) async throws -> MailAccount {
         var refusal: any Error = MailError.unexpected
         for name in username.map({ [$0] }) ?? MailProvider.usernames(for: address, server: server) {
-            let transport = connect(MailServer(host: server, port: port))
+            let transport = connect(MailServer(host: server, port: port, encryption: encryption))
             let client = IMAPClient(transport)
             do {
                 try await client.signIn(username: name, password: password)
@@ -82,7 +82,7 @@ public struct MailImporter: Sendable {
             }
             var all = try accounts()
             let known = all.firstIndex { $0.address.lowercased() == address.lowercased() && $0.server.lowercased() == server.lowercased() }
-            let account = MailAccount(id: known.map { all[$0].id } ?? UUID().uuidString, address: address, server: server, port: port, username: name, certificate: transport.certificate)
+            let account = MailAccount(id: known.map { all[$0].id } ?? UUID().uuidString, address: address, server: server, port: port, username: name, encryption: encryption, certificate: transport.certificate)
             if let known { all[known] = account } else { all.append(account) }
             var progress = try progress(account)
             progress.refusal = nil
@@ -119,7 +119,7 @@ public struct MailImporter: Sendable {
         var progress = try progress(account)
         if let refusal = progress.refusal { throw MailError.signInRefused(refusal) }
         guard let password = try secrets.read(Self.secret(account)) else { throw MailError.signInRefused("") }
-        let client = IMAPClient(connect(MailServer(host: account.server, port: account.port, certificate: account.certificate)))
+        let client = IMAPClient(connect(MailServer(host: account.server, port: account.port, encryption: account.encryption, certificate: account.certificate)))
         defer {
             client.hangUp()
             store.didChange()

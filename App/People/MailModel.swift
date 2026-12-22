@@ -35,9 +35,9 @@ final class MailModel {
     private func summarise(_ account: MailAccount) { summaries[account.id] = try? importer?.summary(account) }
 
     /// Adds an account, or gives it a new password, and starts reading it.
-    func signIn(address: String, password: String, server: String, port: Int, username: String?) async throws -> MailAccount? {
+    func signIn(address: String, password: String, server: String, port: Int, encryption: MailEncryption?, username: String?) async throws -> MailAccount? {
         guard let importer else { return nil }
-        let account = try await importer.signIn(address: address, password: password, server: server, port: port, username: username)
+        let account = try await importer.signIn(address: address, password: password, server: server, port: port, encryption: encryption, username: username)
         accounts = try importer.accounts()
         status[account.id] = .reading(0)
         Task { await update(account) }
@@ -73,7 +73,7 @@ final class MailModel {
             } catch MailError.certificateChanged {
                 status[account.id] = .needsSignIn("The mail server on this Mac changed")
             } catch {
-                status[account.id] = .problem(Self.explain(error, MailServer(host: account.server, port: account.port)))
+                status[account.id] = .problem(Self.explain(error, MailServer(host: account.server, port: account.port, encryption: account.encryption)))
             }
             summarise(account)
         }
@@ -84,11 +84,20 @@ final class MailModel {
 
     private static let rejected = "Password rejected"
 
+    static func name(_ encryption: MailEncryption?) -> String {
+        switch encryption {
+        case nil: "Automatic"
+        case .tls: "SSL/TLS"
+        case .startTLS: "STARTTLS"
+        }
+    }
+
     static func explain(_ error: any Error, _ server: MailServer) -> String {
         switch error {
         case MailError.offline: "Offline"
         case MailError.unknownServer: "Can’t find \(server.host)"
         case MailError.noAnswer: server.isOnThisComputer ? "Nothing answers on port \(server.port) of this Mac" : "\(server.host) doesn’t answer on port \(server.port)"
+        case MailError.notEncrypted where server.encryption != nil: "\(server.host) doesn’t offer \(name(server.encryption)) on port \(server.port)"
         case MailError.notEncrypted: "\(server.host) doesn’t encrypt the connection on port \(server.port)"
         case MailError.untrustedCertificate: "The certificate of \(server.host) isn’t trusted"
         case MailError.lost: "\(server.host) closed the connection"

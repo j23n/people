@@ -224,6 +224,15 @@ struct MailImporterTests {
         #expect(try await importer.update(signIn(), now: now) == 0)
     }
 
+    @Test func remembersTheEncryption() async throws {
+        let chosen = try await importer.signIn(address: "me@example.com", password: server.password, server: "imap.example.com", encryption: .startTLS)
+        #expect(try importer.accounts().map(\.encryption) == [.startTLS])
+        #expect(chosen.encryption == .startTLS)
+        // Accounts from before there was a choice.
+        let old = Data(#"{"id":"1","address":"a@b.c","server":"b.c","port":993,"username":"a@b.c"}"#.utf8)
+        #expect(try JSONDecoder().decode(MailAccount.self, from: old) == MailAccount(id: "1", address: "a@b.c", server: "b.c", username: "a@b.c"))
+    }
+
     @Test func removingAnAccountDeletesItsEmails() async throws {
         server.add("INBOX", 1, from: "owen@example.com", to: "me@example.com")
         let account = try await signIn()
@@ -350,6 +359,21 @@ struct NetworkTransportTests {
         defer { server.stop() }
         let transport = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port))
         await #expect(throws: MailError.notEncrypted) { try await transport.open() }
+    }
+
+    @Test func keepsToTheChosenEncryption() async throws {
+        let immediate = try LocalMailServer(.immediate), onRequest = try LocalMailServer(.onRequest)
+        defer {
+            immediate.stop()
+            onRequest.stop()
+        }
+        for (server, right, wrong) in [(immediate, MailEncryption.tls, MailEncryption.startTLS), (onRequest, .startTLS, .tls)] {
+            let good = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port, encryption: right))
+            try await good.open()
+            good.close()
+            let bad = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port, encryption: wrong))
+            await #expect(throws: MailError.notEncrypted) { try await bad.open() }
+        }
     }
 
     @Test func noticesThatNothingIsThere() async throws {

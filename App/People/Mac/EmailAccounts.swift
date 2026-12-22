@@ -99,11 +99,13 @@ struct MailForm: View {
     struct Start: Identifiable {
         let id = UUID()
         var address = "", server = "", port = 993, username = ""
+        var encryption: MailEncryption?
         var isKnown = false
 
         init(address: String = "") { self.address = address }
         init(_ account: MailAccount) {
             (address, server, port, isKnown) = (account.address, account.server, account.port, true)
+            encryption = account.encryption
             username = account.username == account.address ? "" : account.username
         }
     }
@@ -115,6 +117,7 @@ struct MailForm: View {
     @State private var password = ""
     @State private var server = ""
     @State private var port = 993
+    @State private var encryption: MailEncryption?
     @State private var username = ""
     @State private var isWorking = false
     @State private var problem: String?
@@ -126,7 +129,7 @@ struct MailForm: View {
         }
         .frame(width: 460)
         .onAppear {
-            (address, server, port, username) = (start.address, start.server, start.port, start.username)
+            (address, server, port, encryption, username) = (start.address, start.server, start.port, start.encryption, start.username)
             if server.isEmpty { server = MailProvider.server(for: address) ?? "" }
         }
     }
@@ -142,6 +145,9 @@ struct MailForm: View {
             Section {
                 TextField("IMAP server", text: $server).disabled(start.isKnown)
                 TextField("Port", value: $port, format: .number.grouping(.never))
+                Picker("Encryption", selection: $encryption) {
+                    ForEach([nil] + MailEncryption.allCases, id: \.self) { Text(MailModel.name($0)).tag($0) }
+                }
                 TextField("Username", text: $username, prompt: Text("Same as email"))
             }
         }
@@ -200,8 +206,8 @@ struct MailForm: View {
         Task {
             let name = trimmed(username)
             do {
-                added = try await model.mail.signIn(address: trimmed(address), password: password, server: trimmed(server), port: port, username: name.isEmpty ? nil : name)
-            } catch { problem = MailModel.explain(error, MailServer(host: trimmed(server), port: port)) }
+                added = try await model.mail.signIn(address: trimmed(address), password: password, server: trimmed(server), port: port, encryption: encryption, username: name.isEmpty ? nil : name)
+            } catch { problem = MailModel.explain(error, MailServer(host: trimmed(server), port: port, encryption: encryption)) }
             isWorking = false
         }
     }
