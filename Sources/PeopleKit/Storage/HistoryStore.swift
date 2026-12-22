@@ -248,6 +248,18 @@ public final class HistoryStore: Sendable {
         return Dictionary(uniqueKeysWithValues: rows)
     }
 
+    /// When each identity was last in touch one-to-one, by channel.
+    public func lastUsed(until now: Date = Date()) throws -> [Identity: [Channel: Date]] {
+        var result: [Identity: [Channel: Date]] = [:]
+        for (identity, channel, date) in try db.query("""
+        SELECT p.identity, i.channel, MAX(p.at) FROM participants p JOIN items i ON i.row = p.item
+        WHERE p.direct = 1 AND p.at <= ? GROUP BY p.identity, i.channel
+        """, [SQLValue(now)], { (Identity(key: $0.string(0)), Channel(rawValue: $0.string(1)), $0.date(2)) }) {
+            if let channel { result[identity, default: [:]][channel] = date }
+        }
+        return result
+    }
+
     /// Addresses that emails went to as well as came from.
     func answeredByEmail() throws -> Set<Identity> {
         Set(try db.query("""

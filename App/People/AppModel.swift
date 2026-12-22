@@ -33,7 +33,11 @@ final class AppModel {
     let isDemo: Bool
 
     private(set) var graph = PeopleGraph()
+    /// Everyone, by when you were last in touch.
     private(set) var people: [PersonSummary] = []
+    /// The same people, by name.
+    private(set) var letters: [LetterSection] = []
+    private var waysToReach: [EntityID: [Reaching.Option]] = [:]
     private(set) var digest = Digest()
     private(set) var agenda = Agenda()
     private var allUnnamed: [PersonSummary] = []
@@ -197,10 +201,12 @@ final class AppModel {
             let now = now
             do {
                 let result = try await Task.detached {
-                    (try store.graph(), try store.people(now: now), try store.unnamed(now: now), try store.digest(now: now), try store.agenda(now: now), try store.reviewItems(),
-                     try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)), try store.entities.waitingEdits)
+                    let people = try store.people(now: now)
+                    return (try store.graph(), people, LetterSection.sections(people), try store.ways(now: now), try store.unnamed(now: now),
+                            try store.digest(now: now), try store.agenda(now: now), try store.reviewItems(),
+                            try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)), try store.entities.waitingEdits)
                 }.value
-                (graph, people, allUnnamed, digest, agenda, openReview, settled, waitingEdits) = result
+                (graph, people, letters, waysToReach, allUnnamed, digest, agenda, openReview, settled, waitingEdits) = result
                 loadedAt = now
                 revision += 1
                 #if os(iOS)
@@ -218,6 +224,23 @@ final class AppModel {
         return Date()
     }
     var phrases: Phrases { Phrases(now: now) }
+
+    /// The apps that reach someone. Empty for a number without a name.
+    func ways(for person: PersonSummary) -> [Reaching.Option] {
+        if case let .person(id) = person.id { waysToReach[id] ?? [] } else { [] }
+    }
+
+    /// Goes to another app, and remembers to ask how it went.
+    func open(_ option: Reaching.Option, with openURL: OpenURLAction) {
+        guard let person = graph.owner(of: option.identity), let link = option.link else { return }
+        let opened = OpenedApp(person: person, channel: option.channel)
+        // macOS answers on a background thread.
+        openURL(link) { @Sendable accepted in
+            Task { @MainActor in
+                if accepted { self.opened = opened } else { self.problem = "Couldn’t open \(opened.channel.name)" }
+            }
+        }
+    }
 
     func timeline(_ subject: PersonSummary.Subject, kind: TimelineEntry.Kind?, matching query: String, limit: Int) async -> Timeline {
         let store = store, now = now
