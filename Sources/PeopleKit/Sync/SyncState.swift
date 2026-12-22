@@ -13,6 +13,10 @@ struct SyncState: Sendable {
         CREATE TABLE IF NOT EXISTS snapshots(name TEXT PRIMARY KEY, covers BLOB NOT NULL, at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS packs(name TEXT PRIMARY KEY, info BLOB NOT NULL, loaded INTEGER NOT NULL);
         """)
+        if try !db.columns(of: "snapshots").contains("signer") {
+            // They are read again on the next sync.
+            try db.executeScript("DELETE FROM snapshots; ALTER TABLE snapshots ADD COLUMN signer TEXT NOT NULL DEFAULT ''")
+        }
     }
 
     // MARK: How far each device's log has been applied
@@ -33,6 +37,13 @@ struct SyncState: Sendable {
 
     func nextUpload() throws -> (name: String, body: Data)? {
         try db.query("SELECT name, body FROM uploads ORDER BY seq LIMIT 1") { ($0.string(0), $0.data(1)) }.first
+    }
+
+    func waitingUploads() throws -> [String] { try db.query("SELECT name FROM uploads ORDER BY seq") { $0.string(0) } }
+
+    /// The first of this device's logs that is waiting to be uploaded.
+    func firstWaitingLog() throws -> Int? {
+        try db.query("SELECT name FROM uploads WHERE name LIKE 'log/%'") { $0.string(0) }.compactMap { $0.split(separator: "/").last.flatMap { Int($0) } }.min()
     }
 
     func finishUpload(_ name: String) throws { try db.execute("DELETE FROM uploads WHERE name = ?", [.text(name)]) }
@@ -61,18 +72,21 @@ struct SyncState: Sendable {
 
     struct SnapshotInfo: Sendable {
         var name: String
+        var signer: String
         var covers: [String: Int]
         var at: Date
     }
 
     func snapshots() throws -> [SnapshotInfo] {
-        try db.query("SELECT name, covers, at FROM snapshots ORDER BY at, name") {
-            SnapshotInfo(name: $0.string(0), covers: try Wire.decode([String: Int].self, from: $0.data(1)), at: $0.date(2))
+        try db.query("SELECT name, signer, covers, at FROM snapshots ORDER BY at, name") {
+            SnapshotInfo(name: $0.string(0), signer: $0.string(1), covers: try Wire.decode([String: Int].self, from: $0.data(2)), at: $0.date(3))
         }
     }
 
     func setSnapshot(_ info: SnapshotInfo) throws {
-        try db.execute("INSERT OR REPLACE INTO snapshots(name, covers, at) VALUES(?, ?, ?)", [.text(info.name), .blob(try Wire.encode(info.covers)), SQLValue(info.at)])
+        try db.execute("INSERT OR REPLACE INTO snapshots(name, signer, covers, at) VALUES(?, ?, ?, ?)", [
+            .text(info.name), .text(info.signer), .blob(try Wire.encode(info.covers)), SQLValue(info.at),
+        ])
     }
 
     func forgetSnapshot(_ name: String) throws { try db.execute("DELETE FROM snapshots WHERE name = ?", [.text(name)]) }
@@ -104,6 +118,9 @@ struct PackInfo: Codable, Sendable, Equatable {
     var month: String
     var count: Int
     var bytes: Int
+    /// The SHA-256 of what is in it. The index is signed by a device that is in
+    /// the vault now, and vouches this way for packs of devices that aren't.
+    var hash: Data?
 }
 
 struct PackIndex: Codable, Sendable {

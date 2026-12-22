@@ -10,7 +10,7 @@ Every device has a full copy and works offline. iCloud holds only encrypted obje
 | A recording of your iCloud data and a future quantum computer | The same |
 | Your iCloud account and the recovery code | Everything |
 | An unlocked device of yours | Everything on it |
-| A device you removed | What it already had, and nothing written afterwards |
+| A device you removed | What it already had, and nothing written afterwards. Nothing it writes counts any more |
 
 Someone who controls the iCloud account can delete the data or hold back new objects. Devices notice when the list of devices goes backwards and stop, and their own copies stay intact.
 
@@ -39,6 +39,12 @@ The code never goes through iCloud. It is short, so someone who records the exch
 
 The device that removes it makes a new vault key for everyone else and records the last log entry it accepts from the removed one. Older objects stay readable to the removed device, because it had a copy of them anyway.
 
+The removed device still has its keys and may still reach the store, so its signature proves nothing from then on. Devices ignore its logs, snapshots and index. What it wrote before stays, because the others store it again under their own signature: its edits in a snapshot, and the list of history objects in a new index. The index has the hash of each history object, so those needn't be uploaded again.
+
+## When a database goes back
+
+A database can go back to an earlier state, for example when a disk is restored from a backup. The device would then use log numbers that others have already read, and they would never see what it writes. So a device looks in the store for logs and read markers of its own that it doesn't remember, and compares when a name is taken. If it went back, it takes a new ID and new keys, reads its old logs like any other device's, and sends all it has under the new ID. Nobody has to add it again.
+
 ## Objects
 
 | Name | Holds |
@@ -62,7 +68,7 @@ Each person, note, reminder and link is its own small Automerge document.
 - Edits to the same field at the same time: every device shows the same one, and offers the other on the person's page.
 - One number linked to two people, or something deleted on one device and edited on another: kept, and put on the review list for you to decide.
 
-Joining two people adds a link instead of moving data, so it can always be undone. When something is deleted, every device erases it, including its earlier versions, once all of them have seen the deletion.
+Joining two people adds a link instead of moving data, so it can always be undone. When something is deleted, every device erases it, including its earlier versions, once all of them have seen the deletion. Its random name is kept, so that an old snapshot or a device that was away can't bring it back. After that, the deletion can't be undone, and editing it says so.
 
 Imported history has no conflicts, because only one Mac imports it. Another Mac can take over under Sync.
 

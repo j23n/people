@@ -40,6 +40,10 @@ public final class EntityStore: @unchecked Sendable {
     let db: Database
     private let actorLock = NSLock()
     private var _device: String
+    /// Part of the Automerge actor. An actor and a number name a change, so two
+    /// different changes must never share them. New at every start, because the
+    /// database may have gone back to a backup.
+    private let session = UUID().uuidString.prefix(8).lowercased()
 
     /// The device that new edits are signed with.
     var device: String {
@@ -140,7 +144,7 @@ public final class EntityStore: @unchecked Sendable {
         try db.transaction {
             guard try !isErased(id) else { throw DeletedError() }
             let document = try load(id) ?? Document()
-            document.actor = ActorId(data: Data(device.utf8))!
+            document.actor = ActorId(data: Data("\(device)/\(session)".utf8))!
             let before = document.heads()
             let tombstones = try tombstones(of: id)
             let draft = Draft(document: document)
@@ -438,7 +442,9 @@ public final class EntityStore: @unchecked Sendable {
 
     private static func device(of change: Change) -> String {
         // The description is the hex form of the bytes the actor was made from.
-        Data(hex: change.actorId.description).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        // The device's ID comes first in those.
+        let actor = Data(hex: change.actorId.description).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        return String(actor.prefix { $0 != "/" })
     }
 
     private static func fieldValue(_ value: Value?, in document: Document) -> FieldValue? {
