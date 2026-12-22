@@ -1,0 +1,101 @@
+import SwiftUI
+
+@main
+struct PeopleApp: App {
+    @State private var launch = Launch()
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+    #else
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    #endif
+
+    var body: some Scene {
+        #if os(iOS)
+        WindowGroup {
+            LaunchView(launch: launch) { model in
+                PhoneRoot().modifier(AppLock()).environment(model)
+            }
+        }
+        #else
+        Window("People", id: "main") {
+            LaunchView(launch: launch) { model in
+                MacRoot().environment(model)
+            }
+            .frame(minWidth: 900, minHeight: 560)
+        }
+        .defaultSize(width: 1280, height: 860)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .importExport) {
+                Button("Import Now") { Task { await launch.model?.importNow() } }.keyboardShortcut("r")
+                Divider()
+                Button("Export People as vCard…") { if let model = launch.model { Exporting.save(.vCard, from: model) } }
+                Button("Export Everything as JSON…") { if let model = launch.model { Exporting.save(.json, from: model) } }
+            }
+        }
+        #endif
+    }
+}
+
+/// Opens the database, or explains why it can't be opened.
+@Observable
+final class Launch {
+    private(set) var model: AppModel?
+    private(set) var problem: String?
+
+    init() { open() }
+
+    func open() {
+        do {
+            model = try AppModel.make()
+            problem = nil
+            model?.begin()
+        } catch {
+            problem = "\(error)"
+        }
+    }
+}
+
+struct LaunchView<Content: View>: View {
+    let launch: Launch
+    @ViewBuilder let content: (AppModel) -> Content
+
+    var body: some View {
+        if let model = launch.model {
+            content(model)
+        } else {
+            ContentUnavailableView {
+                Label("Your people can’t be opened", systemImage: "lock.trianglebadge.exclamationmark")
+            } description: {
+                Text("The key for this device’s copy is missing or locked. Nothing was deleted.\n\n\(launch.problem ?? "")")
+            } actions: {
+                Button("Try again") { launch.open() }
+            }
+        }
+    }
+}
+
+/// Receives the silent notifications iCloud sends when another device wrote
+/// something.
+final class AppDelegate: NSObject {
+    static var onRemoteChange: (() async -> Void)?
+}
+
+#if os(iOS)
+extension AppDelegate: UIApplicationDelegate {
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        guard let change = Self.onRemoteChange else { return .noData }
+        await change()
+        return .newData
+    }
+}
+#else
+extension AppDelegate: NSApplicationDelegate {
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        Task { await Self.onRemoteChange?() }
+    }
+
+    /// Importing and syncing go on while the window is closed.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+#endif

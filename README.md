@@ -1,3 +1,59 @@
 # People
 
 A local-first app for Mac and iPhone that keeps track of the people in your life: who they are, when you last spoke, and when to get in touch.
+
+The Mac app reads Contacts, Messages, calls and calendar on that Mac. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both show the same people, one timeline per person, search across chats and notes, and reminders that clear themselves once you have been in touch.
+
+The app never writes a message for you. It opens the right place with only the recipient filled in.
+
+## Look at it first
+
+Open `App/People.xcodeproj` in Xcode 26 or later. Under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or an iPhone simulator. It shows made-up people and touches nothing of yours.
+
+## Check your own Mac
+
+The app is only useful if your history matches your contacts. This prints everyone with the date you last spoke, and how many of your one-to-one messages from the last 90 days match someone and are readable. The goal is 90%. It keeps nothing.
+
+```sh
+swift run people-scan
+```
+
+It needs Full Disk Access for the terminal you run it from: System Settings › Privacy & Security › Full Disk Access.
+
+## Run it for real
+
+Create `App/Config/Local.xcconfig`, which git ignores:
+
+```
+DEVELOPMENT_TEAM = ABCDE12345
+PEOPLE_BUNDLE_ID = com.example.people
+PEOPLE_CLOUD = YES
+```
+
+- `DEVELOPMENT_TEAM` is the ten characters under Membership on developer.apple.com.
+- `PEOPLE_CLOUD = YES` turns on sync through your own iCloud. It needs a paid developer account. Leave it out and everything else works on one device.
+
+With iCloud on, let Xcode create the container under Signing & Capabilities the first time.
+
+1. Run the app on the Mac, allow Contacts and Calendar, then turn on Full Disk Access for it and reopen it.
+2. Open Sync, save the recovery code on paper, and start syncing.
+3. Run the app on the iPhone, choose Scan a code, and approve the phone on the Mac under Add a device.
+
+Without a paid account you can still try sync: debug builds of the Mac app and an iPhone simulator on the same Mac exchange encrypted files through `/Users/Shared/PeopleSyncTest`.
+
+## Code
+
+| Folder | What is in it |
+| --- | --- |
+| `Sources/PeopleKit` | People, nudges, search, the encrypted database and sync |
+| `Sources/PeopleImport` | Readers for Contacts, Messages, calls and calendar |
+| `Sources/people-scan` | The command line check above |
+| `App` | The Mac and iPhone app |
+
+`swift test` runs the tests on a Mac. On Linux, run `Scripts/setup-linux.sh` once first; it needs Rust.
+
+[docs/sync.md](docs/sync.md) explains how sync and its encryption work.
+
+## Not here yet
+
+Email, Signal and LinkedIn history, replying to emails in the app, and writing changes back to Apple Contacts.

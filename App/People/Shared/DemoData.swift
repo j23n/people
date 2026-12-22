@@ -1,0 +1,116 @@
+#if DEBUG
+import Foundation
+@testable import PeopleKit
+
+/// Made-up people for trying the app and taking screenshots. Start the app
+/// with `-demo`. Nothing is read, saved or sent.
+enum DemoData {
+    nonisolated static let now = date(2026, 12, 22, 10, 6)
+
+    private nonisolated static func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 12, _ minute: Int = 0) -> Date {
+        Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)) ?? .distantPast
+    }
+
+    // The endings give everyone the colour they have in the design.
+    static let owen = EntityID(.person, "owen-10"), mara = EntityID(.person, "mara-2000"), tobias = EntityID(.person, "tobias-3000")
+    static let ines = EntityID(.person, "ines-1000"), priya = EntityID(.person, "priya"), hanna = EntityID(.person, "hanna")
+    static let samir = EntityID(.person, "samir-3000"), elise = EntityID(.person, "elise-9000"), jonas = EntityID(.person, "jonas-10")
+
+    private static func phone(_ number: Int) -> Identity { Identity(.phone, "+12025550\(number)") }
+
+    static func model() throws -> AppModel {
+        let folder = URL.temporaryDirectory.appending(path: "demo-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let here = try PeopleStore(path: folder.appending(path: "here.db").path, key: nil)
+        let other = try PeopleStore(path: folder.appending(path: "other.db").path, key: nil)
+        try addPeople(to: here)
+        try addHistory(to: here)
+        try exchange(here, other, number: 1)
+        try disagree(here, other)
+        try exchange(other, here, number: 1)
+        _ = try here.entities.takeOutbox(number: 2)
+
+        let model = AppModel(store: here, engine: nil, isDemo: true)
+        let synced = date(2026, 12, 22, 10, 2), isMac = AppModel.isMac
+        var history = HistoryProgress()
+        history.months = [.init(id: "2026-12", loaded: 2, total: 2), .init(id: "2026-11", loaded: 1, total: 1), .init(id: "2026-10", loaded: 1, total: 3), .init(id: "2026-09", loaded: 0, total: 1)]
+        let mine = SyncDevice(id: here.device, name: isMac ? "Mac" : "iPhone", isMac: isMac, isThisDevice: true, importsHistory: isMac, addedAt: date(2026, 12, isMac ? 20 : 21), lastSynced: synced)
+        let others = SyncDevice(id: other.device, name: isMac ? "iPhone" : "Mac", isMac: !isMac, isThisDevice: false, importsHistory: !isMac, addedAt: date(2026, 12, isMac ? 21 : 20), lastSynced: synced)
+        model.showDemo(devices: [mine, others], names: [mine.id: mine.name, others.id: others.name], history: history, syncedAt: synced)
+        return model
+    }
+
+    private static func addPeople(to store: PeopleStore) throws {
+        func add(_ id: EntityID, _ name: String, _ number: Int, _ tags: [String], days: Int? = nil, birthday: String? = nil, more: [Identity] = [], _ extra: (EntityStore.Draft) throws -> Void = { _ in }) throws {
+            try store.edit(id) {
+                try $0.set(Field.name, name)
+                for tag in tags { try $0.set(Field.tag(tag), true) }
+                try $0.set(Field.intervalDays, days)
+                try $0.set(Field.birthday, birthday)
+                try extra($0)
+            }
+            for identity in [phone(number)] + more { try store.link(identity, to: id) }
+        }
+        try add(owen, "Owen Achebe", 116, ["personal"], days: 42, birthday: "--02-14",
+                more: [Identity(.email, "owen@example.com"), Identity(.linkedin, "owen-achebe")]) {
+            try $0.set(Field.howMet, "Hiking group, through Hanna")
+            try $0.set(Field.address, "3 Harbour Street")
+            try $0.set(Field.readsMessages, true)
+        }
+        try add(mara, "Mara Lindqvist", 101, ["personal"], days: 30)
+        try add(tobias, "Tobias Renner", 102, ["work"], more: [Identity(.email, "tobias@example.com")]) { try $0.set(Field.organisation, "Renner & Co") }
+        try add(ines, "Ines Cardoso", 103, ["personal"], days: 30)
+        try add(priya, "Priya Raman", 104, ["work"])
+        try add(hanna, "Hanna Virtanen", 105, ["personal"], days: 91)
+        try add(samir, "Samir Haddad", 106, ["work"])
+        try add(elise, "Elise Fontaine", 107, ["personal"], days: 182)
+        try add(jonas, "Jonas Meier", 108, ["personal"], birthday: "1986-12-23")
+        try store.addNote("Coffee at the harbour. Looking for a new flat.", about: owen, on: date(2026, 11, 28, 15))
+        let note = EntityID(.note, "hanna-nuts")
+        try store.edit(note) {
+            try $0.set(Field.person, hanna)
+            try $0.setText(Field.text, "Allergic to nuts.")
+            try $0.set(Field.date, date(2026, 10, 3))
+        }
+    }
+
+    private static func addHistory(to store: PeopleStore) throws {
+        var items: [HistoryItem] = []
+        func add(_ who: Identity, _ channel: Channel, _ direction: HistoryItem.Direction, _ at: Date, _ text: String? = nil, title: String? = nil, minutes: Double? = nil) {
+            items.append(HistoryItem(id: "demo-\(items.count)", channel: channel, direction: direction, date: at, participants: [who], title: title, text: text, duration: minutes.map { $0 * 60 }))
+        }
+        add(phone(101), .message, .incoming, date(2026, 12, 22, 9), "See you at the station at 6")
+        add(phone(101), .message, .outgoing, date(2026, 12, 21, 20), "The train gets in at 17:52")
+        add(phone(102), .meeting, .none, date(2026, 12, 21, 14), title: "Budget review", minutes: 45)
+        add(phone(142), .message, .incoming, date(2026, 12, 20, 11), "Parcel is with your neighbour")
+        add(phone(103), .phone, .incoming, date(2026, 12, 18, 18), minutes: 9)
+        add(phone(104), .message, .incoming, date(2026, 12, 13, 16), "Thanks, the intro worked!")
+        add(phone(108), .message, .outgoing, date(2026, 12, 5, 19), "Are you around over the holidays?")
+        add(phone(116), .message, .incoming, date(2026, 12, 1, 18), "Lunch in January?")
+        add(phone(116), .message, .outgoing, date(2026, 11, 30, 10), "Good to see you on Saturday")
+        add(Identity(.email, "owen@example.com"), .email, .incoming, date(2026, 10, 12, 21), title: "Photos from the hike")
+        add(phone(116), .phone, .outgoing, date(2026, 8, 8, 17), minutes: 14)
+        add(phone(187), .message, .incoming, date(2026, 11, 15, 22), "It was lovely meeting you both")
+        add(phone(105), .message, .outgoing, date(2026, 11, 9, 9), "Happy birthday!")
+        add(phone(106), .meeting, .none, date(2026, 9, 18, 11), title: "Contract handover", minutes: 60)
+        add(phone(107), .facetime, .incoming, date(2026, 5, 12, 20), minutes: 31)
+        _ = try store.history.save(items)
+    }
+
+    /// Edits on both devices that neither knew about.
+    private static func disagree(_ here: PeopleStore, _ other: PeopleStore) throws {
+        let note = EntityID(.note, "hanna-nuts")
+        try here.link(phone(187), to: owen)
+        try other.link(phone(187), to: samir)
+        try other.edit(owen) { try $0.set(Field.address, "8 Mill Lane") }
+        try here.edit(owen) { try $0.set(Field.address, "12 Quay Road") }
+        try here.setNote(note, text: "Allergic to nuts. Moving to Turku in spring.")
+        try other.delete(note)
+    }
+
+    private static func exchange(_ from: PeopleStore, _ to: PeopleStore, number: Int) throws {
+        try to.entities.apply(from.entities.takeOutbox(number: number), from: from.device, number: number)
+        to.didChange()
+    }
+}
+#endif

@@ -390,11 +390,17 @@ public final class PeopleStore: Sendable {
     public func markDistinct(_ a: EntityID, _ b: EntityID) throws {
         let pair = [a, b].sorted()
         try change {
-            _ = try entities.edit(EntityID(.distinct, pair.map(\.name).joined(separator: "+"))) {
+            _ = try entities.edit(Self.distinctID(a, b)) {
                 try $0.set(Field.person, pair[0])
                 try $0.set(Field.other, pair[1])
             }
         }
+    }
+
+    public func unmarkDistinct(_ a: EntityID, _ b: EntityID) throws { try delete(Self.distinctID(a, b)) }
+
+    private static func distinctID(_ a: EntityID, _ b: EntityID) -> EntityID {
+        EntityID(.distinct, [a, b].sorted().map(\.name).joined(separator: "+"))
     }
 
     /// Swaps in the other value of a field that two devices changed at once.
@@ -460,6 +466,8 @@ public final class PeopleStore: Sendable {
     public func dismissName(_ identity: Identity) throws {
         try change { _ = try entities.edit(EntityID(.dismissal, "name:\(identity.key)")) { try $0.set(Field.until, .distantFuture as Date) } }
     }
+
+    public func undismissName(_ identity: Identity) throws { try delete(EntityID(.dismissal, "name:\(identity.key)")) }
 
     /// Notes that the person sent something or called, which clears nudges.
     @discardableResult

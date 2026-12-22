@@ -1,0 +1,41 @@
+#!/bin/bash
+# Opens each screen of the app with made-up people and takes a picture of it.
+# Usage: Scripts/screenshots.sh <Mac|iPhone> <path to People.app> <folder>
+set -euo pipefail
+platform=$1 app=$2 out=$3
+mkdir -p "$out"
+
+screens=(
+  "today|-tab today"
+  "people|-tab people"
+  "person|-tab people -person owen-10"
+  "search|-tab search -query harbour"
+  "review|-tab review"
+  "sync|-tab sync"
+)
+
+if [ "$platform" = iPhone ]; then
+  phone=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+  xcrun simctl bootstatus "$phone" -b > /dev/null
+  xcrun simctl status_bar "$phone" override --time 10:06 --batteryLevel 100 --batteryState charged
+  xcrun simctl install "$phone" "$app"
+  id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+  for screen in "${screens[@]}"; do
+    [ "${screen%%|*}" = review ] && continue
+    # shellcheck disable=SC2086 # the arguments are meant to be split
+    xcrun simctl launch --terminate-running-process "$phone" "$id" -demo ${screen#*|} > /dev/null
+    sleep 5
+    xcrun simctl io "$phone" screenshot "$out/iphone-${screen%%|*}.png"
+  done
+else
+  for screen in "${screens[@]}"; do
+    [ "${screen%%|*}" = today ] && continue
+    # shellcheck disable=SC2086
+    "$app/Contents/MacOS/People" -demo ${screen#*|} &
+    pid=$!
+    sleep 5
+    screencapture -x "$out/mac-${screen%%|*}.png"
+    kill $pid
+    wait $pid 2> /dev/null || true
+  done
+fi

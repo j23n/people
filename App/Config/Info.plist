@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Meetings show up in the timeline of the people you met.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera scans the code that adds this device to your others.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Names, numbers and birthdays come from your contacts. They are never changed.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID keeps your people and chats private.</string>
+	<key>PeopleCloud</key>
+	<string>$(PEOPLE_CLOUD)</string>
+	<key>PeopleCloudContainer</key>
+	<string>$(PEOPLE_CLOUD_CONTAINER)</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+</dict>
+</plist>

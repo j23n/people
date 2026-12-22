@@ -1,0 +1,84 @@
+import Foundation
+
+/// Takes everything out of the app, so that leaving is always possible.
+public enum Export {
+    public static func vCards(from store: PeopleStore) throws -> String {
+        let graph = try store.graph()
+        return graph.people.values.sorted { ($0.name, $0.id) < ($1.name, $1.id) }.map { person in
+            var lines = ["BEGIN:VCARD", "VERSION:3.0", "FN:\(escape(person.name))"]
+            let words = person.name.split(separator: " ")
+            lines.append("N:\(escape(words.dropFirst().joined(separator: " ")));\(escape(words.first.map(String.init) ?? ""));;;")
+            if let organisation = person.organisation { lines.append("ORG:\(escape(organisation))") }
+            if let title = person.jobTitle { lines.append("TITLE:\(escape(title))") }
+            for identity in person.identities {
+                switch identity.kind {
+                case .phone: lines.append("TEL:\(identity.value)")
+                case .email: lines.append("EMAIL:\(escape(identity.value))")
+                case .linkedin: lines.append("URL:https://www.linkedin.com/in/\(identity.value)/")
+                default: break
+                }
+            }
+            if let birthday = person.birthday { lines.append("BDAY:\(birthday.text)") }
+            if let address = person.address { lines.append("ADR:;;\(escape(address));;;;") }
+            if !person.tags.isEmpty { lines.append("CATEGORIES:\(person.tags.map(escape).joined(separator: ","))") }
+            let notes = (graph.notes[person.id] ?? []).sorted { $0.date < $1.date }.map(\.text)
+            if !notes.isEmpty { lines.append("NOTE:\(escape(notes.joined(separator: "\n")))") }
+            return (lines + ["END:VCARD"]).map(fold).joined(separator: "\r\n") + "\r\n"
+        }.joined()
+    }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: ",", with: "\\,").replacingOccurrences(of: ";", with: "\\;")
+    }
+
+    /// Lines may hold 75 bytes. Longer ones continue after a space.
+    private static func fold(_ line: String) -> String {
+        var result = "", width = 0
+        for character in line {
+            let size = String(character).utf8.count
+            if width + size > 74 {
+                result += "\r\n "
+                width = 1
+            }
+            result.append(character)
+            width += size
+        }
+        return result
+    }
+
+    private struct Document: Encodable {
+        struct Person: Encodable {
+            var id: String, name: String, organisation: String?, jobTitle: String?, address: String?, birthday: String?, howMet: String?
+            var tags: [String], keepInTouchDays: Int?, identities: [String], notes: [Note], reminders: [Reminder]
+        }
+        struct Note: Encodable { var date: Date, text: String, channel: String? }
+        struct Reminder: Encodable { var date: Date, title: String, doneAt: Date? }
+        struct Item: Encodable {
+            var id: String, channel: String, direction: String, date: Date, participants: [String], group: String?, title: String?, text: String?, seconds: Double?
+        }
+        var people: [Person]
+        var history: [Item]
+    }
+
+    public static func json(from store: PeopleStore) throws -> Data {
+        let graph = try store.graph()
+        let people = graph.people.values.sorted { $0.id < $1.id }.map { person in
+            Document.Person(
+                id: person.id.name, name: person.name, organisation: person.organisation, jobTitle: person.jobTitle, address: person.address,
+                birthday: person.birthday?.text, howMet: person.howMet, tags: person.tags, keepInTouchDays: person.intervalDays, identities: person.identities.map(\.key),
+                notes: (graph.notes[person.id] ?? []).sorted { $0.date < $1.date }.map { .init(date: $0.date, text: $0.text, channel: $0.channel?.rawValue) },
+                reminders: (graph.reminders[person.id] ?? []).sorted { $0.date < $1.date }.map { .init(date: $0.date, title: $0.title, doneAt: $0.doneAt) }
+            )
+        }
+        var history: [Document.Item] = []
+        try store.history.forEach {
+            history.append(.init(id: $0.id, channel: $0.channel.rawValue, direction: $0.direction.rawValue, date: $0.date, participants: $0.participants.map(\.key),
+                                 group: $0.group, title: $0.title, text: $0.text, seconds: $0.duration))
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(Document(people: people, history: history))
+    }
+}

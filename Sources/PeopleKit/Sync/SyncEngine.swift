@@ -54,6 +54,7 @@ public actor SyncEngine {
 
     private let store: PeopleStore
     private let objects: any ObjectStore
+    public var objectStore: any ObjectStore { objects }
     private let secrets: any SecretStore
     private let details: Keyring.Details
     private let state: SyncState
