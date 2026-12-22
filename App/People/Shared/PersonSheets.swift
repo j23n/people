@@ -152,8 +152,12 @@ struct ReachList: View {
         guard let url = option.url ?? URL(string: option.channel == .email ? "mailto:\(address)" : "sms:\(address)") else { return }
         sheet = nil
         let opened = AppModel.OpenedApp(person: person.id, channel: option.channel)
-        openURL(url) { accepted in
-            if accepted { model.opened = opened } else { model.problem = "\(option.channel.name) couldn’t be opened. Is the app installed?" }
+        let model = model
+        // macOS answers on a background thread.
+        openURL(url) { @Sendable accepted in
+            Task { @MainActor in
+                if accepted { model.opened = opened } else { model.problem = "\(option.channel.name) couldn’t be opened. Is the app installed?" }
+            }
         }
     }
 }

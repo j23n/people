@@ -2,24 +2,25 @@ import PeopleKit
 import SwiftUI
 
 extension Color {
-    init(light: UInt32, dark: UInt32) {
-        func parts(_ hex: UInt32) -> (Double, Double, Double) {
+    /// The system may ask for either version from any thread.
+    nonisolated init(light: UInt32, dark: UInt32) {
+        @Sendable func parts(_ hex: UInt32) -> (Double, Double, Double) {
             (Double(hex >> 16 & 0xFF) / 255, Double(hex >> 8 & 0xFF) / 255, Double(hex & 0xFF) / 255)
         }
         #if os(macOS)
-        self.init(nsColor: NSColor(name: nil) { appearance in
+        self.init(nsColor: NSColor(name: nil) { @Sendable appearance in
             let (r, g, b) = parts(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
             return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
         })
         #else
-        self.init(uiColor: UIColor { traits in
+        self.init(uiColor: UIColor { @Sendable traits in
             let (r, g, b) = parts(traits.userInterfaceStyle == .dark ? dark : light)
             return UIColor(red: r, green: g, blue: b, alpha: 1)
         })
         #endif
     }
 
-    init(hex: UInt32) { self.init(light: hex, dark: hex) }
+    nonisolated init(hex: UInt32) { self.init(light: hex, dark: hex) }
 }
 
 /// The app itself is grey and white. Colour comes from people.
