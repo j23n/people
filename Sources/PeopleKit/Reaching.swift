@@ -9,6 +9,39 @@ public enum Reaching {
         /// Opens another app. Nil where the app shows Apple's own sheet.
         public let url: URL?
         public var id: String { "\(channel.rawValue) \(identity.key)" }
+
+        /// Opens the other app, also where this one could show Apple's own sheet.
+        public var link: URL? {
+            if let url { return url }
+            let address = identity.value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+            return URL(string: channel == .email ? "mailto:\(address)" : "sms:\(address)")
+        }
+    }
+
+    /// One way to reach someone per app, always in the same order. Each goes to
+    /// the address last used there. A number doesn't tell whether someone has
+    /// Signal or FaceTime, so those are only here once you used them together.
+    public static func ways(for person: Person, used: [Identity: [Channel: Date]]) -> [Option] {
+        func latest(_ identity: Identity, _ channels: [Channel]) -> Date? { channels.compactMap { used[identity]?[$0] }.max() }
+        func lastUsed(_ identities: [Identity], _ channels: Channel...) -> Identity? {
+            identities.compactMap { identity in latest(identity, channels).map { (identity, $0) } }.max { $0.1 < $1.1 }?.0
+        }
+        let phones = person.identities(.phone), emails = person.identities(.email)
+        let mobile = phones.filter { $0.value.hasPrefix("+") }
+        var options: [Option] = []
+        if let address = lastUsed(mobile + emails, .message) ?? mobile.first { options.append(.init(channel: .message, identity: address, url: nil)) }
+        if lastUsed(person.identities, .signal) != nil, let phone = lastUsed(mobile, .signal) ?? mobile.first, let url = signalURL(phone.value) {
+            options.append(.init(channel: .signal, identity: phone, url: url))
+        }
+        if let phone = lastUsed(phones, .phone) ?? phones.first, let url = URL(string: "tel:\(phone.value)") {
+            options.append(.init(channel: .phone, identity: phone, url: url))
+        }
+        if let address = lastUsed(mobile + emails, .facetime, .facetimeAudio), let url = URL(string: "facetime://\(address.value)") {
+            options.append(.init(channel: .facetime, identity: address, url: url))
+        }
+        if let email = lastUsed(emails, .email) ?? emails.first { options.append(.init(channel: .email, identity: email, url: nil)) }
+        if let profile = person.identities(.linkedin).first, let url = linkedInURL(profile) { options.append(.init(channel: .linkedin, identity: profile, url: url)) }
+        return options
     }
 
     /// Where a message can be written, with the one last used first.
@@ -19,7 +52,7 @@ public enum Reaching {
         if let email = emails.first { options.append(.init(channel: .email, identity: email, url: nil)) }
         // Signal's link needs a number. Its accounts without one can't be opened.
         if let phone = phones.first, let url = signalURL(phone.value) { options.append(.init(channel: .signal, identity: phone, url: url)) }
-        if let profile = person.identities(.linkedin).first, let url = URL(string: "https://www.linkedin.com/in/\(profile.value)/") {
+        if let profile = person.identities(.linkedin).first, let url = linkedInURL(profile) {
             options.append(.init(channel: .linkedin, identity: profile, url: url))
         }
         return first(lastUsed, in: options)
@@ -40,9 +73,12 @@ public enum Reaching {
         options.filter { $0.channel == channel } + options.filter { $0.channel != channel }
     }
 
+    private static func linkedInURL(_ profile: Identity) -> URL? { URL(string: "https://www.linkedin.com/in/\(profile.value)/") }
+
+    /// Opens Signal itself. Its https link goes through the browser on a Mac.
     static func signalURL(_ number: String) -> URL? {
         guard number.hasPrefix("+"), number.dropFirst().allSatisfy(\.isNumber) else { return nil }
-        return URL(string: "https://signal.me/#p/\(number)")
+        return URL(string: "sgnl://signal.me/#p/\(number)")
     }
 
     /// The name in a LinkedIn profile address, such as "owen-achebe".

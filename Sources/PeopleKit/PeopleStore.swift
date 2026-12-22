@@ -140,6 +140,12 @@ public final class PeopleStore: Sendable {
         return Self.sorted(graph.people.values.map { summary($0, contact: contacts[$0.id]) })
     }
 
+    /// How to reach everyone, one way per app.
+    public func ways(now: Date = Date()) throws -> [EntityID: [Reaching.Option]] {
+        let used = try history.lastUsed(until: now)
+        return try graph().people.mapValues { Reaching.ways(for: $0, used: used) }
+    }
+
     /// Numbers and accounts you were in touch with that belong to nobody yet.
     public func unnamed(now: Date = Date()) throws -> [PersonSummary] {
         let graph = try graph()

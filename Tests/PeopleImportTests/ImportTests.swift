@@ -196,8 +196,29 @@ struct ReachingTests {
         let person = try #require(try store.graph().person(id))
         let options = Reaching.messageOptions(for: person, lastUsed: .signal)
         #expect(options.map(\.channel) == [.signal, .message, .email, .linkedin])
-        #expect(options.compactMap(\.url?.absoluteString) == ["https://signal.me/#p/+491712345678", "https://www.linkedin.com/in/owen-achebe/"])
+        #expect(options.compactMap(\.url?.absoluteString) == ["sgnl://signal.me/#p/+491712345678", "https://www.linkedin.com/in/owen-achebe/"])
         #expect(Reaching.callOptions(for: person, lastUsed: nil).compactMap(\.url?.absoluteString) == ["tel:+491712345678", "facetime://+491712345678", "facetime-audio://+491712345678"])
+    }
+
+    @Test func iconsShowOneWayPerApp() throws {
+        let store = try PeopleStore(path: ":memory:", key: nil)
+        let old = Identity("+491712345678", region: "DE")!, new = Identity("+491719999999", region: "DE")!, email = Identity(.email, "owen@example.com")
+        let owen = try store.addPerson(named: "Owen Achebe", identities: [old, new, email, Identity(.linkedin, "owen-achebe")])
+        let writer = try store.addPerson(named: "Only Email", identities: [Identity(.email, "only@example.com")])
+        func ways(_ person: EntityID) throws -> [String] { try store.ways(now: Date(timeIntervalSince1970: 1000))[person]?.compactMap(\.link?.absoluteString) ?? [] }
+        #expect(try ways(owen) == ["sms:+491712345678", "tel:+491712345678", "mailto:owen@example.com", "https://www.linkedin.com/in/owen-achebe/"])
+        #expect(try ways(writer) == ["mailto:only@example.com"])
+
+        func item(_ id: String, _ channel: Channel, _ who: Identity, at: Double, group: String? = nil) -> HistoryItem {
+            HistoryItem(id: id, channel: channel, direction: .incoming, date: Date(timeIntervalSince1970: at), participants: [who], group: group)
+        }
+        try store.history.save([item("1", .message, old, at: 100), item("2", .message, new, at: 200), item("3", .phone, old, at: 300), item("4", .facetimeAudio, email, at: 400),
+                                item("5", .signal, new, at: 500, group: "hiking"), item("6", .phone, new, at: 2000)])
+        store.didChange()
+        #expect(try ways(owen) == ["sms:+491719999999", "tel:+491712345678", "facetime://owen@example.com", "mailto:owen@example.com", "https://www.linkedin.com/in/owen-achebe/"])
+        try store.history.save([item("7", .signal, new, at: 600)])
+        store.didChange()
+        #expect(try ways(owen).contains("sgnl://signal.me/#p/+491719999999"))
     }
 
     @Test func findsLinkedInNames() {
