@@ -44,7 +44,7 @@ private struct SearchTask: ViewModifier {
 struct SearchResultList: View {
     let query: String
     let results: SearchResults
-    @Environment(AppModel.self) private var model
+    var isWide = false
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
@@ -54,13 +54,7 @@ struct SearchResultList: View {
             SectionTitle("People")
             Card {
                 ForEach(results.people.prefix(8)) { person in
-                    Button { navigator.open(.subject(person.id)) } label: {
-                        HStack(spacing: 12) {
-                            Avatar(person, size: 36)
-                            TwoLines(title: person.name, detail: model.phrases.lastContacted(person.lastContact))
-                            Spacer(minLength: 0)
-                        }.padding(.horizontal, 14).padding(.vertical, 8).contentShape(.rect)
-                    }.buttonStyle(.plain)
+                    PersonRow(person: person, isWide: isWide) { navigator.open(.subject(person.id)) }
                 }
             }
         }

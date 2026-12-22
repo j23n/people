@@ -105,7 +105,7 @@ struct ReachList: View {
 
     private func row(_ option: Reaching.Option) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol(option.channel)).font(.system(size: 17, weight: .medium))
+            ChannelIcon(channel: option.channel, size: 17)
                 .foregroundStyle((option == options.first ? Theme.hue(person.id) : .grey).ink)
                 .frame(width: 42, height: 42)
                 .background(option == options.first ? Theme.hue(person.id).mid : Hue.grey.tint, in: .rect(cornerRadius: 14))
@@ -115,18 +115,6 @@ struct ReachList: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
         .contentShape(.rect)
-    }
-
-    private func symbol(_ channel: Channel) -> String {
-        switch channel {
-        case .message: "bubble.left"
-        case .email: "envelope"
-        case .signal: "message.badge.waveform"
-        case .linkedin: "person.crop.square"
-        case .facetime: "video"
-        case .facetimeAudio: "headphones"
-        default: "phone"
-        }
     }
 
     private func staysHere(_ option: Reaching.Option) -> Bool {
@@ -148,17 +136,8 @@ struct ReachList: View {
             return
         }
         #endif
-        let address = option.identity.value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-        guard let url = option.url ?? URL(string: option.channel == .email ? "mailto:\(address)" : "sms:\(address)") else { return }
         sheet = nil
-        let opened = AppModel.OpenedApp(person: person.id, channel: option.channel)
-        let model = model
-        // macOS answers on a background thread.
-        openURL(url) { @Sendable accepted in
-            Task { @MainActor in
-                if accepted { model.opened = opened } else { model.problem = "Couldn’t open \(option.channel.name)" }
-            }
-        }
+        model.open(option, with: openURL)
     }
 }
 

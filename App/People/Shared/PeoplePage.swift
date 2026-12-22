@@ -1,14 +1,15 @@
 import PeopleKit
 import SwiftUI
 
-/// Everyone, by when you were last in touch.
+/// Everyone from A to Z, with the apps that reach them.
 struct PeoplePage: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @State private var query = ""
     @State private var results = SearchResults()
     @State private var group: String?
-    @State private var longestAgoFirst = false
+    /// Whether a row fits on one line, which it only does on the Mac.
+    @State private var isWide = false
     @State private var isAdding = false
     @State private var newName = ""
     @State private var editing: EditedGroup?
@@ -21,12 +22,6 @@ struct PeoplePage: View {
         var id: String { name ?? "" }
     }
 
-    private struct Section: Identifiable {
-        let title: String
-        let people: [PersonSummary]
-        var id: String { title }
-    }
-
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -35,18 +30,20 @@ struct PeoplePage: View {
                     if query.trimmingCharacters(in: .whitespaces).isEmpty {
                         filters
                         list
-                    } else { SearchResultList(query: query, results: results) }
+                    } else { SearchResultList(query: query, results: results, isWide: isWide) }
                 }
                 .padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
                 .foregroundStyle(Theme.ink)
             }
             #if os(macOS)
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 740 } action: { isWide = $0 }
             .focusable().focused($isListFocused).focusEffectDisabled()
             .onMoveCommand { direction in move(direction, proxy) }
             #else
             .scrollDismissesKeyboard(.immediately)
             #endif
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { outcome }
         .background(Theme.page)
         .searchTask(query, results: $results)
         .onChange(of: model.revision) {
@@ -99,7 +96,6 @@ struct PeoplePage: View {
             Chips(options: groups, selection: $group)
             #if os(macOS)
             groupButton
-            order
             #endif
         }.padding(.top, 14)
         #if os(iOS)
@@ -113,11 +109,7 @@ struct PeoplePage: View {
                 }.fontWeight(.semibold).padding(16).onCard().contentShape(.rect)
             }.buttonStyle(.plain).padding(.top, 12)
         }
-        HStack {
-            order
-            Spacer()
-            if group != nil { groupButton }
-        }.padding(.top, 6)
+        if group != nil { groupButton.padding(.top, 6) }
         #endif
     }
 
@@ -132,35 +124,38 @@ struct PeoplePage: View {
             .buttonStyle(.plain).fontWeight(.semibold).font(.system(size: AppModel.isMac ? 14 : 15)).padding(.horizontal, 8).frame(minHeight: 44).fixedSize()
     }
 
-    private var order: some View {
-        Button(longestAgoFirst ? "Longest ago first" : "Most recent first", systemImage: "arrow.up.arrow.down") { longestAgoFirst.toggle() }
-            .buttonStyle(.plain).fontWeight(.semibold).font(.system(size: AppModel.isMac ? 14 : 15)).padding(.horizontal, 4).frame(minHeight: 44).fixedSize()
+    /// Asks how it went after an icon opened another app. The person's own page
+    /// asks as well, so not while that is beside the list.
+    @ViewBuilder private var outcome: some View {
+        if let opened = model.opened, let person = model.graph.person(opened.person), !isBeside(person) {
+            ReachOutcome(person: person).frame(maxWidth: 420).padding(.horizontal, 16).padding(.bottom, 12)
+        }
     }
 
-    private var sections: [Section] {
-        let phrases = model.phrases
-        var recent: [PersonSummary] = [], month: [PersonSummary] = [], older: [PersonSummary] = [], never: [PersonSummary] = []
-        for person in model.people where group.map({ person.groups.contains($0) }) ?? true {
-            switch person.lastContact.map({ phrases.days(from: $0.date, to: phrases.now) }) {
-            case nil: never.append(person)
-            case .some(..<7): recent.append(person)
-            case .some(..<30): month.append(person)
-            case .some: older.append(person)
-            }
+    private func isBeside(_ person: Person) -> Bool {
+        #if os(macOS)
+        navigator.selected == .person(person.id)
+        #else
+        false
+        #endif
+    }
+
+    private var sections: [LetterSection] {
+        guard let group else { return model.letters }
+        return model.letters.compactMap { section in
+            let people = section.people.filter { $0.groups.contains(group) }
+            return people.isEmpty ? nil : LetterSection(letter: section.letter, people: people)
         }
-        var dated = [("Last 7 days", recent), ("Last 30 days", month), ("Longer ago", older)]
-        if longestAgoFirst { dated = dated.reversed().map { ($0.0, $0.1.reversed()) } }
-        return (dated + [("Never", never)]).filter { !$0.1.isEmpty }.map { Section(title: $0.0, people: $0.1) }
     }
 
     @ViewBuilder private var list: some View {
         let sections = sections
         if sections.isEmpty { Text(model.importedSoFar == nil ? "No people yet" : "Loading…").foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 22) }
         ForEach(sections) { section in
-            SectionTitle(section.title)
+            SectionTitle(section.letter)
             LazyVStack(spacing: 0) {
                 ForEach(section.people) { person in
-                    Button { open(person) } label: { row(person) }.buttonStyle(.plain).id(person.id)
+                    PersonRow(person: person, isWide: isWide, isSelected: isSelected(person)) { open(person) }.id(person.id)
                 }
             }.padding(.vertical, 6).onCard(hasShadow: false)
         }
@@ -173,7 +168,13 @@ struct PeoplePage: View {
         #endif
     }
 
-    private func headline(_ person: PersonSummary) -> String { person.lastContact?.headline.replacingOccurrences(of: "\n", with: " ") ?? "" }
+    private func isSelected(_ person: PersonSummary) -> Bool {
+        #if os(macOS)
+        person.id == navigator.selected
+        #else
+        false
+        #endif
+    }
 
     #if os(macOS)
     private func move(_ direction: MoveCommandDirection, _ proxy: ScrollViewProxy) {
@@ -183,37 +184,6 @@ struct PeoplePage: View {
         guard people.indices.contains(next) else { return }
         navigator.open(.subject(people[next].id))
         proxy.scrollTo(people[next].id)
-    }
-
-    private func row(_ person: PersonSummary) -> some View {
-        let isSelected = person.id == navigator.selected
-        return HStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Avatar(person, size: 36)
-                Text(person.name).fontWeight(.semibold)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            Text(person.lastContact.map { model.phrases.ago($0.date) } ?? "Never").frame(width: 110, alignment: .leading)
-            Text(headline(person)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.system(size: 14)).lineLimit(1)
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .background(isSelected ? Theme.hue(person).tint : .clear, in: .rect(cornerRadius: 18))
-        .padding(.horizontal, 6)
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-    #else
-    private func row(_ person: PersonSummary) -> some View {
-        HStack(spacing: 12) {
-            Avatar(person)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(person.name).fontWeight(.semibold)
-                if person.lastContact != nil { Text(headline(person)).font(.system(size: 14)).foregroundStyle(Theme.muted) }
-            }
-            Spacer(minLength: 0)
-            Text(person.lastContact.map { model.phrases.ago($0.date) } ?? "Never").font(.system(size: 14, weight: .semibold)).fixedSize()
-        }.lineLimit(1).padding(.horizontal, 14).padding(.vertical, 9).contentShape(.rect)
     }
     #endif
 }
