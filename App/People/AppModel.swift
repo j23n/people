@@ -119,7 +119,7 @@ final class AppModel {
 
     /// Starts everything that runs on its own.
     func begin() {
-        store.observe { [weak self] in Task { @MainActor in self?.storeChanged() } }
+        store.observe { [weak self] in Task { @MainActor [weak self] in self?.storeChanged() } }
         reload()
         guard !isDemo else { return }
         AppDelegate.onRemoteChange = { [weak self] in await self?.sync() }
@@ -249,7 +249,7 @@ final class AppModel {
         importedSoFar = 0
         let importer = Importer(store: store)
         let report = await Task.detached {
-            importer.run { count in Task { @MainActor in self.importedSoFar = count } }
+            importer.run { count in Task { @MainActor in if self.importedSoFar != nil { self.importedSoFar = count } } }
         }.value
         importReport = report
         importedAt = Date()

@@ -27,7 +27,7 @@ extension Importer {
 
 public enum AppleContacts {
     public static func read(region: String) throws -> [ImportedContact] {
-        guard [.authorized, .limited].contains(CNContactStore.authorizationStatus(for: .contacts)) else { throw ImportProblem.notAllowed }
+        guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { throw ImportProblem.notAllowed }
         // The notes field needs Apple's permission, and asking for it without
         // that makes the whole request fail.
         let keys: [any CNKeyDescriptor] = [

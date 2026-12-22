@@ -5,7 +5,7 @@ import PeopleKit
 /// Spots questions and plans with Apple's on-device model. It only sorts
 /// messages: it is never asked to write anything, and whatever it returns has
 /// to appear in the message word for word.
-struct ModelSignalReader: SignalReader {
+nonisolated struct ModelSignalReader: SignalReader {
     @Generable
     struct Finding {
         @Guide(description: "True only if the sender clearly expects a reply")

@@ -20,7 +20,7 @@ enum CalendarFile {
 }
 
 enum Exporting {
-    enum Format { case vCard, json }
+    nonisolated enum Format: Sendable { case vCard, json }
 
     /// The file isn't encrypted, so this asks who is there first.
     static func save(_ format: Format, from model: AppModel) {

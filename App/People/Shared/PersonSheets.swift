@@ -130,7 +130,7 @@ struct ReachList: View {
     private func detail(_ option: Reaching.Option) -> String {
         let name = person.firstName
         return switch option.channel {
-        case .message, .email where staysHere(option): "Write it here." + (option.channel == lastUsed ? " Last used with \(name)" : "")
+        case .message where staysHere(option), .email where staysHere(option): "Write it here." + (option.channel == lastUsed ? " Last used with \(name)" : "")
         case .message: "Opens a new message to \(name)"
         case .email: "Opens a new email to \(name)"
         case .signal: "Opens your chat in Signal"

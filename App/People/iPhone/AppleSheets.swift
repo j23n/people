@@ -23,7 +23,7 @@ struct MessageComposer: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: MFMessageComposeViewController, context: Context) {}
     func makeCoordinator() -> Coordinator { Coordinator(onFinish) }
 
-    final class Coordinator: NSObject, @MainActor MFMessageComposeViewControllerDelegate {
+    final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
         let onFinish: (Bool) -> Void
         init(_ onFinish: @escaping (Bool) -> Void) { self.onFinish = onFinish }
         func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) { onFinish(result == .sent) }
@@ -46,7 +46,7 @@ struct MailComposer: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: MFMailComposeViewController, context: Context) {}
     func makeCoordinator() -> Coordinator { Coordinator(onFinish) }
 
-    final class Coordinator: NSObject, @MainActor MFMailComposeViewControllerDelegate {
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
         let onFinish: (Bool) -> Void
         init(_ onFinish: @escaping (Bool) -> Void) { self.onFinish = onFinish }
         func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: (any Error)?) { onFinish(result == .sent) }
@@ -75,7 +75,7 @@ struct EventEditor: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: EKEventEditViewController, context: Context) {}
     func makeCoordinator() -> Coordinator { Coordinator(onFinish) }
 
-    final class Coordinator: NSObject, @MainActor EKEventEditViewDelegate {
+    final class Coordinator: NSObject, EKEventEditViewDelegate {
         let onFinish: () -> Void
         init(_ onFinish: @escaping () -> Void) { self.onFinish = onFinish }
         func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) { onFinish() }
