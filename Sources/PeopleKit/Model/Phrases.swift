@@ -92,7 +92,7 @@ public struct Phrases: Sendable {
     /// "Called 4 days ago"
     public func contact(_ last: LastContact) -> String {
         let verb = switch last.channel {
-        case .phone, .facetime, .facetimeAudio: "Called"
+        case .phone, .facetime, .facetimeAudio, .signalCall: "Called"
         case .meeting, .inPerson: "Met"
         case .email: "Emailed"
         case .message, .signal, .linkedin: "Wrote"
@@ -107,6 +107,7 @@ public struct Phrases: Sendable {
         case .email: item.title ?? "Email"
         case .phone: item.missed ? "Missed call" : "Phone call"
         case .facetime, .facetimeAudio: item.missed ? "Missed FaceTime" : "FaceTime call"
+        case .signalCall: item.missed ? "Missed Signal call" : "Signal call"
         case .meeting: item.title ?? "Meeting"
         case .inPerson: item.title ?? "In person"
         }
@@ -118,7 +119,7 @@ extension Channel {
         switch self {
         case .message: "Messages"
         case .email: "Email"
-        case .signal: "Signal"
+        case .signal, .signalCall: "Signal"
         case .linkedin: "LinkedIn"
         case .phone: "Phone"
         case .facetime: "FaceTime"

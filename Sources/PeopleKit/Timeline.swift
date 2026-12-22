@@ -34,7 +34,7 @@ public struct TimelineEntry: Identifiable, Sendable, Hashable {
             self = switch channel {
             case .message, .signal, .linkedin: .messages
             case .email: .email
-            case .phone, .facetime, .facetimeAudio: .call
+            case .phone, .facetime, .facetimeAudio, .signalCall: .call
             case .meeting, .inPerson: .met
             }
         }

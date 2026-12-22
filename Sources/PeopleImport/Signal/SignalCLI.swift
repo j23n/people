@@ -7,8 +7,10 @@ import Foundation
 /// It only ever reads here. Its keys live in a folder of the app's own, so a
 /// signal-cli someone already uses for something else stays untouched.
 public struct SignalCLI: Sendable {
-    /// Where Homebrew puts it on Apple silicon, and on Intel.
-    static let places = ["/opt/homebrew/bin/signal-cli", "/usr/local/bin/signal-cli"]
+    /// The one from `Scripts/signal-cli/install.sh`, which also reads the calls you make.
+    static let ownBuild = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/opt/people-signal-cli/bin/signal-cli")
+    /// After that, where Homebrew puts it on Apple silicon, and on Intel.
+    static let places = [ownBuild.path, "/opt/homebrew/bin/signal-cli", "/usr/local/bin/signal-cli"]
     /// Signal turns away releases that are much older than this.
     static let goodFor: TimeInterval = 80 * 86400
 
@@ -19,7 +21,7 @@ public struct SignalCLI: Sendable {
         places.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
     }
 
-    /// When the installed release came out, which Homebrew notes next to it.
+    /// When the installed release came out, which Homebrew and the script note next to it.
     var releasedAt: Date? {
         struct Receipt: Decodable { var source_modified_time: Double? }
         let version = executable.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent()

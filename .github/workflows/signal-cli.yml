@@ -1,0 +1,23 @@
+name: Build signal-cli
+# Only when the script or its patch changes. It needs a Mac, because that's
+# where it gets used.
+on:
+  push:
+    branches: [main]
+    paths: [Scripts/signal-cli/**, .github/workflows/signal-cli.yml]
+  pull_request:
+    paths: [Scripts/signal-cli/**, .github/workflows/signal-cli.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: Scripts/signal-cli/install.sh
+      - run: ~/.local/opt/people-signal-cli/bin/signal-cli --data-dir "$RUNNER_TEMP/keys" -o json listAccounts
+      # Replaces itself, as an update does.
+      - run: ~/.local/opt/people-signal-cli/install.sh && ~/.local/opt/people-signal-cli/bin/signal-cli --version

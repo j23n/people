@@ -40,7 +40,7 @@ enum DemoData {
         model.showDemo(devices: [mine, others], names: [mine.id: mine.name, others.id: others.name], history: history, syncedAt: synced)
         model.mail.showDemo(MailAccount(address: "me@example.com", server: "imap.example.com", username: "me@example.com"), MailSummary(count: 940, oldest: date(2023, 3, 3), updatedAt: synced))
         #if os(macOS)
-        model.signal.showDemo(SignalAccount(number: "+12025550100", aci: nil), SignalSummary(count: 1206, oldest: date(2021, 5, 8), linkedAt: date(2026, 12, 20), updatedAt: synced))
+        model.signal.showDemo(SignalAccount(number: "+12025550100", aci: nil), SignalSummary(count: 1206, calls: 18, oldest: date(2021, 5, 8), linkedAt: date(2026, 12, 20), updatedAt: synced))
         model.linkedIn.showDemo(LinkedInSummary(name: "Alex Example", messages: 312, connections: 187, oldest: date(2019, 9, 2), connectedAt: date(2026, 12, 21), updatedAt: synced))
         #endif
         return model

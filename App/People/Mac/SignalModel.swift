@@ -46,6 +46,7 @@ final class SignalModel {
     private(set) var linking = Linking.starting
     private(set) var adding: Adding?
     private(set) var isInstalled = true
+    var updateCommand: String { importer?.updateCommand ?? "brew upgrade signal-cli" }
     private var running: Task<Void, Never>?
 
     init(importer: SignalImporter?) {
@@ -129,7 +130,7 @@ final class SignalModel {
         running = nil
     }
 
-    /// Adds the messages from an export, then deletes it.
+    /// Adds the messages and calls from an export, then deletes it.
     func addHistory(from folder: URL) async {
         guard let importer else { return }
         adding = .reading(0)
@@ -142,7 +143,7 @@ final class SignalModel {
                     Task { @MainActor in if case .reading = self.adding { self.adding = .reading(count) } }
                 }
                 // Keep one that Signal wrote in a way the app doesn't know yet.
-                guard report.added + report.known > 0 || report.unreadable == 0 else { return .problem("Couldn’t read this export") }
+                guard report.added + report.calls + report.known > 0 || report.unreadable == 0 else { return .problem("Couldn’t read this export") }
                 do {
                     try export.delete()
                     return .done(report, leftover: nil)

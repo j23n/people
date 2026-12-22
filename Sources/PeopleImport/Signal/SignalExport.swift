@@ -16,6 +16,23 @@ struct SignalNumber: Decodable, Hashable {
     }
 }
 
+/// The number that every device of both people knows a call by. It uses all 64
+/// bits, which is too large for an `Int`.
+struct SignalCallID: Decodable, Hashable {
+    let value: UInt64
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let number = try? container.decode(UInt64.self) {
+            value = number
+        } else if let number = UInt64(try container.decode(String.self)) {
+            value = number
+        } else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Not a number")
+        }
+    }
+}
+
 /// One line of the `main.jsonl` that Signal Desktop's "Export chat history"
 /// writes, with only what the app uses. The format is Signal's backup format:
 /// https://github.com/signalapp/Signal-Desktop/blob/main/protos/Backups.proto
@@ -85,6 +102,16 @@ struct SignalFrame: Decodable {
     struct Poll: Decodable { var question: String? }
     struct Revision: Decodable { var dateSent: SignalNumber? }
 
+    /// A call with one person.
+    struct Call: Decodable {
+        /// Missing for some old calls.
+        var callId: SignalCallID?
+        var direction, state: String?
+        var startedCallTimestamp: SignalNumber?
+    }
+
+    struct Update: Decodable { var individualCall: Call? }
+
     struct Item: Decodable {
         var chatId: SignalNumber
         var authorId: SignalNumber?
@@ -98,6 +125,7 @@ struct SignalFrame: Decodable {
         var contactMessage, stickerMessage, remoteDeletedMessage, adminDeletedMessage, paymentNotification: Present?
         var directStoryReplyMessage: StoryReply?
         var poll: Poll?
+        var updateMessage: Update?
     }
 
     /// Only on the first line.

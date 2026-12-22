@@ -204,7 +204,7 @@ public final class PeopleStore: Sendable {
 
     static func headline(_ outreach: Outreach) -> String {
         switch outreach.channel {
-        case .phone, .facetime, .facetimeAudio: "Call made"
+        case .phone, .facetime, .facetimeAudio, .signalCall: "Call made"
         default: "Message sent"
         }
     }

@@ -69,7 +69,40 @@ struct SignalEnvelope: Decodable {
         }
     }
 
-    struct Sync: Decodable { var sentMessage: Sent? }
+    struct Sync: Decodable {
+        var sentMessage: Sent?
+        var callEvent: CallEvent?
+    }
+
+    /// What your phone says about a call. Only the signal-cli that
+    /// `Scripts/signal-cli/install.sh` builds prints it.
+    struct CallEvent: Decodable {
+        var id: SignalCallID?
+        var timestamp: Int
+        /// "INCOMING" or "OUTGOING".
+        var direction: String?
+        /// "ACCEPTED", "NOT_ACCEPTED", or something that isn't about answering.
+        var event: String?
+        /// Missing for group calls.
+        var recipientNumber: String?
+        var recipientUuid: String?
+    }
+
+    /// What the phones of a call say to each other. Whoever calls you says it
+    /// to all your devices.
+    struct Call: Decodable {
+        struct Offer: Decodable { var id: SignalCallID }
+        struct Hangup: Decodable {
+            var id: SignalCallID
+            /// "ACCEPTED" once you picked up on another device.
+            var type: String?
+        }
+        var offerMessage: Offer?
+        var hangupMessage: Hangup?
+    }
+
+    /// When it was sent.
+    var timestamp: Int?
 
     var sourceNumber: String?
     var sourceUuid: String?
@@ -77,6 +110,7 @@ struct SignalEnvelope: Decodable {
     var dataMessage: Content?
     var editMessage: Edit?
     var syncMessage: Sync?
+    var callMessage: Call?
 }
 
 /// An entry of `signal-cli listContacts`.
@@ -110,14 +144,16 @@ public struct SignalAccount: Codable, Sendable, Equatable {
 
 /// What the app has from Signal.
 public struct SignalSummary: Sendable, Equatable {
+    /// How many messages.
     public var count = 0
+    public var calls = 0
     public var oldest: Date?
     public var linkedAt: Date?
     public var updatedAt: Date?
     /// Set once Signal no longer lets this Mac read.
     public var unlinkedAt: Date?
 
-    public init(count: Int = 0, oldest: Date? = nil, linkedAt: Date? = nil, updatedAt: Date? = nil, unlinkedAt: Date? = nil) {
-        (self.count, self.oldest, self.linkedAt, self.updatedAt, self.unlinkedAt) = (count, oldest, linkedAt, updatedAt, unlinkedAt)
+    public init(count: Int = 0, calls: Int = 0, oldest: Date? = nil, linkedAt: Date? = nil, updatedAt: Date? = nil, unlinkedAt: Date? = nil) {
+        (self.count, self.calls, self.oldest, self.linkedAt, self.updatedAt, self.unlinkedAt) = (count, calls, oldest, linkedAt, updatedAt, unlinkedAt)
     }
 }

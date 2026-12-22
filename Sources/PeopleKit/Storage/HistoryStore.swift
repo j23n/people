@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Channel: String, Codable, Sendable, CaseIterable {
-    case message, email, signal, linkedin, phone, facetime, facetimeAudio, meeting, inPerson
+    case message, email, signal, linkedin, phone, facetime, facetimeAudio, signalCall, meeting, inPerson
 }
 
 /// One message, call, meeting or email that was imported from somewhere else.

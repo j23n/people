@@ -1,0 +1,234 @@
+Prints the calls that your iPhone tells linked devices about, including the ones
+you make. Signal sends these as SyncMessage.CallEvent, which signal-cli leaves
+out: https://github.com/AsamK/signal-cli (GPL-3.0-or-later, as is this change).
+
+diff --git a/lib/src/main/java/org/asamk/signal/manager/api/MessageEnvelope.java b/lib/src/main/java/org/asamk/signal/manager/api/MessageEnvelope.java
+index af98673..06b0e66 100644
+--- a/lib/src/main/java/org/asamk/signal/manager/api/MessageEnvelope.java
++++ b/lib/src/main/java/org/asamk/signal/manager/api/MessageEnvelope.java
+@@ -4,6 +4,7 @@ import org.asamk.signal.manager.groups.GroupUtils;
+ import org.asamk.signal.manager.helper.RecipientAddressResolver;
+ import org.asamk.signal.manager.storage.recipients.RecipientResolver;
+ import org.asamk.signal.manager.util.MimeUtils;
++import org.signal.core.models.ServiceId;
+ import org.signal.libsignal.metadata.ProtocolException;
+ import org.whispersystems.signalservice.api.messages.SignalServiceAttachment;
+ import org.whispersystems.signalservice.api.messages.SignalServiceAttachmentPointer;
+@@ -33,6 +34,7 @@ import org.whispersystems.signalservice.api.messages.multidevice.SentTranscriptM
+ import org.whispersystems.signalservice.api.messages.multidevice.SignalServiceSyncMessage;
+ import org.whispersystems.signalservice.api.messages.multidevice.ViewOnceOpenMessage;
+ import org.whispersystems.signalservice.api.messages.multidevice.ViewedMessage;
++import org.whispersystems.signalservice.internal.push.SyncMessage;
+ 
+ import java.io.File;
+ import java.io.IOException;
+@@ -660,7 +662,8 @@ public record MessageEnvelope(
+             Optional<ViewOnceOpen> viewOnceOpen,
+             Optional<Contacts> contacts,
+             Optional<Groups> groups,
+-            Optional<MessageRequestResponse> messageRequestResponse
++            Optional<MessageRequestResponse> messageRequestResponse,
++            Optional<CallEvent> callEvent
+     ) {
+ 
+         public static Sync from(
+@@ -685,7 +688,8 @@ public record MessageEnvelope(
+                     syncMessage.getContacts().map(Contacts::from),
+                     syncMessage.getGroups().map(Groups::from),
+                     syncMessage.getMessageRequestResponse()
+-                            .map(m -> MessageRequestResponse.from(m, recipientResolver, addressResolver)));
++                            .map(m -> MessageRequestResponse.from(m, recipientResolver, addressResolver)),
++                    syncMessage.getCallEvent().map(c -> CallEvent.from(c, recipientResolver, addressResolver)));
+         }
+ 
+         public record Sent(
+@@ -800,6 +804,99 @@ public record MessageEnvelope(
+             }
+         }
+ 
++        /**
++         * What happened to a call on another of the user's devices.
++         *
++         * @param recipient the other person, only for AUDIO_CALL and VIDEO_CALL
++         * @param groupId   the group, only for GROUP_CALL
++         */
++        public record CallEvent(
++                long id,
++                long timestamp,
++                Type type,
++                Direction direction,
++                Event event,
++                Optional<RecipientAddress> recipient,
++                Optional<GroupId> groupId
++        ) {
++
++            static CallEvent from(
++                    SyncMessage.CallEvent callEvent,
++                    RecipientResolver recipientResolver,
++                    RecipientAddressResolver addressResolver
++            ) {
++                final var type = Type.from(callEvent.type);
++                final var conversationId = callEvent.conversationId == null
++                        ? null
++                        : callEvent.conversationId.toByteArray();
++                final var recipient = type == Type.AUDIO_CALL || type == Type.VIDEO_CALL
++                        ? Optional.ofNullable(ServiceId.parseOrNull(conversationId))
++                        .map(s -> addressResolver.resolveRecipientAddress(recipientResolver.resolveRecipient(s))
++                                .toApiRecipientAddress())
++                        : Optional.<RecipientAddress>empty();
++                final var groupId = type == Type.GROUP_CALL && conversationId != null
++                        ? Optional.of(GroupId.unknownVersion(conversationId))
++                        : Optional.<GroupId>empty();
++                return new CallEvent(callEvent.callId == null ? 0 : callEvent.callId,
++                        callEvent.timestamp == null ? 0 : callEvent.timestamp,
++                        type,
++                        Direction.from(callEvent.direction),
++                        Event.from(callEvent.event),
++                        recipient,
++                        groupId);
++            }
++
++            public enum Type {
++                UNKNOWN,
++                AUDIO_CALL,
++                VIDEO_CALL,
++                GROUP_CALL,
++                AD_HOC_CALL;
++
++                static Type from(SyncMessage.CallEvent.Type type) {
++                    return switch (type) {
++                        case AUDIO_CALL -> AUDIO_CALL;
++                        case VIDEO_CALL -> VIDEO_CALL;
++                        case GROUP_CALL -> GROUP_CALL;
++                        case AD_HOC_CALL -> AD_HOC_CALL;
++                        case null, default -> UNKNOWN;
++                    };
++                }
++            }
++
++            public enum Direction {
++                UNKNOWN,
++                INCOMING,
++                OUTGOING;
++
++                static Direction from(SyncMessage.CallEvent.Direction direction) {
++                    return switch (direction) {
++                        case INCOMING -> INCOMING;
++                        case OUTGOING -> OUTGOING;
++                        case null, default -> UNKNOWN;
++                    };
++                }
++            }
++
++            public enum Event {
++                UNKNOWN,
++                ACCEPTED,
++                NOT_ACCEPTED,
++                DELETE,
++                OBSERVED;
++
++                static Event from(SyncMessage.CallEvent.Event event) {
++                    return switch (event) {
++                        case ACCEPTED -> ACCEPTED;
++                        case NOT_ACCEPTED -> NOT_ACCEPTED;
++                        case DELETE -> DELETE;
++                        case OBSERVED -> OBSERVED;
++                        case null, default -> UNKNOWN;
++                    };
++                }
++            }
++        }
++
+         public record MessageRequestResponse(Type type, Optional<GroupId> groupId, Optional<RecipientAddress> person) {
+ 
+             static MessageRequestResponse from(
+diff --git a/src/main/java/org/asamk/signal/dbus/DbusManagerImpl.java b/src/main/java/org/asamk/signal/dbus/DbusManagerImpl.java
+index cfdd352..9a14e93 100644
+--- a/src/main/java/org/asamk/signal/dbus/DbusManagerImpl.java
++++ b/src/main/java/org/asamk/signal/dbus/DbusManagerImpl.java
+@@ -1281,6 +1281,7 @@ public class DbusManagerImpl implements Manager {
+                                 Optional.empty(),
+                                 Optional.empty(),
+                                 Optional.empty(),
++                                Optional.empty(),
+                                 Optional.empty())),
+                         Optional.empty(),
+                         Optional.empty());
+diff --git a/src/main/java/org/asamk/signal/json/JsonSyncCallEvent.java b/src/main/java/org/asamk/signal/json/JsonSyncCallEvent.java
+new file mode 100644
+index 0000000..1688255
+--- /dev/null
++++ b/src/main/java/org/asamk/signal/json/JsonSyncCallEvent.java
+@@ -0,0 +1,37 @@
++package org.asamk.signal.json;
++
++import com.fasterxml.jackson.annotation.JsonInclude;
++
++import org.asamk.signal.manager.api.GroupId;
++import org.asamk.signal.manager.api.MessageEnvelope;
++
++import java.math.BigInteger;
++import java.util.UUID;
++
++import io.micronaut.jsonschema.JsonSchema;
++
++import static org.asamk.signal.manager.util.Utils.callIdUnsigned;
++
++@JsonSchema(title = "SyncCallEvent")
++record JsonSyncCallEvent(
++        BigInteger id,
++        long timestamp,
++        String type,
++        String direction,
++        String event,
++        @JsonInclude(JsonInclude.Include.NON_NULL) String recipientNumber,
++        @JsonInclude(JsonInclude.Include.NON_NULL) String recipientUuid,
++        @JsonInclude(JsonInclude.Include.NON_NULL) String groupId
++) {
++
++    static JsonSyncCallEvent from(MessageEnvelope.Sync.CallEvent callEvent) {
++        return new JsonSyncCallEvent(callIdUnsigned(callEvent.id()),
++                callEvent.timestamp(),
++                callEvent.type().name(),
++                callEvent.direction().name(),
++                callEvent.event().name(),
++                callEvent.recipient().flatMap(r -> r.number()).orElse(null),
++                callEvent.recipient().flatMap(r -> r.uuid()).map(UUID::toString).orElse(null),
++                callEvent.groupId().map(GroupId::toBase64).orElse(null));
++    }
++}
+diff --git a/src/main/java/org/asamk/signal/json/JsonSyncMessage.java b/src/main/java/org/asamk/signal/json/JsonSyncMessage.java
+index ac87e6c..ced9b6e 100644
+--- a/src/main/java/org/asamk/signal/json/JsonSyncMessage.java
++++ b/src/main/java/org/asamk/signal/json/JsonSyncMessage.java
+@@ -24,6 +24,7 @@ record JsonSyncMessage(
+         @JsonInclude(JsonInclude.Include.NON_NULL) List<String> blockedNumbers,
+         @JsonInclude(JsonInclude.Include.NON_NULL) List<String> blockedGroupIds,
+         @JsonInclude(JsonInclude.Include.NON_NULL) List<JsonSyncReadMessage> readMessages,
++        @JsonInclude(JsonInclude.Include.NON_NULL) JsonSyncCallEvent callEvent,
+         @JsonInclude(JsonInclude.Include.NON_NULL) JsonSyncMessageType type
+ ) {
+ 
+@@ -54,6 +55,8 @@ record JsonSyncMessage(
+                 .map(JsonSyncReadMessage::from)
+                 .toList() : null;
+ 
++        final var callEvent = syncMessage.callEvent().map(JsonSyncCallEvent::from).orElse(null);
++
+         final JsonSyncMessageType type;
+         if (syncMessage.contacts().isPresent()) {
+             type = JsonSyncMessageType.CONTACTS_SYNC;
+@@ -62,6 +65,12 @@ record JsonSyncMessage(
+         } else {
+             type = null;
+         }
+-        return new JsonSyncMessage(sentMessage, sentStoryMessage, blockedNumbers, blockedGroupIds, readMessages, type);
++        return new JsonSyncMessage(sentMessage,
++                sentStoryMessage,
++                blockedNumbers,
++                blockedGroupIds,
++                readMessages,
++                callEvent,
++                type);
+     }
+ }

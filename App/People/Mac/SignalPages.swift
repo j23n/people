@@ -100,6 +100,7 @@ private struct SignalDetails: View {
                 if let number = model.signal.account?.number { FactRow(label: "Number", value: Identity(.phone, number).formatted) }
                 if let linked = summary.linkedAt { FactRow(label: "Linked", value: linked.formatted(date: .long, time: .omitted)) }
                 FactRow(label: "Messages", value: summary.count.formatted())
+                FactRow(label: "Calls", value: summary.calls.formatted())
                 if let oldest = summary.oldest { FactRow(label: "Oldest", value: oldest.formatted(date: .long, time: .omitted)) }
                 FactRow(label: "Disappearing messages", value: "Never saved")
             }
@@ -195,7 +196,7 @@ private struct SignalHistory: View {
         VStack(alignment: .leading, spacing: 18) {
             switch model.signal.adding {
             case nil:
-                PageTitle(title: "Add older messages", subtitle: "New ones already arrive by themselves")
+                PageTitle(title: "Add older messages and calls", subtitle: "New ones already arrive by themselves")
                 steps
             case let .problem(text):
                 PageTitle(title: "Add older messages")
@@ -205,7 +206,7 @@ private struct SignalHistory: View {
                 PageTitle(title: "Adding messages", subtitle: count == 0 ? "This can take a few minutes" : "\(count.formatted()) so far")
                 ProgressView().progressViewStyle(.linear)
             case let .done(report, leftover):
-                PageTitle(title: "\(report.added.formatted()) message\(report.added == 1 ? "" : "s") added", subtitle: summary(report, leftover))
+                PageTitle(title: "\(Self.count(report)) added", subtitle: summary(report, leftover))
                 HStack(spacing: 10) {
                     Button("Done", action: done).buttonStyle(.pill()).keyboardShortcut(.defaultAction)
                     if let leftover { Button("Show the export") { NSWorkspace.shared.activateFileViewerSelecting([leftover]) }.buttonStyle(.pill(.plain)) }
@@ -230,6 +231,11 @@ private struct SignalHistory: View {
             Button("Choose folder") { isChoosing = true }.buttonStyle(.pill())
             Button("Not now", action: done).buttonStyle(.pill(.plain))
         }
+    }
+
+    private static func count(_ report: SignalImporter.HistoryReport) -> String {
+        let messages = "\(report.added.formatted()) message\(report.added == 1 ? "" : "s")"
+        return report.calls == 0 ? messages : "\(messages) and \(report.calls.formatted()) call\(report.calls == 1 ? "" : "s")"
     }
 
     private func summary(_ report: SignalImporter.HistoryReport, _ leftover: URL?) -> String {
@@ -275,6 +281,6 @@ private struct SignalTool: View {
         }
     }
 
-    private var command: String { isUpgrade ? "brew upgrade signal-cli" : "brew install signal-cli" }
+    private var command: String { isUpgrade ? model.signal.updateCommand : "brew install signal-cli" }
 }
 #endif
