@@ -89,12 +89,15 @@ brew install signal-cli
 | `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar, email and Signal |
 | `Sources/people-scan` | The command line check above |
 | `App` | The Mac and iPhone app |
+| `site` | The website at [j23n.github.io/people](https://j23n.github.io/people/), plain HTML and CSS |
 
 Spotting questions and plans, and saying what conversations were about, uses Apple's model on the device. Without Apple Intelligence both are off.
 
 `Scripts/build.sh` generates the project and builds both apps without signing. It keeps the full output in `logs/`.
 
 `swift test` runs the tests on a Mac. On Linux, run `Scripts/setup-linux.sh` once first; it needs Rust.
+
+To see the website while you change it, run `python3 -m http.server -d site` and open http://localhost:8000. A push to `main` publishes it.
 
 [docs/sync.md](docs/sync.md) explains how sync and its encryption work.
 
