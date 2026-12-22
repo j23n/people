@@ -31,6 +31,8 @@ public struct SyncReport: Sendable, Equatable {
     /// Objects that couldn't be opened or weren't signed by a known device.
     /// They are left alone, and never applied.
     public var rejected: [String] = []
+    /// Whether something went that another device had erased.
+    var erased = false
 }
 
 /// A new device's request, already proven to come from whoever has the code.
@@ -76,7 +78,7 @@ public actor SyncEngine {
         self.clock = clock
         details = .init(name: deviceName, isMac: isMac)
         state = try SyncState(db: store.db)
-        if let object: Data = try store.setting("sync.keyring"), let stored = try secrets.read("device-keys") {
+        if let object: Data = try store.setting("sync.keyring"), let stored = try secrets.read(store.setting("sync.keysName") ?? "device-keys") {
             let keys = try PrivateKeys(serialized: stored)
             self.keys = keys
             keyring = try Keyring.open(trusted: object, device: store.device, keys: keys)
@@ -108,6 +110,7 @@ public actor SyncEngine {
         try secrets.write("device-keys", keys.serialize())
         try db.transaction {
             try store.setSetting("sync.removed", to: false)
+            try store.setSetting("sync.keysName", to: nil as String?)
             try remember(keyring)
         }
         self.keys = keys
@@ -129,7 +132,7 @@ public actor SyncEngine {
             try state.reset()
             let id = UUID().uuidString.lowercased()
             try db.execute("UPDATE settings SET value = ? WHERE key = 'device'", [.blob(Data(id.utf8))])
-            for key in ["sync.keyring", "sync.index", "sync.seen", "sync.lastSynced"] { try store.setSetting(key, to: nil as Data?) }
+            for key in ["sync.keyring", "sync.index", "sync.indexSigner", "sync.seen", "sync.lastSynced", "sync.former", "sync.replacing"] { try store.setSetting(key, to: nil as Data?) }
             store.entities.device = id
             try store.entities.enqueueEverything()
             try db.execute("UPDATE items SET pack = NULL")
@@ -241,6 +244,9 @@ public actor SyncEngine {
             guard ring.devices.contains(where: { $0.id == id }) else { return nil }
             return try ring.removing(id, lastLog: self.state.applied()[id] ?? 0, signer: device, keys: keys, now: now)
         }
+        // Nothing that device signed counts any more. So this one stores a
+        // snapshot and an index of its own, now if it can.
+        _ = try? await sync()
     }
 
     public func makeImporter(_ id: String) async throws {
@@ -266,18 +272,105 @@ public actor SyncEngine {
     }
 
     private func readKeyring() async throws {
-        guard var current = keyring, let keys else { throw SyncError.notSetUp }
+        guard var current = keyring, var keys else { throw SyncError.notSetUp }
         let versions = try await Set(objects.list("keys/").compactMap { Int($0.dropFirst(5)) })
         guard (versions.max() ?? 0) >= current.version else { throw SyncError.wentBackwards("keys") }
         while versions.contains(current.version + 1) {
             let object = try await objects.get(Keyring.name(current.version + 1))
             do { current = try current.advanced(with: object, device: device, keys: keys) } catch SyncError.removed {
+                // Unless this device wrote that version itself, to start over,
+                // and stopped before it was done.
+                if let id: String = try store.setting("sync.replacing"), let stored = try secrets.read(Self.keysName(id)),
+                   let ring = try? current.advanced(with: object, device: id, keys: PrivateKeys(serialized: stored)) {
+                    try finishStartingOver(as: id, ring)
+                    guard let own = self.keys else { throw SyncError.notSetUp }
+                    (current, keys) = (ring, own)
+                    continue
+                }
                 phase = .removed
                 try store.setSetting("sync.removed", to: true)
                 throw SyncError.removed
             }
             try remember(current)
         }
+    }
+
+    // MARK: Starting over
+
+    /// What the store has shows that this device's database went back.
+    private struct WentBack: Error {}
+
+    private static func keysName(_ device: String) -> String { "device-keys/" + device }
+
+    /// Whether the store knows of a log or read marker of this device's that it
+    /// doesn't remember writing. Its numbers are taken then, and whatever it
+    /// wrote under them would never be read.
+    private func wentBack(_ report: inout SyncReport) async throws -> Bool {
+        try await readSeen(&report)
+        try await readSnapshotInfos(&report)
+        let known = try state.applied()[device] ?? 0
+        let listed = try await Set(objects.list("log/\(device)/").compactMap { Self.parseLog($0)?.number })
+        let readByOthers = try (currentSeen().map { $0.applied[device] ?? 0 } + currentSnapshots().map { $0.covers[device] ?? 0 }).max() ?? 0
+        if readByOthers > known { return true }
+        // Something was read under a number that's still waiting here. If it's
+        // in the store, the upload compares the two.
+        if let waiting = try state.firstWaitingLog(), readByOthers >= waiting, !listed.contains(waiting) { return true }
+        for number in listed where number > known { if try await isMine("log/\(device)/\(number)") { return true } }
+        let lastSeen: Int = try store.setting("sync.seenNumber") ?? 0
+        for number in try await objects.list("seen/\(device)/").compactMap({ Self.parseLog($0)?.number }) where number > lastSeen {
+            if try await isMine("seen/\(device)/\(number)") { return true }
+        }
+        return false
+    }
+
+    private func isMine(_ name: String) async throws -> Bool {
+        do { return try await openSigned(name).signer == device } catch is SyncError { return false } catch ObjectStoreError.notFound { return false }
+    }
+
+    /// Takes a new ID and new keys, and sends everything again under it. The
+    /// old ID's logs still count, as far as they're there.
+    private func startOver() async throws {
+        let id: String
+        if let begun: String = try store.setting("sync.replacing") { id = begun } else {
+            id = UUID().uuidString.lowercased()
+            try secrets.write(Self.keysName(id), PrivateKeys.generate().serialize())
+            try store.setSetting("sync.replacing", to: id)
+        }
+        guard let stored = try secrets.read(Self.keysName(id)) else { throw SyncError.notSetUp }
+        let new = Keyring.Device(id: id, keys: try PrivateKeys(serialized: stored).publicKeys, addedAt: now)
+        let old = device
+        var lastLog = try max(sentLogs(), currentSnapshots().compactMap { $0.covers[old] }.max() ?? 0)
+        while try await isMine("log/\(old)/\(lastLog + 1)") { lastLog += 1 }
+        try await changeKeyring { ring, keys, device, now in
+            guard device == old, ring.isCurrent(old) else { return nil }
+            return try ring.replacing(old, lastLog: lastLog, with: new, signer: old, keys: keys, now: now)
+        }
+        if device == old, let keyring, keyring.isCurrent(id) { try finishStartingOver(as: id, keyring) }
+    }
+
+    /// How many of this device's logs went up, as far as it remembers.
+    private func sentLogs() throws -> Int { try state.firstWaitingLog().map { $0 - 1 } ?? state.applied()[device] ?? 0 }
+
+    private func finishStartingOver(as id: String, _ ring: Keyring) throws {
+        guard let stored = try secrets.read(Self.keysName(id)) else { throw SyncError.notSetUp }
+        let keys = try PrivateKeys(serialized: stored), old = device
+        let oldKeys: String = try store.setting("sync.keysName") ?? "device-keys"
+        try db.transaction {
+            let sent = try min(sentLogs(), ring.removed.first { $0.id == old }?.lastLog ?? 0)
+            for name in try state.waitingUploads() { try dropUpload(name) }
+            try state.setApplied(old, sent)
+            try store.entities.forgetArrivals(from: old, after: sent)
+            try db.execute("UPDATE settings SET value = ? WHERE key = 'device'", [.blob(Data(id.utf8))])
+            try store.entities.enqueueEverything()
+            for key in ["sync.seen", "sync.seenNumber", "sync.replacing"] { try store.setSetting(key, to: nil as Data?) }
+            try store.setSetting("sync.former", to: old)
+            try store.setSetting("sync.keysName", to: Self.keysName(id))
+            try store.setSetting("sync.keyring", to: ring.object)
+        }
+        store.entities.device = id
+        keyring = ring
+        self.keys = keys
+        try? secrets.remove(oldKeys)
     }
 
     // MARK: Syncing
@@ -294,9 +387,17 @@ public actor SyncEngine {
     }
 
     private func run(_ progress: (@Sendable (HistoryProgress) -> Void)?) async throws -> SyncReport {
+        do { return try await runOnce(progress) } catch is WentBack {
+            try await startOver()
+            return try await runOnce(progress)
+        }
+    }
+
+    private func runOnce(_ progress: (@Sendable (HistoryProgress) -> Void)?) async throws -> SyncReport {
         guard phase != .removed else { throw SyncError.removed }
         var report = SyncReport()
         try await readKeyring()
+        if try await wentBack(&report) { throw WentBack() }
         try await upload(&report)
         try await readSnapshotsIfNew(&report)
         try await readLogs(&report)
@@ -306,7 +407,7 @@ public actor SyncEngine {
         try await writeSeen(&report)
         try await cleanUp(&report)
         try store.setSetting("sync.lastSynced", to: now)
-        if report.appliedLogs > 0 || report.loadedPacks > 0 { store.didChange() }
+        if report.appliedLogs > 0 || report.loadedPacks > 0 || report.erased { store.didChange() }
         return report
     }
 
@@ -323,16 +424,34 @@ public actor SyncEngine {
         return try keyring.sealer.seal(Wire.encode(Signed(signer: device, signatures: keys.sign(Self.message(name, body)), body: body)), name: name)
     }
 
-    /// Opens an object and checks who wrote it. `writer` is who must have.
-    private func open<T: Decodable>(_ type: T.Type, name: String, writer: String? = nil) async throws -> (T, signer: String) {
+    /// Opens an object that a device in the vault signed, or one that was in it
+    /// if `removed` allows that. A removed device still has old vault keys and
+    /// may still reach the store, so what it signed proves nothing.
+    private func openSigned(_ name: String, removed: Bool = false) async throws -> (body: Data, signer: String) {
         guard let keyring else { throw SyncError.notSetUp }
         let object = try await objects.get(name)
-        do {
-            let signed = try Wire.decode(Signed.self, from: keyring.sealer.open(object, name: name))
-            guard writer == nil || writer == signed.signer, let signer = keyring.keys(of: signed.signer),
-                  signer.verify(signed.signatures, over: Self.message(name, signed.body)) else { throw SyncError.untrusted(name) }
-            return (try Wire.decode(type, from: Wire.decompress(signed.body)), signed.signer)
-        } catch let error as SyncError { throw error } catch { throw SyncError.damaged(name) }
+        let signed: Signed
+        do { signed = try Wire.decode(Signed.self, from: keyring.sealer.open(object, name: name)) } catch { throw SyncError.damaged(name) }
+        guard try removed || isTrusted(signed.signer), let signer = keyring.keys(of: signed.signer),
+              signer.verify(signed.signatures, over: Self.message(name, signed.body)) else { throw SyncError.untrusted(name) }
+        return (signed.body, signed.signer)
+    }
+
+    /// Whether what `signer` wrote counts here: a device in the vault, or this
+    /// one under the ID it had before it started over.
+    private func isTrusted(_ signer: String) throws -> Bool {
+        try keyring?.isCurrent(signer) == true || signer == store.setting("sync.former")
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, _ body: Data, _ name: String) throws -> T {
+        do { return try Wire.decode(type, from: Wire.decompress(body)) } catch { throw SyncError.damaged(name) }
+    }
+
+    /// Opens an object and checks who wrote it. `writer` is who must have.
+    private func open<T: Decodable>(_ type: T.Type, name: String, writer: String? = nil, removed: Bool = false) async throws -> (T, signer: String) {
+        let (body, signer) = try await openSigned(name, removed: removed)
+        guard writer == nil || writer == signer else { throw SyncError.untrusted(name) }
+        return (try Self.decode(type, body, name), signer)
     }
 
     private func enqueue(_ name: String, _ value: some Encodable) throws {
@@ -340,19 +459,64 @@ public actor SyncEngine {
     }
 
     private func upload(_ report: inout SyncReport) async throws {
+        var clashes = 0
         while let next = try state.nextUpload() {
             if !importsHistory, next.name.hasPrefix("hist/") || next.name.hasPrefix("index/") {
-                // Another Mac took over importing before this went out. Read its
-                // index again rather than this one's idea of it.
-                try state.finishUpload(next.name)
-                try store.setSetting("sync.index", to: 0)
+                // Another Mac took over importing before this went out.
+                try dropUpload(next.name)
                 continue
             }
-            // An object with this name can only be this one, sent just before
-            // the app was stopped, because no other device uses these names.
-            do { try await objects.create(next.name, seal(next.body, name: next.name)) } catch ObjectStoreError.alreadyExists {}
+            do { try await objects.create(next.name, seal(next.body, name: next.name)) } catch ObjectStoreError.alreadyExists {
+                guard try await isSent(next.name, next.body) else {
+                    clashes += 1
+                    guard clashes < 5 else { throw ObjectStoreError.unavailable(next.name) }
+                    continue
+                }
+            }
             try state.finishUpload(next.name)
             report.uploaded += 1
+        }
+    }
+
+    /// Whether the object that has the name already is this one, sent just
+    /// before the app was stopped. Otherwise makes way for it, or gives up the
+    /// name.
+    private func isSent(_ name: String, _ body: Data) async throws -> Bool {
+        do {
+            let there = try await openSigned(name)
+            if there.signer == device, there.body == body { return true }
+            if name.hasPrefix("index/") {
+                // Another Mac was importing at the same time.
+                try dropUpload(name)
+                return false
+            }
+            if there.signer == device { throw WentBack() }
+        } catch ObjectStoreError.notFound { return false } catch is SyncError {}
+        // Nobody in the vault wrote it.
+        try await objects.delete(name)
+        return false
+    }
+
+    /// Takes something out of the queue for good, without losing what's in it:
+    /// messages wait to be packed again, and the index in the store counts.
+    private func dropUpload(_ name: String) throws {
+        try db.transaction {
+            if name.hasPrefix("index/") {
+                // Later ones build on it.
+                let waiting = try state.waitingUploads().filter { $0.hasPrefix("index/") }
+                guard let first = waiting.compactMap(Self.parseIndex).min() else { return }
+                for name in waiting { try state.finishUpload(name) }
+                try store.setSetting("sync.index", to: first - 1)
+                // Reads that one again, in place of this device's idea of it.
+                try store.setSetting("sync.indexSigner", to: nil as String?)
+                try store.setSetting("sync.indexStale", to: true)
+                return
+            }
+            try state.finishUpload(name)
+            if name.hasPrefix("hist/") {
+                try state.forgetPack(name)
+                try db.execute("UPDATE items SET pack = NULL WHERE pack = ?", [.text(name)])
+            }
         }
     }
 
@@ -379,8 +543,9 @@ public actor SyncEngine {
 
     private func readLogs(_ report: inout SyncReport) async throws {
         guard let keyring else { throw SyncError.notSetUp }
-        // Nothing a removed device wrote after its removal counts.
-        let limits = Dictionary(uniqueKeysWithValues: keyring.removed.map { ($0.id, $0.lastLog) })
+        // A removed device could change its own logs. So what it wrote before
+        // its removal counts only through a snapshot of a device that read it.
+        let limits = keyring.limits
         var bodies: [String: LogBody] = [:]
         var retriedSnapshots = false
         while true {
@@ -388,10 +553,10 @@ public actor SyncEngine {
             var progressed = false, blocked = false
             repeat {
                 progressed = false
-                blocked = false
                 let applied = try state.applied()
+                blocked = keyring.removed.contains { applied[$0.id] ?? 0 < $0.lastLog }
                 for (writer, logs) in Dictionary(grouping: (waiting.union(bodies.keys)).compactMap(Self.parseLog), by: \.device)
-                where writer != device && keyring.keys(of: writer) != nil {
+                where try writer != device && isTrusted(writer) {
                     let next = (applied[writer] ?? 0) + 1
                     let numbers = Set(logs.map(\.number)).filter { $0 >= next && $0 <= limits[writer] ?? .max }
                     guard !numbers.isEmpty else { continue }
@@ -436,7 +601,10 @@ public actor SyncEngine {
         guard !surplus.isEmpty else { return }
         try db.transaction {
             try store.entities.enqueueEverything()
-            for removed in surplus { try state.setApplied(removed.id, removed.lastLog) }
+            for removed in surplus {
+                try state.setApplied(removed.id, removed.lastLog)
+                try store.entities.forgetArrivals(from: removed.id, after: removed.lastLog)
+            }
         }
     }
 
@@ -448,24 +616,46 @@ public actor SyncEngine {
     }
 
     private func readSnapshots(_ report: inout SyncReport) async throws {
-        for name in try await objects.list("snap/").sorted() {
-            guard let body = try await openSnapshot(name, &report) else { continue }
+        try await readSnapshotInfos(&report)
+        guard let keyring else { return }
+        for info in try state.snapshots() where try isTrusted(info.signer) {
+            let known = try state.applied()
+            guard keyring.counted(info.covers).contains(where: { $0.key != device && $0.value > known[$0.key] ?? 0 }),
+                  let body = try await openSnapshot(info.name, &report) else { continue }
             try db.transaction {
                 try store.entities.apply(body.entities)
                 let applied = try state.applied()
+                // Including logs that don't count, which `dropSurplusFromRemovedDevices`
+                // passes on.
                 for (writer, number) in body.covers where writer != device && number > applied[writer] ?? 0 { try state.setApplied(writer, number) }
             }
             report.appliedLogs += 1
         }
     }
 
+    /// Notes the snapshots that are new in the store, and forgets those that
+    /// are gone.
+    private func readSnapshotInfos(_ report: inout SyncReport) async throws {
+        let stored = try await Set(objects.list("snap/")), known = try Set(state.snapshots().map(\.name))
+        for name in stored.subtracting(known).sorted() { _ = try await openSnapshot(name, &report) }
+        for name in known.subtracting(stored) { try state.forgetSnapshot(name) }
+    }
+
+    /// Those written by a device that is in the vault, the oldest first.
+    private func currentSnapshots() throws -> [SyncState.SnapshotInfo] {
+        try state.snapshots().filter { keyring?.isCurrent($0.signer) ?? false }
+    }
+
     private func openSnapshot(_ name: String, _ report: inout SyncReport) async throws -> SnapshotBody? {
         do {
-            let body = try await open(SnapshotBody.self, name: name).0
-            try state.setSnapshot(.init(name: name, covers: body.covers, at: body.at))
+            let (body, signer) = try await open(SnapshotBody.self, name: name, removed: true)
+            try state.setSnapshot(.init(name: name, signer: signer, covers: body.covers, at: body.at))
+            // One a removed device wrote is only noted, to delete it later.
+            guard try isTrusted(signer) else { return nil }
+            if try store.entities.eraseWhatOthersErased(body.entities) { report.erased = true }
             return body
         } catch ObjectStoreError.notFound { return nil } catch is SyncError {
-            report.rejected.append(name)
+            if !report.rejected.contains(name) { report.rejected.append(name) }
             return nil
         }
     }
@@ -490,11 +680,13 @@ public actor SyncEngine {
     private func readSeen(_ report: inout SyncReport) async throws {
         let known = try state.seen()
         let latest = Dictionary(grouping: try await objects.list("seen/").compactMap(Self.parseLog), by: \.device).compactMapValues { $0.map(\.number).max() }
-        for (writer, number) in latest where writer != device && number > known[writer]?.number ?? 0 {
+        for (writer, number) in latest where writer != device && keyring?.isCurrent(writer) == true && number > known[writer]?.number ?? 0 {
             let name = "seen/\(writer)/\(number)"
             do { try state.setSeen(writer, number, await open(SyncState.Seen.self, name: name, writer: writer).0) } catch ObjectStoreError.notFound {} catch is SyncError { report.rejected.append(name) }
         }
     }
+
+    private func currentSeen() throws -> [SyncState.Seen] { try state.seen().filter { keyring?.isCurrent($0.key) ?? false }.map(\.value.body) }
 
     // MARK: Tidying up
 
@@ -509,24 +701,46 @@ public actor SyncEngine {
             (applied[writer] ?? 0) >= number && others.allSatisfy { other in (seen[other]?.body.applied[writer] ?? 0) >= number }
         }
 
-        for name in try await objects.list("snap/") where try !state.snapshots().contains(where: { $0.name == name }) { _ = try await openSnapshot(name, &report) }
-        let stored = try await Set(objects.list("snap/"))
-        for info in try state.snapshots() where !stored.contains(info.name) { try state.forgetSnapshot(info.name) }
+        try await readSnapshotInfos(&report)
 
         // An edit made without knowing about a deletion would bring the entity
         // back, so only erase it once every such edit must have arrived.
         let caughtUp = others.allSatisfy { other in (applied[other] ?? 0) >= (seen[other]?.body.applied[other] ?? 0) }
         let erased = caughtUp ? try store.entities.purge(seenEverywhere: seenByAll) : 0
 
-        let logs = try await objects.list("log/").compactMap(Self.parseLog)
-        let newest = try state.snapshots().last
-        let uncovered = logs.filter { $0.number > newest?.covers[$0.device] ?? 0 }.count
+        let logs = try await objects.list("log/").compactMap(Self.parseLog), limits = keyring.limits
+        let newest = try currentSnapshots().last, covered = keyring.counted(newest?.covers ?? [:])
+        let uncovered = logs.filter { keyring.isCurrent($0.device) && $0.number > covered[$0.device] ?? 0 }.count
         let isOld = newest.map { now.timeIntervalSince($0.at) > Self.snapshotAge } ?? false
-        if erased > 0 || uncovered >= Self.logsBeforeSnapshot || (isOld && uncovered > 0) { try await writeSnapshot(&report) }
+        // What a removed device wrote is only in a snapshot, and so is what was
+        // in logs that are gone. If a removed device wrote that snapshot, it
+        // takes another.
+        let hasGap = keyring.counted(applied).contains { writer, number in
+            let next = (covered[writer] ?? 0) + 1
+            guard number >= next else { return false }
+            if let limit = limits[writer] { return number >= limit }
+            return !logs.contains { $0.device == writer && $0.number == next }
+        }
+        if hasGap || erased > 0 || uncovered >= Self.logsBeforeSnapshot || (isOld && uncovered > 0) { try await writeSnapshot(&report) }
 
-        guard let covers = try state.snapshots().last?.covers else { return }
-        let limits = Dictionary(uniqueKeysWithValues: keyring.removed.map { ($0.id, $0.lastLog) })
-        for log in logs where (log.number <= covers[log.device] ?? 0 && seenByAll(log.device, log.number)) || log.number > limits[log.device] ?? .max {
+        // Those of removed devices, once this one has read all that the others
+        // have, so that nothing is only in there.
+        let isBehind = seen.contains { device, marker in
+            keyring.isCurrent(device) && keyring.counted(marker.body.applied).contains { $0.value > applied[$0.key] ?? 0 }
+        }
+        if !isBehind {
+            for old in try state.snapshots() where !keyring.isCurrent(old.signer) {
+                try await objects.delete(old.name)
+                try state.forgetSnapshot(old.name)
+            }
+        }
+
+        guard let covers = try currentSnapshots().last?.covers else { return }
+        for log in logs {
+            let isCovered = log.number <= covers[log.device] ?? 0
+            if let limit = limits[log.device] {
+                guard log.number > limit || covers[log.device] ?? 0 >= limit else { continue }
+            } else if !isCovered || !seenByAll(log.device, log.number) { continue }
             try await objects.delete("log/\(log.device)/\(log.number)")
         }
         for name in try await objects.list("seen/") where Self.parseLog(name).map({ limits[$0.device] != nil }) ?? false { try await objects.delete(name) }
@@ -543,19 +757,22 @@ public actor SyncEngine {
         // Check that it can be read back before anything it replaces goes away.
         let written = try await open(SnapshotBody.self, name: name, writer: device).0
         guard written.covers == body.covers, written.entities.entries.count == body.entities.entries.count else { throw SyncError.damaged(name) }
-        for old in try state.snapshots() where old.covers.allSatisfy({ ($0.value) <= body.covers[$0.key] ?? 0 }) {
+        // Logs that don't count don't make an old one worth keeping, with what
+        // was erased since.
+        for old in try currentSnapshots() where keyring?.counted(old.covers).allSatisfy({ $0.value <= body.covers[$0.key] ?? 0 }) == true {
             try await objects.delete(old.name)
             try state.forgetSnapshot(old.name)
         }
-        try state.setSnapshot(.init(name: name, covers: body.covers, at: body.at))
+        try state.setSnapshot(.init(name: name, signer: device, covers: body.covers, at: body.at))
     }
 
     // MARK: History
 
-    private static func parseIndex(_ name: String) -> Int? { Int(name.dropFirst("index/".count)) }
+    private static func parseIndex(_ name: String) -> Int? { Int(name.dropFirst("index/".count)).flatMap { $0 > 0 ? $0 : nil } }
 
     private func syncHistory(_ report: inout SyncReport, _ progress: (@Sendable (HistoryProgress) -> Void)?) async throws {
         try await readIndex(&report)
+        try await signIndexAgain()
         let complete = try await readPacks(&report, progress)
         // A Mac that takes over importing first needs what the last one stored,
         // or it would store everything a second time.
@@ -564,20 +781,51 @@ public actor SyncEngine {
 
     private func readIndex(_ report: inout SyncReport) async throws {
         let known: Int = try store.setting("sync.index") ?? 0
-        guard let latest = try await objects.list("index/").compactMap(Self.parseIndex).max(), latest != known else { return }
-        guard latest > known else { throw SyncError.wentBackwards("index") }
-        do {
-            let index = try await open(PackIndex.self, name: "index/\(latest)").0
-            try db.transaction {
-                let current = Set(index.packs.map(\.name))
-                for pack in try state.packs() where !current.contains(pack.info.name) { try state.forgetPack(pack.info.name) }
-                for pack in index.packs { try state.setPack(pack, loaded: false) }
-                try store.history.saveNames(Dictionary(uniqueKeysWithValues: index.names.map { (Identity(key: $0.key), $0.value) }))
-                try store.setSetting("sync.index", to: latest)
-            }
-        } catch ObjectStoreError.notFound {
-            // A newer one just replaced it. The next sync picks that up.
-        } catch is SyncError { report.rejected.append("index/\(latest)") }
+        let mustReadAgain = try store.setting("sync.indexSigner", as: String.self) == nil
+        let numbers = try await objects.list("index/").compactMap(Self.parseIndex)
+        guard let latest = numbers.max() else { return }
+        guard latest >= known else { throw SyncError.wentBackwards("index") }
+        // The newest one that counts. A removed device may have written others.
+        for number in numbers.sorted(by: >) where number > known || (number == known && mustReadAgain) {
+            do {
+                let (index, signer) = try await open(PackIndex.self, name: "index/\(number)")
+                try db.transaction {
+                    let current = Set(index.packs.map(\.name))
+                    for pack in try state.packs() where !current.contains(pack.info.name) { try state.forgetPack(pack.info.name) }
+                    for pack in index.packs { try state.setPack(pack, loaded: false) }
+                    // What this Mac packed and that index doesn't list goes into
+                    // new packs.
+                    if importsHistory { try db.execute("UPDATE items SET pack = NULL WHERE pack IS NOT NULL AND pack NOT IN (SELECT name FROM packs)") }
+                    try store.history.saveNames(Dictionary(uniqueKeysWithValues: index.names.map { (Identity(key: $0.key), $0.value) }))
+                    try store.setSetting("sync.index", to: number)
+                    try store.setSetting("sync.indexSigner", to: signer)
+                }
+                return
+            } catch ObjectStoreError.notFound {
+                // A newer one just replaced it. The next sync picks that up.
+                return
+            } catch is SyncError { report.rejected.append("index/\(number)") }
+        }
+    }
+
+    /// The device that wrote the index was removed, so nobody new accepts it.
+    /// Writes the same one as this device's own.
+    private func signIndexAgain() async throws {
+        guard let keyring, let signer: String = try store.setting("sync.indexSigner"), !keyring.isCurrent(signer),
+              let known: Int = try store.setting("sync.index") else { return }
+        let packs = try state.packs().map(\.info).sorted { ($0.month, $0.name) > ($1.month, $1.name) }
+        let names = Dictionary(uniqueKeysWithValues: try store.history.names().map { ($0.key.key, $0.value) })
+        let name = "index/\(known + 1)", object = try seal(Wire.compress(Wire.encode(PackIndex(packs: packs, names: names))), name: name)
+        do { try await objects.create(name, object) } catch ObjectStoreError.alreadyExists {
+            // Another device did the same, unless a removed one was here.
+            do { _ = try await openSigned(name) } catch is SyncError { try await objects.delete(name) } catch ObjectStoreError.notFound {}
+            return
+        }
+        try db.transaction {
+            try store.setSetting("sync.index", to: known + 1)
+            try store.setSetting("sync.indexSigner", to: device)
+        }
+        try await objects.delete("index/\(known)")
     }
 
     /// Loads missing packs, newest month first. Returns whether all are here.
@@ -587,7 +835,7 @@ public actor SyncEngine {
         if !missing.isEmpty { progress?(try historyProgress()) }
         for pack in missing {
             do {
-                let items = try await open([HistoryItem].self, name: pack.name).0
+                let items = try await openPack(pack)
                 try db.transaction {
                     let exclusions = try store.graph().exclusions
                     try store.history.save(items.filter { !store.isExcluded($0, by: exclusions) }, pack: pack.name)
@@ -607,6 +855,12 @@ public actor SyncEngine {
             if db.changedRows > 0 { store.didChange() }
         }
         return complete
+    }
+
+    private func openPack(_ pack: PackInfo) async throws -> [HistoryItem] {
+        let (body, _) = try await openSigned(pack.name, removed: pack.hash != nil)
+        if let hash = pack.hash, Data(SHA256.hash(data: body)) != hash { throw SyncError.untrusted(pack.name) }
+        return try Self.decode([HistoryItem].self, body, pack.name)
     }
 
     public func historyProgress() throws -> HistoryProgress {
@@ -647,8 +901,9 @@ public actor SyncEngine {
                 rows.append(row)
             }
             guard !items.isEmpty else { return false }
-            let info = PackInfo(name: "hist/\(UUID().uuidString.lowercased())", month: month, count: items.count, bytes: size)
-            try enqueue(info.name, items)
+            let body = try Wire.compress(Wire.encode(items))
+            let info = PackInfo(name: "hist/\(UUID().uuidString.lowercased())", month: month, count: items.count, bytes: size, hash: Data(SHA256.hash(data: body)))
+            try state.enqueue(info.name, body)
             try store.setSetting("sync.indexStale", to: true)
             try state.setPack(info, loaded: true)
             for row in rows { try db.execute("UPDATE items SET pack = ? WHERE row = ?", [.text(info.name), SQLValue(row)]) }
@@ -665,6 +920,7 @@ public actor SyncEngine {
             let names = Dictionary(uniqueKeysWithValues: try store.history.names().map { ($0.key.key, $0.value) })
             try enqueue("index/\(number)", PackIndex(packs: packs.filter { used.contains($0.name) }.sorted { ($0.month, $0.name) > ($1.month, $1.name) }, names: names))
             try store.setSetting("sync.index", to: number)
+            try store.setSetting("sync.indexSigner", to: device)
             for pack in superseded { try state.forgetPack(pack.name) }
             try store.setSetting("sync.indexStale", to: false)
         }
@@ -680,6 +936,11 @@ public actor SyncEngine {
         let formatter = Date.ISO8601FormatStyle(timeZone: .gmt).year().month()
         let current = now.formatted(formatter)
         for (month, packs) in Dictionary(grouping: try state.packs().map(\.info), by: \.month) {
+            // Packs from before the index had hashes, which others accept only
+            // while the device that wrote them is in the vault.
+            if keyring?.removed.isEmpty == false {
+                for pack in packs where pack.hash == nil { try db.execute("UPDATE items SET pack = NULL WHERE pack = ?", [.text(pack.name)]) }
+            }
             let small = packs.filter { $0.bytes < Self.packBytes / 2 }
             guard small.count > 1, month < current || small.count >= Self.smallPacksPerMonth else { continue }
             for pack in small { try db.execute("UPDATE items SET pack = NULL WHERE pack = ?", [.text(pack.name)]) }

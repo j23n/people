@@ -28,6 +28,11 @@ public struct SettledChange: Sendable, Identifiable, Equatable {
     public let at: Date
 }
 
+/// The entity was deleted, and every device has erased it since.
+public struct DeletedError: Error, CustomStringConvertible {
+    public let description = "This was deleted on another device."
+}
+
 /// Everything the person can edit. Each entity is its own Automerge document,
 /// so edits made on two offline devices always merge, and erasing one entity
 /// can erase its history as well.
@@ -35,6 +40,10 @@ public final class EntityStore: @unchecked Sendable {
     let db: Database
     private let actorLock = NSLock()
     private var _device: String
+    /// Part of the Automerge actor. An actor and a number name a change, so two
+    /// different changes must never share them. New at every start, because the
+    /// database may have gone back to a backup.
+    private let session = UUID().uuidString.prefix(8).lowercased()
 
     /// The device that new edits are signed with.
     var device: String {
@@ -51,6 +60,7 @@ public final class EntityStore: @unchecked Sendable {
         CREATE TABLE IF NOT EXISTS tombstones(id TEXT PRIMARY KEY, entity TEXT NOT NULL, heads BLOB NOT NULL, at REAL NOT NULL, device TEXT NOT NULL, via TEXT, number INTEGER);
         CREATE INDEX IF NOT EXISTS tombstones_entity ON tombstones(entity);
         CREATE TABLE IF NOT EXISTS outbox(seq INTEGER PRIMARY KEY AUTOINCREMENT, operation BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS erased(entity TEXT PRIMARY KEY) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS settled(id INTEGER PRIMARY KEY, entity TEXT NOT NULL, field TEXT, outcome TEXT NOT NULL, device TEXT NOT NULL, at REAL NOT NULL);
         """)
     }
@@ -132,8 +142,9 @@ public final class EntityStore: @unchecked Sendable {
     @discardableResult
     public func edit(_ id: EntityID, at now: Date = Date(), _ body: (Draft) throws -> Void) throws -> EntityRecord? {
         try db.transaction {
+            guard try !isErased(id) else { throw DeletedError() }
             let document = try load(id) ?? Document()
-            document.actor = ActorId(data: Data(device.utf8))!
+            document.actor = ActorId(data: Data("\(device)/\(session)".utf8))!
             let before = document.heads()
             let tombstones = try tombstones(of: id)
             let draft = Draft(document: document)
@@ -198,7 +209,7 @@ public final class EntityStore: @unchecked Sendable {
 
     func apply(_ operations: [EntityOperation], from sender: String, number: Int, at now: Date = Date()) throws {
         try db.transaction {
-            for operation in operations {
+            for operation in operations where try !isErased(operation.entity) {
                 let document = try load(operation.entity) ?? Document()
                 let before = document.heads()
                 let conflictsBefore = try Set(record(operation.entity)?.conflicts.keys ?? [:].keys)
@@ -248,6 +259,9 @@ public final class EntityStore: @unchecked Sendable {
             var arrivals: [Arrival]
         }
         var entries: [Entry]
+        /// The random names of entities that were erased. An older snapshot, or
+        /// a device that was away, may still have them.
+        var erased: [EntityID]?
     }
 
     func snapshot() throws -> Snapshot {
@@ -255,13 +269,14 @@ public final class EntityStore: @unchecked Sendable {
             Snapshot(entries: try db.query("SELECT id, doc FROM entities ORDER BY id", [], { (EntityID(rawValue: $0.string(0)), $0.data(1)) }).map { id, document in
                 let stones = try numberedTombstones(of: id)
                 return .init(entity: id, document: document, tombstones: stones.map(\.0), arrivals: stones.map(\.1))
-            })
+            }, erased: try db.query("SELECT entity FROM erased ORDER BY entity") { EntityID(rawValue: $0.string(0)) })
         }
     }
 
     func apply(_ snapshot: Snapshot) throws {
         try db.transaction {
-            for entry in snapshot.entries {
+            try eraseWhatOthersErased(snapshot)
+            for entry in snapshot.entries where try !isErased(entry.entity) {
                 let incoming = try Document(entry.document)
                 let document: Document
                 if let existing = try load(entry.entity) {
@@ -278,6 +293,39 @@ public final class EntityStore: @unchecked Sendable {
         }
     }
 
+    /// Erases what the device that wrote the snapshot had erased. Returns
+    /// whether that was anything.
+    @discardableResult
+    func eraseWhatOthersErased(_ snapshot: Snapshot) throws -> Bool {
+        try db.transaction {
+            var changed = false
+            for id in snapshot.erased ?? [] where try !isErased(id) {
+                changed = try load(id) != nil || changed
+                try erase(id)
+            }
+            return changed
+        }
+    }
+
+    private func erase(_ id: EntityID) throws {
+        for (table, column) in [("entities", "id"), ("tombstones", "entity"), ("settled", "entity")] {
+            try db.execute("DELETE FROM \(table) WHERE \(column) = ?", [.text(id.rawValue)])
+        }
+        // One with a name that isn't random, such as a phone number's link, may
+        // be made again at any time.
+        if UUID(uuidString: id.name) != nil { try db.execute("INSERT OR IGNORE INTO erased(entity) VALUES(?)", [.text(id.rawValue)]) }
+    }
+
+    private func isErased(_ id: EntityID) throws -> Bool {
+        try !db.query("SELECT 1 FROM erased WHERE entity = ?", [.text(id.rawValue)]) { _ in true }.isEmpty
+    }
+
+    /// Forgets that tombstones came in logs of `device` after `number`, because
+    /// those logs don't count. The next log that carries them does.
+    func forgetArrivals(from device: String, after number: Int) throws {
+        try db.execute("UPDATE tombstones SET via = NULL, number = NULL WHERE via = ? AND number > ?", [.text(device), SQLValue(number)])
+    }
+
     /// Erases deleted entities for good once every device has seen the deletion.
     /// Returns how many were erased.
     @discardableResult
@@ -290,9 +338,7 @@ public final class EntityStore: @unchecked Sendable {
                     ($0.string(0), $0.isNull(1) ? nil : $0.int(1))
                 }
                 guard rows.allSatisfy({ row in row.1.map { seenEverywhere(row.0, $0) } ?? false }) else { continue }
-                try db.execute("DELETE FROM entities WHERE id = ?", [.text(id.rawValue)])
-                try db.execute("DELETE FROM tombstones WHERE entity = ?", [.text(id.rawValue)])
-                try db.execute("DELETE FROM settled WHERE entity = ?", [.text(id.rawValue)])
+                try erase(id)
                 erased += 1
             }
             return erased
@@ -396,7 +442,9 @@ public final class EntityStore: @unchecked Sendable {
 
     private static func device(of change: Change) -> String {
         // The description is the hex form of the bytes the actor was made from.
-        Data(hex: change.actorId.description).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        // The device's ID comes first in those.
+        let actor = Data(hex: change.actorId.description).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        return String(actor.prefix { $0 != "/" })
     }
 
     private static func fieldValue(_ value: Value?, in document: Document) -> FieldValue? {

@@ -124,6 +124,18 @@ struct Keyring: Sendable {
         devices.first { $0.id == device }?.keys ?? removed.first { $0.id == device }?.keys
     }
 
+    /// Whether what the device writes now counts.
+    func isCurrent(_ device: String) -> Bool { devices.contains { $0.id == device } }
+
+    /// The last log that counts, of each removed device.
+    var limits: [String: Int] { Dictionary(removed.map { ($0.id, $0.lastLog) }) { $1 } }
+
+    /// How far someone read each device's logs, without logs that don't count.
+    func counted(_ read: [String: Int]) -> [String: Int] {
+        let limits = limits
+        return Dictionary(uniqueKeysWithValues: read.map { ($0.key, min($0.value, limits[$0.key] ?? .max)) })
+    }
+
     // MARK: Creating versions
 
     static func create(device: String, keys: PrivateKeys, details: Details, importer: Bool, recovery: PrivateKeys, now: Date) throws -> Keyring {
@@ -183,6 +195,19 @@ struct Keyring: Sendable {
             payload.devices.removeAll { $0.id == id }
             payload.removed.append(Removed(id: id, keys: device.keys, lastLog: lastLog))
             if payload.importer == id { payload.importer = nil }
+        }
+    }
+
+    /// Gives a device whose database went back a new ID and keys. `lastLog` is
+    /// the last of its logs that still counts.
+    func replacing(_ id: String, lastLog: Int, with new: Device, signer: String, keys: PrivateKeys, now: Date) throws -> Keyring {
+        try next(signer: signer, keys: keys, now: now, newKey: true) { payload, details in
+            guard let old = payload.devices.first(where: { $0.id == id }) else { return }
+            payload.devices.removeAll { $0.id == id }
+            payload.removed.append(Removed(id: id, keys: old.keys, lastLog: lastLog))
+            payload.devices.append(new)
+            details[new.id] = details[id]
+            if payload.importer == id { payload.importer = new.id }
         }
     }
 

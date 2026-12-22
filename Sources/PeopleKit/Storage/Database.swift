@@ -87,7 +87,10 @@ public final class Database: @unchecked Sendable {
         }
         if !readOnly {
             _ = try query("PRAGMA journal_mode = WAL") { $0.string(0) }
-            try executeScript("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON")
+            // FULL, because with NORMAL a power cut can undo the last changes.
+            // Other devices may have those already, and log numbers would be
+            // used twice.
+            try executeScript("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON")
         }
     }
 
