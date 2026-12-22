@@ -287,6 +287,6 @@ struct UnnamedPage: View {
             }
         }
         .background(Theme.page)
-        .ignoresSafeArea(edges: AppModel.isMac ? [] : .top)
+        .colouredTop()
     }
 }

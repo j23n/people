@@ -33,7 +33,7 @@ struct PersonPage: View {
                 }
             }
             .background(Theme.page)
-            .ignoresSafeArea(edges: AppModel.isMac ? [] : .top)
+            .colouredTop()
             .modifier(PersonSheets(sheet: $sheet, person: person))
             .task(id: Reload(id: id, revision: model.revision)) { await load() }
         } else {
@@ -182,7 +182,7 @@ private struct PersonHeader: View {
     private func button(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 18, weight: .medium))
+                Image(systemName: symbol).font(.system(size: 18, weight: .medium)).frame(height: 22)
                 Text(title).font(.system(size: AppModel.isMac ? 12 : 14, weight: .semibold))
             }
             .frame(maxWidth: .infinity, minHeight: AppModel.isMac ? 52 : 62)
@@ -198,8 +198,24 @@ extension View {
     func pageHeader(_ hue: Hue) -> some View {
         self.foregroundStyle(hue.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 20).padding(.top, AppModel.isMac ? 28 : 108)
+            .padding(.bottom, 20).padding(.top, AppModel.isMac ? 28 : 124)
             .background(hue.tint, in: .rect(bottomLeadingRadius: AppModel.isMac ? 28 : 36, bottomTrailingRadius: AppModel.isMac ? 28 : 36))
+    }
+
+    /// Lets a page's header reach the top of the iPhone's screen.
+    func colouredTop() -> some View { modifier(ColouredTop()) }
+}
+
+/// iOS fades out what is under the status bar. That would wash out the header,
+/// so the fade waits until the page has scrolled.
+private struct ColouredTop: ViewModifier {
+    @State private var isAtTop = true
+
+    func body(content: Content) -> some View {
+        content
+            .ignoresSafeArea(edges: AppModel.isMac ? [] : .top)
+            .scrollEdgeEffectHidden(!AppModel.isMac && isAtTop, for: .top)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 40 } action: { _, isNow in isAtTop = isNow }
     }
 }
 
