@@ -56,6 +56,10 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var readsMessages: Bool
     public var identities: [Identity]
     public var labels: [Identity: String]
+    /// The names this person has, or had, in Apple Contacts.
+    public var contactNames: [String]
+    /// The numbers and addresses that are, or were, in Apple Contacts.
+    public var contactIdentities: Set<Identity>
     /// Fields that two devices changed at the same time, by field name.
     public var conflicts: [String: [FieldVersion]]
 
@@ -130,14 +134,17 @@ public struct PeopleGraph: Sendable {
 
         for (member, person) in root { owner[Identity(person: member)] = person }
         var identities: [EntityID: [(Identity, String?)]] = [:]
+        var inContacts: Set<Identity> = []
         for link in byKind[.link] ?? [] {
             guard let person = link[entity: Field.person], let owner = root[person] else { continue }
             let identity = Identity(key: link.id.name)
             self.owner[identity] = owner
             identities[owner, default: []].append((identity, link[string: Field.label]))
+            // Only an import from Contacts gives labels.
+            if link[flag: Field.fromContacts] || link[string: Field.label] != nil { inContacts.insert(identity) }
         }
         for (id, members) in Dictionary(grouping: persons, by: { root[$0.id] ?? $0.id }) {
-            people[id] = Self.person(id, members: members, identities: identities[id] ?? [])
+            people[id] = Self.person(id, members: members, identities: identities[id] ?? [], inContacts: inContacts)
         }
 
         for record in byKind[.note] ?? [] {
@@ -208,7 +215,7 @@ public struct PeopleGraph: Sendable {
         return result
     }
 
-    private static func person(_ id: EntityID, members: [EntityRecord], identities: [(Identity, String?)]) -> Person {
+    private static func person(_ id: EntityID, members: [EntityRecord], identities: [(Identity, String?)], inContacts: Set<Identity>) -> Person {
         let ordered = members.sorted { ($0.id == id ? 0 : 1, $0.id) < ($1.id == id ? 0 : 1, $1.id) }
         // What was typed here goes before what Contacts says, and the person
         // who was kept goes before the ones merged into them.
@@ -235,6 +242,8 @@ public struct PeopleGraph: Sendable {
             readsMessages: ordered.contains { $0[flag: Field.readsMessages] },
             identities: sorted.map(\.0),
             labels: Dictionary(sorted.compactMap { identity, label in label.map { (identity, $0) } }, uniquingKeysWith: { a, _ in a }),
+            contactNames: ordered.compactMap { $0[string: Field.contacts(Field.name)] },
+            contactIdentities: inContacts.intersection(sorted.map(\.0)),
             conflicts: ordered.reduce(into: [:]) { result, record in
                 for (field, versions) in record.conflicts where !["contacts.", "linkedin.", "tag."].contains(where: field.hasPrefix) {
                     if result[field] == nil { result[field] = versions }
