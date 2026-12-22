@@ -14,6 +14,9 @@ public enum SyncError: Error, Equatable {
     case codeExpired
     /// The store offers older data than this device has already seen.
     case wentBackwards(String)
+    /// The person deleted the sync data in iCloud's settings. Another device
+    /// may have set sync up again since.
+    case cleared
 }
 
 /// Encrypts each object with its own AES-256 key, which the vault key wraps.
@@ -115,6 +118,8 @@ struct Keyring: Sendable {
     var createdAt: Date { payload.createdAt }
 
     static func name(_ version: Int) -> String { "keys/\(version)" }
+    /// The hash of the version before `object`.
+    static func previous(of object: Data) throws -> Data { try Wire.decode(Payload.self, from: decode(object).payload).previous }
     static func hash(_ object: Data) -> Data { Data(SHA256.hash(data: object)) }
     private static let hpkeInfo = Data("people/vault-key/1".utf8)
     private static func message(_ payload: Data) -> Data { Data("people/keyring/1\0".utf8) + payload }

@@ -94,8 +94,11 @@ public actor SyncEngine {
     /// Sets up the first device. Call only once the person has confirmed that
     /// they saved the code, because this is where uploading begins.
     public func start(savedCode code: RecoveryCode) async throws {
-        guard phase != .on else { return }
-        guard try await !vaultExists() else { throw SyncError.alreadySetUp }
+        // With sync on, only when the data in iCloud was deleted.
+        guard try await !vaultExists() else {
+            if phase == .on { return }
+            throw SyncError.alreadySetUp
+        }
         try becomeNewDeviceIfNeeded()
         let keys = try PrivateKeys.generate()
         let created = try Keyring.create(device: device, keys: keys, details: details, importer: details.isMac, recovery: code.keys(), now: now)
@@ -120,7 +123,10 @@ public actor SyncEngine {
     private func remember(_ keyring: Keyring) throws {
         // Another call may have moved further on while this one was waiting.
         if let current = self.keyring, current.vault == keyring.vault, current.version >= keyring.version { return }
-        try store.setSetting("sync.keyring", to: keyring.object)
+        try db.transaction {
+            try store.setSetting("sync.keyring", to: keyring.object)
+            try keepCopy(of: keyring.version, keyring.object)
+        }
         self.keyring = keyring
     }
 
@@ -133,6 +139,7 @@ public actor SyncEngine {
             let id = UUID().uuidString.lowercased()
             try db.execute("UPDATE settings SET value = ? WHERE key = 'device'", [.blob(Data(id.utf8))])
             for key in ["sync.keyring", "sync.index", "sync.indexSigner", "sync.seen", "sync.lastSynced", "sync.former", "sync.replacing"] { try store.setSetting(key, to: nil as Data?) }
+            try db.execute("DELETE FROM settings WHERE key LIKE 'sync.keys/%'")
             store.entities.device = id
             try store.entities.enqueueEverything()
             try db.execute("UPDATE items SET pack = NULL")
@@ -274,7 +281,8 @@ public actor SyncEngine {
     private func readKeyring() async throws {
         guard var current = keyring, var keys else { throw SyncError.notSetUp }
         let versions = try await Set(objects.list("keys/").compactMap { Int($0.dropFirst(5)) })
-        guard (versions.max() ?? 0) >= current.version else { throw SyncError.wentBackwards("keys") }
+        try await putBackLostVersions(versions, current)
+        try await copyEarlierVersions(versions, current)
         while versions.contains(current.version + 1) {
             let object = try await objects.get(Keyring.name(current.version + 1))
             do { current = try current.advanced(with: object, device: device, keys: keys) } catch SyncError.removed {
@@ -292,6 +300,54 @@ public actor SyncEngine {
                 throw SyncError.removed
             }
             try remember(current)
+        }
+    }
+
+    // Every device keeps a copy of every version. Without all of them, the
+    // recovery code can't open the vault, and without the newest nobody can
+    // tell who is in it.
+
+    private func copy(of version: Int) throws -> Data? { try store.setting("sync.keys/\(version)") }
+    private func keepCopy(of version: Int, _ object: Data) throws { try store.setSetting("sync.keys/\(version)", to: object) }
+
+    /// Versions are never deleted. When the store lacks some, writes them
+    /// again, if what's left is from this vault.
+    private func putBackLostVersions(_ versions: Set<Int>, _ current: Keyring) async throws {
+        let missing = (1...current.version).filter { !versions.contains($0) }
+        // This device's newest read marker is always there, so without it
+        // the versions may be another vault's.
+        let marker: Int = try store.setting("sync.seenNumber") ?? 0
+        let markers = try await objects.list("seen/\(device)/"), hasMarker = marker == 0 || markers.contains("seen/\(device)/\(marker)")
+        guard !missing.isEmpty || !hasMarker else { return }
+        guard !versions.isEmpty else { throw SyncError.cleared }
+        for version in versions.sorted(by: >) {
+            guard let own = try copy(of: version) else { continue }
+            // Another vault, which a device set up after this one was cleared.
+            guard try await objects.get(Keyring.name(version)) == own else { throw SyncError.cleared }
+            for lost in missing {
+                guard let object = try copy(of: lost) else { continue }
+                do { try await objects.create(Keyring.name(lost), object) } catch ObjectStoreError.alreadyExists {}
+            }
+            return
+        }
+        if !versions.contains(current.version) { throw SyncError.wentBackwards("keys") }
+    }
+
+    /// Copies the versions from before this device was added. Each one's hash
+    /// is in the version after it.
+    private func copyEarlierVersions(_ versions: Set<Int>, _ current: Keyring) async throws {
+        var next = current.object
+        for version in stride(from: current.version, through: 1, by: -1) {
+            if let own = try copy(of: version) {
+                next = own
+                continue
+            }
+            if version == current.version { try keepCopy(of: version, next); continue }
+            guard versions.contains(version) else { return }
+            let object = try await objects.get(Keyring.name(version))
+            guard try Keyring.previous(of: next) == Keyring.hash(object) else { return }
+            try keepCopy(of: version, object)
+            next = object
         }
     }
 
@@ -366,6 +422,7 @@ public actor SyncEngine {
             try store.setSetting("sync.former", to: old)
             try store.setSetting("sync.keysName", to: Self.keysName(id))
             try store.setSetting("sync.keyring", to: ring.object)
+            try keepCopy(of: ring.version, ring.object)
         }
         store.entities.device = id
         keyring = ring

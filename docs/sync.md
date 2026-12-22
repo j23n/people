@@ -45,6 +45,12 @@ The removed device still has its keys and may still reach the store, so its sign
 
 A database can go back to an earlier state, for example when a disk is restored from a backup. The device would then use log numbers that others have already read, and they would never see what it writes. So a device looks in the store for logs and read markers of its own that it doesn't remember, and compares when a name is taken. If it went back, it takes a new ID and new keys, reads its old logs like any other device's, and sends all it has under the new ID. Nobody has to add it again.
 
+## When iCloud loses something
+
+Every device keeps a copy of every version of the keyring, and puts back those that iCloud lacks. Without all of them, the recovery code couldn't open the vault.
+
+Someone can also delete all of the app's data in iCloud's settings. Then no device puts anything back. Each says that sync is off, and the first one where the person turns it on sets it up again with a new recovery code. The others are added to that one, and bring along what they have.
+
 ## Objects
 
 | Name | Holds |

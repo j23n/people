@@ -413,6 +413,10 @@ final class AppModel {
             let report = try await engine.sync { progress in Task { @MainActor in self.history = progress } }
             rejected = report.rejected
             syncStatus = report.rejected.isEmpty ? .on : .problem("Some synced data couldn’t be verified and was skipped.")
+        } catch SyncError.cleared {
+            // Someone deleted the app's data in iCloud's settings. Offers to
+            // turn sync on, or to join the device that did so first.
+            do { syncStatus = try await engine.vaultExists() ? .found : .off } catch { syncStatus = Self.status(for: error, joined: true) }
         } catch { syncStatus = Self.status(for: error, joined: true) }
         await refreshSyncDetails()
         #if os(iOS)
@@ -434,7 +438,7 @@ final class AppModel {
         switch error {
         case let ObjectStoreError.unavailable(reason): .offline(reason)
         case SyncError.removed: .removed
-        case SyncError.wentBackwards: .problem("The sync data in iCloud was deleted, or is older than this device’s.")
+        case SyncError.wentBackwards: .problem("The sync data in iCloud is older than this device’s.")
         case SyncError.untrusted: .problem("An unknown device changed the device list. Syncing has stopped.")
         default: .problem("\(error)")
         }
