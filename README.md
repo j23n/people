@@ -92,7 +92,7 @@ Your iPhone tells linked devices about these too, but signal-cli leaves them out
 Scripts/signal-cli/install.sh
 ```
 
-It downloads the signal-cli version that Homebrew has, applies [a small change](Scripts/signal-cli/call-events.patch), and puts the result in `~/.local/opt/people-signal-cli`. The app uses that one as soon as it's there. The only other thing it installs is Java, from Homebrew. When the app asks for an update, it shows the command to run. To go back to Homebrew's signal-cli, delete that folder.
+It downloads the signal-cli version that Homebrew has, applies [a small change](Scripts/signal-cli/call-events.patch), and puts the result in `~/.local/opt/people-signal-cli`. The app uses that one as soon as it's there. It checks both downloads first: the source against Homebrew's checksum, and the release against the signature of signal-cli's author. The only other things it installs are Java and sequoia-sqv, which checks signatures, both from Homebrew. When the app asks for an update, it shows the command to run. To go back to Homebrew's signal-cli, delete that folder.
 
 ### LinkedIn
 
