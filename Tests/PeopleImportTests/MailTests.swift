@@ -16,6 +16,7 @@ final class FakeMailServer: @unchecked Sendable {
     var folders: [String: Folder] = ["INBOX": Folder(), "Sent": Folder(flags: "\\Sent"), "Junk": Folder(flags: "\\Junk")]
     /// Numbers of emails the server fails to describe.
     var damaged: Set<Int> = []
+    var certificate: String?
     private(set) var log: [String] = []
 
     func add(_ folder: String, _ number: Int, from: String, to: String, subject: String = "Hello", id: String? = nil, headers: String = "", flags: String = "", labels: String? = nil, extra: String = "NIL") {
@@ -35,8 +36,10 @@ final class FakeMailServer: @unchecked Sendable {
     final class Connection: MailTransport, @unchecked Sendable {
         let server: FakeMailServer
         var pending = Data("* OK Hello (:\r\n".utf8), folder = "", waiting: String?
-        init(_ server: FakeMailServer) { self.server = server }
-        func open() async throws {}
+        let wanted: String?
+        init(_ server: FakeMailServer, wants certificate: String?) { (self.server, wanted) = (server, certificate) }
+        var certificate: String? { server.certificate }
+        func open() async throws { if wanted != nil, wanted != certificate { throw MailError.certificateChanged } }
         func close() {}
         func send(_ data: Data) async throws { server.lock.withLock { answer(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)) } }
         func receive() async throws -> Data? {
@@ -107,7 +110,7 @@ struct MailImporterTests {
 
     init() throws {
         store = try PeopleStore(path: ":memory:", key: nil)
-        importer = try MailImporter(store: store, secrets: secrets) { [server] _, _ in FakeMailServer.Connection(server) }
+        importer = try MailImporter(store: store, secrets: secrets) { [server] in FakeMailServer.Connection(server, wants: $0.certificate) }
     }
 
     func signIn() async throws -> MailAccount { try await importer.signIn(address: "me@example.com", password: server.password, server: "imap.example.com") }
@@ -209,6 +212,27 @@ struct MailImporterTests {
         #expect(try await importer.update(account, now: now) == 0)
     }
 
+    @Test func remembersTheCertificateOfALocalServer() async throws {
+        server.certificate = "a"
+        let account = try await signIn()
+        #expect(account.certificate == "a")
+        #expect(try await importer.update(account, now: now) == 0)
+        server.certificate = "b"
+        let said = server.log.count
+        await #expect(throws: MailError.certificateChanged) { try await importer.update(account, now: now) }
+        #expect(server.log.count == said, "the password must not be sent")
+        #expect(try await importer.update(signIn(), now: now) == 0)
+    }
+
+    @Test func remembersTheEncryption() async throws {
+        let chosen = try await importer.signIn(address: "me@example.com", password: server.password, server: "imap.example.com", encryption: .startTLS)
+        #expect(try importer.accounts().map(\.encryption) == [.startTLS])
+        #expect(chosen.encryption == .startTLS)
+        // Accounts from before there was a choice.
+        let old = Data(#"{"id":"1","address":"a@b.c","server":"b.c","port":993,"username":"a@b.c"}"#.utf8)
+        #expect(try JSONDecoder().decode(MailAccount.self, from: old) == MailAccount(id: "1", address: "a@b.c", server: "b.c", username: "a@b.c"))
+    }
+
     @Test func removingAnAccountDeletesItsEmails() async throws {
         server.add("INBOX", 1, from: "owen@example.com", to: "me@example.com")
         let account = try await signIn()
@@ -267,6 +291,10 @@ struct MailFormatTests {
             folder("INBOX"), folder("Entw&APw-rfe"), folder("Gesendet"), folder("Papierkorb/Alt"), folder("Weg", ["\\trash"]), folder("Weg/2020"), folder("Wegen"),
         ], hasLabels: false)
         #expect(picked.map(\.folder.name) == ["Gesendet", "INBOX", "Wegen"])
+        // Proton's folder with everything includes spam and the trash.
+        let proton = [folder("INBOX"), folder("All Mail", ["\\all"]), folder("Starred", ["\\flagged"]), folder("Sent", ["\\sent"]), folder("Folders", ["\\noselect"]), folder("Folders/Trips")]
+        #expect(MailImporter.folders(toRead: proton, hasLabels: false).map(\.folder.name) == ["Sent", "INBOX", "Folders/Trips"])
+        #expect(MailImporter.folders(toRead: proton, hasLabels: true).map(\.folder.name) == ["All Mail"])
         #expect(picked.map(\.isSent) == [true, false, false])
     }
 
@@ -280,6 +308,11 @@ struct MailFormatTests {
 
     @Test func shortensNumbers() { #expect(IMAPClient.ranges([1, 2, 3, 7, 9, 10][...]) == "1:3,7,9:10") }
 
+    @Test func knowsWhatIsOnThisComputer() {
+        for host in ["127.0.0.1", "127.1.2.3", "localhost", "LocalHost", "::1"] { #expect(MailServer(host: host, port: 1143).isOnThisComputer) }
+        for host in ["127.0.0.1.example.com", "128.0.0.1", "127.0.0", "127.0.0.x", "127.0.0.256", "localhost.example.com", "", "10.0.0.1"] { #expect(!MailServer(host: host, port: 1143).isOnThisComputer) }
+    }
+
     @Test func suggestsServers() {
         #expect(MailProvider.server(for: "a@gmail.com") == "imap.gmail.com")
         #expect(MailProvider.server(for: "a@example.org") == "imap.example.org")
@@ -288,39 +321,137 @@ struct MailFormatTests {
     }
 }
 
-#if canImport(Network)
-import Network
-
-/// The real connection, against a server on this Mac.
+#if os(macOS)
+/// The real connection, against small servers on this Mac.
 struct NetworkTransportTests {
-    @Test func carriesBytesAndNoticesTheEnd() async throws {
-        let listener = try NWListener(using: .tcp, on: .any)
-        listener.newConnectionHandler = { connection in
-            connection.start(queue: .global())
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 100) { data, _, _, _ in
-                connection.send(content: data, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
-            }
-        }
-        let port = await withCheckedContinuation { (continuation: CheckedContinuation<Int, Never>) in
-            listener.stateUpdateHandler = { [weak listener] state in
-                guard case .ready = state else { return }
-                listener?.stateUpdateHandler = nil
-                continuation.resume(returning: Int(listener?.port?.rawValue ?? 0))
-            }
-            listener.start(queue: .global())
-        }
-        defer { listener.cancel() }
-        let transport = NetworkTransport(host: "127.0.0.1", port: port, using: .tcp)
-        try await transport.open()
-        try await transport.send(Data("hello".utf8))
-        #expect(try await transport.receive() == Data("hello".utf8))
-        #expect(try await transport.receive() == nil)
-        transport.close()
+    @Test(arguments: [LocalMailServer.Encryption.immediate, .onRequest])
+    func remembersAServerOnThisMac(encryption: LocalMailServer.Encryption) async throws {
+        let server = try LocalMailServer(encryption)
+        defer { server.stop() }
+        let first = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port))
+        try await first.open()
+        #expect(try await first.receive()?.starts(with: Data("* OK".utf8)) == true)
+        try await first.send(Data("A1 NOOP\r\n".utf8))
+        #expect(try await first.receive() == Data("A1 OK encrypted\r\n".utf8))
+        try await first.send(Data("A2 LOGOUT\r\n".utf8))
+        #expect(try await first.receive() == nil)
+        let certificate = try #require(first.certificate)
+
+        let again = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port, certificate: certificate))
+        try await again.open()
+        again.close()
+
+        let other = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port, certificate: "another"))
+        await #expect(throws: MailError.certificateChanged) { try await other.open() }
+    }
+
+    @Test(arguments: [LocalMailServer.Encryption.immediate, .onRequest])
+    func distrustsAHomemadeCertificateElsewhere(encryption: LocalMailServer.Encryption) async throws {
+        let server = try LocalMailServer(encryption)
+        defer { server.stop() }
+        let transport = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port), isLocal: false)
+        await #expect(throws: MailError.untrustedCertificate) { try await transport.open() }
+        #expect(transport.certificate == nil)
     }
 
     @Test func refusesAServerWithoutEncryption() async throws {
-        let transport = NetworkTransport(host: "127.0.0.1", port: 1)
-        await #expect(throws: MailError.self) { try await transport.open() }
+        let server = try LocalMailServer(.none)
+        defer { server.stop() }
+        let transport = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port))
+        await #expect(throws: MailError.notEncrypted) { try await transport.open() }
     }
+
+    @Test func keepsToTheChosenEncryption() async throws {
+        let immediate = try LocalMailServer(.immediate), onRequest = try LocalMailServer(.onRequest)
+        defer {
+            immediate.stop()
+            onRequest.stop()
+        }
+        for (server, right, wrong) in [(immediate, MailEncryption.tls, MailEncryption.startTLS), (onRequest, .startTLS, .tls)] {
+            let good = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port, encryption: right))
+            try await good.open()
+            good.close()
+            let bad = NetworkTransport(MailServer(host: "127.0.0.1", port: server.port, encryption: wrong))
+            await #expect(throws: MailError.notEncrypted) { try await bad.open() }
+        }
+    }
+
+    @Test func noticesThatNothingIsThere() async throws {
+        let transport = NetworkTransport(MailServer(host: "127.0.0.1", port: 1))
+        await #expect(throws: MailError.noAnswer) { try await transport.open() }
+    }
+}
+
+/// Behaves like Proton Mail Bridge as far as encryption goes, with a
+/// certificate of its own making.
+final class LocalMailServer {
+    enum Encryption: String { case immediate, onRequest, none }
+
+    let port: Int
+    private let process = Process()
+    private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+
+    init(_ encryption: Encryption) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let pem = folder.appending(path: "server.pem").path
+        let openssl = Process()
+        openssl.executableURL = URL(filePath: "/usr/bin/openssl")
+        openssl.arguments = ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=127.0.0.1", "-keyout", pem, "-out", pem + ".crt"]
+        openssl.standardError = FileHandle.nullDevice
+        try openssl.run()
+        openssl.waitUntilExit()
+
+        let output = Pipe()
+        process.executableURL = URL(filePath: "/usr/bin/python3")
+        process.arguments = ["-c", Self.script, encryption.rawValue, pem + ".crt", pem]
+        process.standardOutput = output
+        try process.run()
+        let line = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+        port = try #require(Int(line.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
+    func stop() {
+        process.terminate()
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private static let script = """
+    import socketserver, ssl, sys
+    encryption, certificate, key = sys.argv[1:]
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certificate, key)
+
+    class Client(socketserver.BaseRequestHandler):
+        def handle(self):
+            try: self.talk()
+            except OSError: pass
+
+        def talk(self):
+            socket, encrypted = self.request, encryption == "immediate"
+            if encrypted: socket = context.wrap_socket(socket, server_side=True)
+            socket.sendall(b"* OK ready\\r\\n")
+            while True:
+                line = b""
+                while not line.endswith(b"\\n"):
+                    byte = socket.recv(1)
+                    if not byte: return
+                    line += byte
+                tag, command = (line.split() + [b"", b""])[:2]
+                if command == b"LOGOUT":
+                    if encrypted: socket.unwrap()
+                    return
+                if command == b"STARTTLS" and encryption == "onRequest":
+                    socket.sendall(tag + b" OK Begin TLS negotiation now\\r\\n")
+                    socket, encrypted = context.wrap_socket(socket, server_side=True), True
+                elif command == b"NOOP":
+                    socket.sendall(tag + (b" OK encrypted" if encrypted else b" OK plain") + b"\\r\\n")
+                else:
+                    socket.sendall(tag + b" BAD what\\r\\n")
+
+    socketserver.ThreadingTCPServer.daemon_threads = True
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Client)
+    print(server.server_address[1], flush=True)
+    server.serve_forever()
+    """
 }
 #endif

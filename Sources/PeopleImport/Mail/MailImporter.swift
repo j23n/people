@@ -13,9 +13,9 @@ public struct MailImporter: Sendable {
 
     let store: PeopleStore
     let secrets: any SecretStore
-    let connect: @Sendable (_ server: String, _ port: Int) -> any MailTransport
+    let connect: @Sendable (MailServer) -> any MailTransport
 
-    init(store: PeopleStore, secrets: any SecretStore, connect: @escaping @Sendable (String, Int) -> any MailTransport) throws {
+    init(store: PeopleStore, secrets: any SecretStore, connect: @escaping @Sendable (MailServer) -> any MailTransport) throws {
         self.store = store
         self.secrets = secrets
         self.connect = connect
@@ -28,7 +28,7 @@ public struct MailImporter: Sendable {
 
     #if canImport(Network)
     public init(store: PeopleStore, secrets: any SecretStore) throws {
-        try self.init(store: store, secrets: secrets) { NetworkTransport(host: $0, port: $1) }
+        try self.init(store: store, secrets: secrets) { NetworkTransport($0) }
     }
     #endif
 
@@ -66,10 +66,11 @@ public struct MailImporter: Sendable {
 
     /// Checks the password with the server and keeps the account if it works.
     /// An account that is already there gets the new password.
-    public func signIn(address: String, password: String, server: String, port: Int = 993, username: String? = nil) async throws -> MailAccount {
+    public func signIn(address: String, password: String, server: String, port: Int = 993, encryption: MailEncryption? = nil, username: String? = nil) async throws -> MailAccount {
         var refusal: any Error = MailError.unexpected
         for name in username.map({ [$0] }) ?? MailProvider.usernames(for: address, server: server) {
-            let client = IMAPClient(connect(server, port))
+            let transport = connect(MailServer(host: server, port: port, encryption: encryption))
+            let client = IMAPClient(transport)
             do {
                 try await client.signIn(username: name, password: password)
                 await client.signOut()
@@ -81,7 +82,7 @@ public struct MailImporter: Sendable {
             }
             var all = try accounts()
             let known = all.firstIndex { $0.address.lowercased() == address.lowercased() && $0.server.lowercased() == server.lowercased() }
-            let account = MailAccount(id: known.map { all[$0].id } ?? UUID().uuidString, address: address, server: server, port: port, username: name)
+            let account = MailAccount(id: known.map { all[$0].id } ?? UUID().uuidString, address: address, server: server, port: port, username: name, encryption: encryption, certificate: transport.certificate)
             if let known { all[known] = account } else { all.append(account) }
             var progress = try progress(account)
             progress.refusal = nil
@@ -118,7 +119,7 @@ public struct MailImporter: Sendable {
         var progress = try progress(account)
         if let refusal = progress.refusal { throw MailError.signInRefused(refusal) }
         guard let password = try secrets.read(Self.secret(account)) else { throw MailError.signInRefused("") }
-        let client = IMAPClient(connect(account.server, account.port))
+        let client = IMAPClient(connect(MailServer(host: account.server, port: account.port, encryption: account.encryption, certificate: account.certificate)))
         defer {
             client.hangUp()
             store.didChange()
@@ -224,10 +225,9 @@ public struct MailImporter: Sendable {
         }
         let marked = open.contains { $0.flags.contains("\\sent") }
         func isSent(_ folder: MailFolder) -> Bool { marked ? folder.flags.contains("\\sent") : sentNames.contains(path(folder).last ?? "") }
-        // One folder that holds everything saves reading each email twice.
-        if let everything = open.first(where: { $0.flags.contains("\\all") }) {
-            return (hasLabels ? [] : open.filter(isSent).map { ($0, true) }) + [(everything, false)]
-        }
-        return open.map { (folder: $0, isSent: isSent($0)) }.sorted { $0.isSent && !$1.isSent }
+        // Gmail has one folder with everything but spam and the trash, and says
+        // there what was sent. Elsewhere such a folder can hold those too.
+        if hasLabels, let everything = open.first(where: { $0.flags.contains("\\all") }) { return [(everything, false)] }
+        return open.filter { $0.flags.isDisjoint(with: ["\\all", "\\flagged"]) }.map { (folder: $0, isSent: isSent($0)) }.sorted { $0.isSent && !$1.isSent }
     }
 }
