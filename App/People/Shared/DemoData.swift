@@ -63,10 +63,10 @@ enum DemoData {
             try $0.set(Field.address, "3 Harbour Street")
             try $0.set(Field.readsMessages, true)
         }
-        try add(mara, "Mara Lindqvist", 101, ["Climbing"], days: 30, birthday: "1990-12-27")
+        try add(mara, "Mara Lindqvist", 101, ["Climbing"], days: 30, birthday: "1990-12-27", more: [Identity(.email, "mara@example.com")])
         try add(tobias, "Tobias Renner", 102, ["Client project"], more: [Identity(.email, "tobias@example.com")]) { try $0.set(Field.organisation, "Renner & Co") }
         try add(ines, "Ines Cardoso", 103, ["Old flat"], days: 30, birthday: "--01-03")
-        try add(priya, "Priya Raman", 104, ["Client project"], birthday: "1991-01-30")
+        try add(priya, "Priya Raman", 104, ["Client project"], birthday: "1991-01-30", more: [Identity(.linkedin, "priya-raman")])
         try add(hanna, "Hanna Virtanen", 105, ["Climbing"], days: 42, birthday: "1988-11-09")
         try add(samir, "Samir Haddad", 106, ["Client project"])
         try add(elise, "Elise Fontaine", 107, [], days: 182, birthday: "--01-19")
@@ -101,6 +101,7 @@ enum DemoData {
         add(phone(105), .message, .outgoing, date(2026, 11, 9, 9), "Happy birthday!")
         add(phone(106), .meeting, .none, date(2026, 9, 18, 11), title: "Contract handover", minutes: 60)
         add(phone(107), .facetime, .incoming, date(2026, 5, 12, 20), minutes: 31)
+        add(phone(101), .signal, .incoming, date(2026, 12, 10, 19), "Found two seats by the window")
         // Still to come.
         add(phone(103), .meeting, .none, date(2026, 12, 22, 12, 30), "Café Linde", title: "Lunch with Ines", minutes: 60)
         add(phone(101), .meeting, .none, date(2026, 12, 22, 18), "Central station", title: "Train with Mara", minutes: 90)

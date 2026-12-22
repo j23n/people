@@ -5,12 +5,14 @@ A local-first app for Mac and iPhone that keeps track of the people in your life
 The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal messages. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both have the same three tabs:
 
 - **Today**: events, birthdays and reminders for the days ahead. Reminders clear themselves once you have been in touch.
-- **People**: everyone by when you were last in contact, in groups you make yourself, each with a contact card and a searchable history.
+- **People**: everyone from A to Z, with when you were last in contact and an icon for every app that reaches them. Each person has a contact card and a searchable history, and you can put people in groups.
 - **Log**: every message, call, meeting and email, day by day. Add what the app can't see with Log interaction.
 
 Numbers and addresses without a name wait under To review.
 
 The app never writes a message for you. It opens the right place with only the recipient filled in.
+
+The icons open Messages, Signal, Phone, FaceTime, email or LinkedIn. A phone number doesn't tell whether someone has Signal or FaceTime, so those two appear once you have used them with that person.
 
 ## Try it with made-up people
 
