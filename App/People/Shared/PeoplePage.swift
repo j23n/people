@@ -49,6 +49,10 @@ struct PeoplePage: View {
         }
         .background(Theme.page)
         .searchTask(query, results: $results)
+        .onChange(of: model.revision) {
+            // Its last member may have left.
+            if let group, !model.graph.groups.contains(group) { self.group = nil }
+        }
         .sheet(item: $editing) { edited in
             GroupEditor(group: edited.name) { group = $0 }
         }
