@@ -134,7 +134,7 @@ final class SignalModel {
         guard let importer else { return }
         adding = .reading(0)
         do {
-            adding = try await Task.detached {
+            adding = try await Task.detached { () -> Adding in
                 let isScoped = folder.startAccessingSecurityScopedResource()
                 defer { if isScoped { folder.stopAccessingSecurityScopedResource() } }
                 let export = try SignalExportFolder(folder)
