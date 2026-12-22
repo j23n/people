@@ -26,18 +26,23 @@ extension Importer {
 }
 
 public enum AppleContacts {
-    public static func read(region: String) throws -> [ImportedContact] {
-        guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { throw ImportProblem.notAllowed }
-        // The notes field needs Apple's permission, and asking for it without
-        // that makes the whole request fail.
-        let keys: [any CNKeyDescriptor] = [
+    /// What the app reads. The notes field needs Apple's permission, and asking
+    /// for it without that makes the whole request fail.
+    static var keys: [any CNKeyDescriptor] {
+        [
             CNContactFormatter.descriptorForRequiredKeys(for: .fullName), CNContactOrganizationNameKey as NSString, CNContactJobTitleKey as NSString,
             CNContactPhoneNumbersKey as NSString, CNContactEmailAddressesKey as NSString, CNContactBirthdayKey as NSString,
             CNContactPostalAddressesKey as NSString, CNContactSocialProfilesKey as NSString, CNContactUrlAddressesKey as NSString,
         ]
-        var result: [ImportedContact] = []
+    }
+
+    public static func read(region: String) throws -> [ImportedContact] { try entries(region: region).map(\.contact) }
+
+    static func entries(region: String) throws -> [AddressBookEntry] {
+        guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { throw ImportProblem.notAllowed }
+        var result: [AddressBookEntry] = []
         try CNContactStore().enumerateContacts(with: CNContactFetchRequest(keysToFetch: keys)) { contact, _ in
-            result.append(convert(contact, region: region))
+            result.append(AddressBookEntry(id: contact.identifier, contact: convert(contact, region: region)))
         }
         return result
     }

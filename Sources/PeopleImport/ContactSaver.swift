@@ -1,0 +1,160 @@
+import Foundation
+import PeopleKit
+
+/// The contacts on this device. Whatever does this for real may only ever add,
+/// and take back what it added itself.
+public protocol ContactsAccess: Sendable {
+    func entries() throws -> [AddressBookEntry]
+    /// Adds what is still missing to a contact, or makes a new one.
+    func add(_ details: ContactDetails, name: String, to contact: String?) throws -> SavedContact
+    func remove(_ saved: SavedContact) throws
+    /// Every contact as vCards.
+    func copy() throws -> Data
+}
+
+/// What one save added, which is all that Undo takes away.
+public struct SavedContact: Sendable, Equatable {
+    public let contact: String
+    public let isNew: Bool
+    public let name: String
+    public let added: ContactDetails
+
+    public init(contact: String, isNew: Bool, name: String, added: ContactDetails) {
+        self.contact = contact
+        self.isNew = isNew
+        self.name = name
+        self.added = added
+    }
+}
+
+public enum SaveProblem: Error, Equatable, Sendable {
+    case notAllowed
+    /// The contact was deleted in the meantime.
+    case gone
+    /// Someone changed the contact after it was saved, so undoing would lose that.
+    case changed
+    /// macOS refuses changes to contacts with a note from apps that may not
+    /// read notes, even when they leave the note alone.
+    case hasNote
+    case refused(String)
+}
+
+/// Saves people to Apple Contacts, one at a time, so that one that fails
+/// doesn't keep the others from being saved.
+public struct ContactSaver: Sendable {
+    public struct Item: Sendable {
+        public let change: ContactChange
+        /// The contact to add to. Nil makes a new one.
+        public let contact: String?
+
+        public init(_ change: ContactChange, to contact: String?) {
+            self.change = change
+            self.contact = contact
+        }
+    }
+
+    public struct Report: Sendable, Equatable {
+        public var saved: [EntityID: SavedContact] = [:]
+        public var problems: [EntityID: SaveProblem] = [:]
+        public init() {}
+    }
+
+    let store: PeopleStore
+    let access: any ContactsAccess
+    let folder: URL
+
+    /// `folder` is where the copy of all contacts goes.
+    public init(store: PeopleStore, access: any ContactsAccess, folder: URL) {
+        self.store = store
+        self.access = access
+        self.folder = folder
+    }
+
+    /// All contacts as they were before the app first added to them.
+    public var copy: URL? {
+        let file = folder.appending(path: Self.copyName)
+        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+    }
+    private static let copyName = "Contacts before People.vcf"
+
+    /// Without the copy, nothing is saved.
+    public func save(_ items: [Item]) throws -> Report {
+        if copy == nil, !items.isEmpty {
+            #if os(iOS)
+            let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+            #else
+            let options: Data.WritingOptions = .atomic
+            #endif
+            try access.copy().write(to: folder.appending(path: Self.copyName), options: options)
+        }
+        var report = Report()
+        for item in items {
+            do {
+                report.saved[item.change.person] = try access.add(item.change.details, name: item.change.name, to: item.contact)
+            } catch { report.problems[item.change.person] = error as? SaveProblem ?? .refused(error.localizedDescription) }
+        }
+        return report
+    }
+
+    /// Returns what couldn't be taken back.
+    public func undo(_ saved: [EntityID: SavedContact]) -> Report {
+        var report = Report()
+        for (person, contact) in saved {
+            do {
+                try access.remove(contact)
+                try store.forgetContact(of: person, identities: contact.added.identities, wasNew: contact.isNew)
+            } catch {
+                report.saved[person] = contact
+                report.problems[person] = error as? SaveProblem ?? .refused(error.localizedDescription)
+            }
+        }
+        return report
+    }
+}
+
+/// Contacts that exist only while the app runs, for the demo and the tests.
+public final class PretendContacts: ContactsAccess, @unchecked Sendable {
+    private let lock = NSLock()
+    private var contacts: [AddressBookEntry]
+    private let withNotes: Set<String>
+
+    /// `withNotes` are the ones macOS would refuse to change.
+    public init(_ contacts: [AddressBookEntry], withNotes: Set<String> = []) {
+        self.contacts = contacts
+        self.withNotes = withNotes
+    }
+
+    public func entries() -> [AddressBookEntry] { lock.withLock { contacts } }
+
+    public func add(_ details: ContactDetails, name: String, to contact: String?) throws -> SavedContact {
+        try lock.withLock {
+            guard let contact else {
+                let entry = AddressBookEntry(id: UUID().uuidString, contact: ImportedContact(name: name, birthday: details.birthday, address: details.address, identities: details.identities.map { ($0, nil) }))
+                contacts.append(entry)
+                return SavedContact(contact: entry.id, isNew: true, name: name, added: details)
+            }
+            guard let index = contacts.firstIndex(where: { $0.id == contact }) else { throw SaveProblem.gone }
+            guard !withNotes.contains(contact) else { throw SaveProblem.hasNote }
+            let missing = details.missing(from: [contacts[index].contact])
+            contacts[index].contact.identities += missing.identities.map { ($0, nil) }
+            if let birthday = missing.birthday { contacts[index].contact.birthday = birthday }
+            if let address = missing.address { contacts[index].contact.address = address }
+            return SavedContact(contact: contact, isNew: false, name: contacts[index].name, added: missing)
+        }
+    }
+
+    public func remove(_ saved: SavedContact) throws {
+        try lock.withLock {
+            guard let index = contacts.firstIndex(where: { $0.id == saved.contact }) else { throw SaveProblem.gone }
+            if saved.isNew {
+                contacts.remove(at: index)
+                return
+            }
+            contacts[index].contact.identities.removeAll { saved.added.identities.contains($0.identity) }
+            if saved.added.birthday != nil { contacts[index].contact.birthday = nil }
+            if saved.added.address != nil { contacts[index].contact.address = nil }
+        }
+    }
+
+    public func copy() -> Data { Data(entries().map(\.name).joined(separator: "\n").utf8) }
+}
