@@ -172,7 +172,7 @@ struct MailImporterTests {
     @Test func learnsYourOtherAddresses() async throws {
         for number in 1...3 { server.add("Sent", number, from: "alias@example.com", to: "owen@example.com") }
         server.folders["Projects"] = .init()
-        server.add("Projects", 4, from: "alias@example.com", to: "owen@example.com", id: "Sent-1")
+        server.add("Projects", 1, from: "alias@example.com", to: "owen@example.com", id: "Sent-1")
         server.add("Projects", 5, from: "alias@example.com", to: "owen@example.com")
         #expect(try await importer.update(signIn(), now: now) == 4)
         #expect(try items().allSatisfy { $0.direction == .outgoing && $0.participants == [owen] })

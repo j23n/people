@@ -52,19 +52,22 @@ extension MailHeader {
             // Without a host it is the name of a group, not an address.
             guard let parts = entry.list, parts.count >= 4, let box = parts[2].string, let host = parts[3].string,
                   !box.isEmpty, !host.isEmpty, !(box + host).contains(where: \.isWhitespace) else { return nil }
-            let name = parts[0].string.map(MailText.decode)?.trimmingCharacters(in: CharacterSet(charactersIn: "'\" "))
+            var name = parts[0].string.map(MailText.decode)
+            // Some programs put quotes around the whole name.
+            if let quoted = name, quoted.count > 2, let mark = quoted.first, "'\"".contains(mark), quoted.last == mark { name = String(quoted.dropFirst().dropLast()) }
             return MailAddress(name: name.flatMap { $0.isEmpty ? nil : $0 }, identity: Identity(.email, "\(box)@\(host)".lowercased()))
         }
     }
 
     static func isAutomatic(headers: String, sender: String) -> Bool {
         for line in headers.split(whereSeparator: \.isNewline) {
-            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-            guard parts.count == 2, !parts[1].isEmpty else { continue }
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            guard parts.count == 2 else { continue }
             switch parts[0] {
+            // The value can be on the next line. Having one at all is enough.
             case "list-id", "list-post", "list-unsubscribe": return true
             case "precedence": if ["bulk", "list", "junk"].contains(parts[1]) { return true }
-            case "auto-submitted": if !parts[1].hasPrefix("no") { return true }
+            case "auto-submitted": if !parts[1].isEmpty, !parts[1].hasPrefix("no") { return true }
             default: break
             }
         }

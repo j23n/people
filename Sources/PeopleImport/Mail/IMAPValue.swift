@@ -14,7 +14,7 @@ enum IMAPValue: Equatable {
     var string: String? {
         switch self {
         case let .word(word): word
-        case let .text(bytes): String(bytes: bytes, encoding: .utf8) ?? String(bytes: bytes, encoding: .windowsCP1252) ?? String(decoding: bytes, as: UTF8.self)
+        case let .text(bytes): String(bytes: bytes, encoding: .utf8) ?? MailText.string(bytes, charset: "windows-1252")
         case .list, .none: nil
         }
     }

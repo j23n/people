@@ -88,8 +88,9 @@ enum MailText {
         }
     }
 
-    private static func string(_ bytes: [UInt8], charset: String) -> String {
-        encoding(charset).flatMap { String(bytes: bytes, encoding: $0) } ?? String(decoding: bytes, as: UTF8.self)
+    static func string(_ bytes: [UInt8], charset: String) -> String {
+        // Foundation on Linux knows more encodings by way of NSString.
+        encoding(charset).flatMap { NSString(data: Data(bytes), encoding: $0.rawValue) }.map { $0 as String } ?? String(decoding: bytes, as: UTF8.self)
     }
 
     private static func encoding(_ charset: String) -> String.Encoding? {

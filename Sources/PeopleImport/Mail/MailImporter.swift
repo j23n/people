@@ -211,7 +211,7 @@ public struct MailImporter: Sendable {
         // Folders inside the trash are trash too.
         let closed = all.filter { !$0.flags.isDisjoint(with: ["\\junk", "\\trash", "\\drafts"]) }
         func isClosed(_ folder: MailFolder) -> Bool {
-            closed.contains { $0.name == folder.name || ($0.delimiter.map { delimiter in folder.name.hasPrefix($0.name + delimiter) } ?? false) }
+            closed.contains { $0.name == folder.name || $0.delimiter != nil && folder.name.hasPrefix($0.name + ($0.delimiter ?? "")) }
         }
         let open = all.filter {
             $0.flags.isDisjoint(with: ["\\noselect", "\\nonexistent"]) && skippedNames.isDisjoint(with: path($0)) && !isClosed($0)
