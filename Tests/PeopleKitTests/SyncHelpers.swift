@@ -28,6 +28,9 @@ actor MemoryObjects: ObjectStore {
         objects[name] = data
     }
     func delete(_ name: String) async throws { try step(); objects[name] = nil }
+
+    /// Everything in the store, by name.
+    var all: [String: Data] { objects }
 }
 
 final class MemorySecrets: SyncKit.SecretStore, @unchecked Sendable {
@@ -61,7 +64,7 @@ final class TestDevice: Sendable {
         self.clock = clock
         self.folder = folder ?? FileManager.default.temporaryDirectory.appending(path: "people-\(UUID().uuidString)")
         sync = PeopleSync(store: self.store, engine: try SyncKit.SyncEngine(
-            app: PeopleSync.app, folder: self.folder, store: objects, secrets: secrets, deviceName: name, deviceKind: name.lowercased(), clock: { clock.now }))
+            app: PeopleSync.app, folder: self.folder, store: objects, secrets: secrets, deviceName: name, deviceKind: name.lowercased(), clock: { clock.now }), clock: { clock.now })
     }
 
     deinit { try? FileManager.default.removeItem(at: folder) }

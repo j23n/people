@@ -11,11 +11,15 @@ public actor PeopleSync {
 
     let store: PeopleStore
     let engine: SyncKit.SyncEngine
+    private let clock: @Sendable () -> Date
+    var now: Date { clock() }
     private var handingOver: Task<Void, any Error>?
+    private var syncing: Task<SyncReport, any Error>?
 
-    init(store: PeopleStore, engine: SyncKit.SyncEngine) {
+    init(store: PeopleStore, engine: SyncKit.SyncEngine, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.store = store
         self.engine = engine
+        self.clock = clock
     }
 
     // MARK: Edits
@@ -59,9 +63,32 @@ public actor PeopleSync {
 
     // MARK: What others did
 
-    /// Sends and fetches everything new.
+    /// Sends and fetches everything new. `progress` hears how much of the
+    /// history is here. Calls made while one is running wait for it and go on.
     @discardableResult
-    public func sync() async throws -> SyncReport {
+    public func sync(progress: (@Sendable (HistoryProgress) -> Void)? = nil) async throws -> SyncReport {
+        while let running = syncing { _ = try? await running.value }
+        let task = Task { try await syncAll(progress) }
+        syncing = task
+        defer { syncing = nil }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    private func syncAll(_ progress: (@Sendable (HistoryProgress) -> Void)?) async throws -> SyncReport {
+        var report = try await exchange()
+        guard await engine.phase == .on else { return report }
+        try await chooseImporter(report)
+        try store.applyExclusions()
+        try await loadHistory(progress)
+        // A pack goes up only after the edit that names it.
+        if try await importsHistory, try await writeHistory() { report = try await exchange() }
+        else if try store.entities.waitingEdits > 0 { report = try await exchange() }
+        try await uploadHistory()
+        return report
+    }
+
+    /// Sends and fetches edits.
+    private func exchange() async throws -> SyncReport {
         try await handOver()
         let last = try store.entities.lastHandedOver
         do {
@@ -79,7 +106,7 @@ public actor PeopleSync {
     /// Puts what other devices changed into the store.
     private func show(_ report: SyncReport) async throws {
         guard !report.changed.isEmpty else { return try await engine.handled(report) }
-        let ids = report.changed.sorted()
+        let ids = report.changed.filter { EntityID.Kind(rawValue: $0.kind) != nil }.sorted()
         for start in stride(from: 0, to: ids.count, by: 500) {
             var entities: [SyncedEntity] = []
             for id in ids[start..<min(start + 500, ids.count)] { entities.append(try await entity(id)) }

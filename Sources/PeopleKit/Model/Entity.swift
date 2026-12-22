@@ -21,7 +21,11 @@ public struct EntityID: Hashable, Sendable, Codable, Comparable, CustomStringCon
         case outreach
         /// Who is at a calendar event, or at every one in a series.
         case event
+        /// Something all devices agree on, such as which Mac imports.
+        case setting
     }
+
+    static let importer = EntityID(.setting, "importer")
 
     public let rawValue: String
 
@@ -131,6 +135,8 @@ public enum Field {
     static func identity(ofGuest field: String) -> Identity? { field.hasPrefix("guest.") ? Identity(key: String(field.dropFirst(6))) : nil }
     /// Set to when something was deleted, once you chose to keep it.
     static let keptAfter = "keptAfter"
+    /// The device whose imports the others get.
+    static let importer = "importer"
     /// The entity's own name, where SyncKit has a hash of it.
     static let entity = "entity"
 }

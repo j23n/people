@@ -188,10 +188,11 @@ struct EventTests {
         try save(dinner, choir)
         try store.setPeople([mara], at: "choir-16", everyTime: true)
         // The answer arrives before the events.
-        try await vault.exchange()
+        try await vault.mac.sync.handOver()
+        try await vault.mac.sync.engine.sync()
+        try await vault.iphone.sync.sync()
         #expect(try log(phone).isEmpty)
-        try phone.history.save(Wire.decode([HistoryItem].self, from: Wire.encode([dinner, choir])), pack: "2026-12")
-        phone.didChange()
+        try await vault.exchange()
         #expect(try log(phone) == ["Mara Lindqvist: Choir"])
         // Both add someone while offline, and both are kept.
         try store.setPeople([mara], at: "dinner", everyTime: false)

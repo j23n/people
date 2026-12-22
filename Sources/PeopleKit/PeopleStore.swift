@@ -506,6 +506,17 @@ public final class PeopleStore: Sendable {
 
     public func include(_ identity: Identity) throws { try delete(EntityID(.exclusion, identity.key)) }
 
+    /// Deletes history that another device excluded.
+    func applyExclusions() throws {
+        for exclusion in try graph().exclusions {
+            if exclusion.hasPrefix("group:") {
+                try history.deleteAll(inGroup: String(exclusion.dropFirst(6)))
+            } else {
+                try history.deleteAll(with: Identity(key: exclusion))
+            }
+        }
+    }
+
     public func isExcluded(_ item: HistoryItem, by exclusions: Set<String>) -> Bool {
         if let group = item.group { return exclusions.contains("group:\(group)") }
         return item.participants.contains { exclusions.contains($0.key) }
