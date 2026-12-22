@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Shows your meetings with people.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scans the code that adds this device.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Shows the names, numbers and birthdays from your contacts.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlocks People.</string>
+	<key>PeopleCloud</key>
+	<string>$(PEOPLE_CLOUD)</string>
+	<key>PeopleCloudContainer</key>
+	<string>$(PEOPLE_CLOUD_CONTAINER)</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,124 @@
+import Foundation
+
+/// Names one thing the person can edit. The part before the first colon is its
+/// kind. Links and dismissals use a predictable name, so that two devices that
+/// create the same one while offline end up editing the same record.
+public struct EntityID: Hashable, Sendable, Codable, Comparable, CustomStringConvertible {
+    public enum Kind: String, Sendable, CaseIterable {
+        case person
+        /// A phone number, email or account, and the person it belongs to.
+        case link
+        case note
+        case reminder
+        case relationship
+        /// A nudge that was put off or dismissed.
+        case dismissal
+        /// Two people confirmed to be different, so they aren't suggested again.
+        case distinct
+        /// A number, email or group chat whose messages must not be kept.
+        case exclusion
+        /// A message sent, or a call made, from the app itself.
+        case outreach
+    }
+
+    public let rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(_ kind: Kind, _ name: String) { rawValue = "\(kind.rawValue):\(name)" }
+    public static func new(_ kind: Kind) -> EntityID { EntityID(kind, UUID().uuidString.lowercased()) }
+
+    public var kind: Kind? { Kind(rawValue: String(rawValue.prefix { $0 != ":" })) }
+    public var name: String { String(rawValue.drop { $0 != ":" }.dropFirst()) }
+    public var description: String { rawValue }
+
+    public static func < (lhs: EntityID, rhs: EntityID) -> Bool { lhs.rawValue < rhs.rawValue }
+    public init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public enum FieldValue: Hashable, Sendable, Codable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+
+    public var string: String? { if case let .string(value) = self { value } else { nil } }
+    public var number: Double? { if case let .number(value) = self { value } else { nil } }
+    public var bool: Bool? { if case let .bool(value) = self { value } else { nil } }
+}
+
+/// One of several values a field was given on devices that hadn't synced yet.
+public struct FieldVersion: Hashable, Sendable, Codable {
+    public let value: FieldValue
+    public let device: String
+    public let changedAt: Date
+
+    public init(value: FieldValue, device: String, changedAt: Date) {
+        self.value = value
+        self.device = device
+        self.changedAt = changedAt
+    }
+}
+
+/// Something deleted on one device while another one was still editing it.
+public struct DeletionDispute: Hashable, Sendable, Codable {
+    public let tombstones: [String]
+    public let deletedOn: String
+    public let deletedAt: Date
+    public let editedOn: String
+    public let editedAt: Date
+}
+
+/// The current state of one entity, read out of its mergeable document.
+public struct EntityRecord: Sendable, Codable, Equatable {
+    public let id: EntityID
+    public var fields: [String: FieldValue]
+    /// Fields that hold more than one value, with the shown value first.
+    public var conflicts: [String: [FieldVersion]]
+    public var dispute: DeletionDispute?
+
+    public subscript(string key: String) -> String? { fields[key]?.string.flatMap { $0.isEmpty ? nil : $0 } }
+    public subscript(date key: String) -> Date? { fields[key]?.number.map(Date.init(timeIntervalSince1970:)) }
+    public subscript(flag key: String) -> Bool { fields[key]?.bool ?? false }
+    public subscript(int key: String) -> Int? { fields[key]?.number.map { Int($0) } }
+    public subscript(entity key: String) -> EntityID? { self[string: key].map(EntityID.init(rawValue:)) }
+}
+
+/// Field names. They are part of the synced format, so never rename one.
+public enum Field {
+    public static let name = "name"
+    public static let organisation = "organisation"
+    public static let jobTitle = "jobTitle"
+    public static let birthday = "birthday"
+    public static let address = "address"
+    public static let howMet = "howMet"
+    public static let metThrough = "metThrough"
+    public static let intervalDays = "intervalDays"
+    public static let birthdayLeadDays = "birthdayLeadDays"
+    public static let readsMessages = "readsMessages"
+    public static let mergedInto = "mergedInto"
+    /// Set for people who came from Apple Contacts.
+    public static let fromContacts = "fromContacts"
+
+    public static let person = "person"
+    public static let label = "label"
+    public static let text = "text"
+    public static let createdAt = "createdAt"
+    public static let date = "date"
+    public static let channel = "channel"
+    public static let doneAt = "doneAt"
+    public static let title = "title"
+    public static let source = "source"
+    public static let until = "until"
+    public static let other = "other"
+    public static let type = "type"
+    public static let identity = "identity"
+
+    /// What Apple Contacts says, kept apart from what was typed in this app so
+    /// the next import doesn't undo an edit.
+    public static func contacts(_ field: String) -> String { "contacts." + field }
+    public static func tag(_ name: String) -> String { "tag." + name }
+    static func acknowledged(_ tombstone: String) -> String { "acknowledged." + tombstone }
+}

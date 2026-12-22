@@ -1,0 +1,114 @@
+#if os(macOS)
+import PeopleImport
+import PeopleKit
+import SwiftUI
+
+struct MacRoot: View {
+    @Environment(AppModel.self) private var model
+    @State private var navigator = Navigator()
+
+    var body: some View {
+        @Bindable var model = model
+        @Bindable var navigator = navigator
+        NavigationSplitView {
+            List(selection: $navigator.place) {
+                Section {
+                    Label("Today", systemImage: "calendar").tag(Navigator.Place.today)
+                    Label("People", systemImage: "person.2").tag(Navigator.Place.people)
+                    Label("Log", systemImage: "list.bullet").tag(Navigator.Place.log)
+                }
+                Section {
+                    Text("To review").badge(model.toReview).tag(Navigator.Place.review)
+                    Text("Accounts").badge(model.accountsNeedingYou).tag(Navigator.Place.accounts)
+                    Text("Sync").badge(model.conflicts.count).tag(Navigator.Place.sync)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+        } detail: {
+            switch navigator.place {
+            case .today, nil: TodayPage()
+            case .people: beside { PeoplePage() }
+            case .log: LogPage()
+            case .review: beside { ReviewPage() }
+            case .accounts: AccountsPage()
+            case .sync: SyncPage()
+            }
+        }
+        .environment(navigator)
+        .navigationTitle("People")
+        .toolbar(removing: .title)
+        .problemAlert($model.problem)
+        #if DEBUG
+        .onAppear(perform: showScreen)
+        #endif
+    }
+
+    /// The list, or everything with one person, and who is selected on the right.
+    private func beside<List: View>(@ViewBuilder _ list: () -> List) -> some View {
+        HStack(spacing: 0) {
+            Group {
+                if let subject = navigator.history { HistoryPage(subject: subject).id(subject) } else { list() }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            switch navigator.selected {
+            case let .person(id) where navigator.place == .people: PersonPage(id: id).id(id).frame(width: 340)
+            case let .unnamed(identity) where navigator.place == .review: UnnamedPage(identity: identity).id(identity).frame(width: 340)
+            default: EmptyView()
+            }
+        }
+    }
+
+    #if DEBUG
+    /// For Scripts/screenshots.sh.
+    private func showScreen() {
+        switch UserDefaults.standard.string(forKey: "tab") {
+        case "people": navigator.place = .people
+        case "log": navigator.place = .log
+        case "review": navigator.place = .review
+        case "accounts": navigator.place = .accounts
+        case "sync": navigator.place = .sync
+        default: break
+        }
+        if let name = UserDefaults.standard.string(forKey: "person") {
+            let person = PersonSummary.Subject.person(EntityID(.person, name))
+            navigator.open(.subject(person))
+            if UserDefaults.standard.bool(forKey: "history") { navigator.open(.history(person)) }
+        }
+    }
+    #endif
+}
+
+/// What couldn't be read, and where to allow it.
+struct ImportProblems: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let problems = model.importReport?.problems ?? [:]
+        if !problems.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                if problems[.messages] == .notAllowed || problems[.calls] == .notAllowed {
+                    line("Messages and calls need Full Disk Access", "Turn it on, then reopen the app.", pane: "Privacy_AllFiles")
+                }
+                if problems[.contacts] == .notAllowed { line("No access to Contacts", nil, pane: "Privacy_Contacts") }
+                if problems[.calendar] == .notAllowed { line("No access to Calendar", nil, pane: "Privacy_Calendars") }
+                let broken = ImportSource.allCases.filter { if case .unreadable = problems[$0] { true } else { false } }
+                if !broken.isEmpty {
+                    Text("Couldn’t read \(broken.map(\.rawValue).formatted()) on this version of macOS")
+                }
+            }.colourCard(Theme.yellow, padding: 16).padding(.top, 14)
+        }
+    }
+
+    private func line(_ title: String, _ detail: String?, pane: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.bold)
+                if let detail { Text(detail).font(.system(size: 13)) }
+            }
+            Spacer()
+            Button("Open Settings") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
+            }.buttonStyle(.pill(.onColour))
+        }
+    }
+}
+#endif

@@ -1,0 +1,80 @@
+import Foundation
+
+/// What the app reads from one Apple contact.
+public struct ImportedContact: Sendable, Equatable {
+    public var name: String
+    public var organisation: String?
+    public var jobTitle: String?
+    public var birthday: Birthday?
+    public var address: String?
+    public var identities: [(identity: Identity, label: String?)]
+
+    public init(name: String, organisation: String? = nil, jobTitle: String? = nil, birthday: Birthday? = nil, address: String? = nil, identities: [(identity: Identity, label: String?)]) {
+        self.name = name
+        self.organisation = organisation
+        self.jobTitle = jobTitle
+        self.birthday = birthday
+        self.address = address
+        self.identities = identities
+    }
+
+    public static func == (a: Self, b: Self) -> Bool {
+        a.name == b.name && a.organisation == b.organisation && a.jobTitle == b.jobTitle && a.birthday == b.birthday && a.address == b.address
+            && a.identities.elementsEqual(b.identities) { $0.identity == $1.identity && $0.label == $1.label }
+    }
+}
+
+extension PeopleStore {
+    /// Brings people in line with Apple Contacts. A contact belongs to whoever
+    /// already has one of its numbers or addresses. A name never links by
+    /// itself, except for contacts that have nothing else to go by.
+    public func importContacts(_ contacts: [ImportedContact]) throws {
+        try change {
+            var owners: [Identity: EntityID] = [:]
+            var linked: Set<Identity> = []
+            for link in try entities.records(.link) {
+                let identity = Identity(key: link.id.name)
+                linked.insert(identity)
+                if let person = link[entity: Field.person] { owners[identity] = person }
+            }
+            let names = Set(contacts.map { Matching.key($0.name.isEmpty ? $0.organisation ?? "" : $0.name) })
+            for contact in contacts {
+                let name = contact.name.isEmpty ? contact.organisation ?? "" : contact.name
+                guard !name.isEmpty || !contact.identities.isEmpty else { continue }
+                let known = contact.identities.compactMap { owners[$0.identity] }
+                // A number shared by a family is on several contacts. Prefer the
+                // person who already goes by this name, then one whose name no
+                // contact has any more, which means the contact was renamed.
+                func contactName(_ id: EntityID) throws -> String { try Matching.key(entities.record(id)?[string: Field.contacts(Field.name)] ?? "") }
+                let sameName = try known.first { try contactName($0) == Matching.key(name) }
+                let renamed = try known.first { try !names.contains(contactName($0)) }
+                let person = sameName ?? renamed ?? newPerson(for: contact, name: name)
+                // Someone deleted here stays deleted, even while still in Contacts.
+                if try entities.isDeleted(person) { continue }
+                try entities.edit(person) {
+                    try $0.set(Field.fromContacts, true)
+                    try $0.set(Field.contacts(Field.name), name)
+                    try $0.set(Field.contacts(Field.organisation), contact.organisation)
+                    try $0.set(Field.contacts(Field.jobTitle), contact.jobTitle)
+                    try $0.set(Field.contacts(Field.birthday), contact.birthday?.text)
+                    try $0.set(Field.contacts(Field.address), contact.address)
+                }
+                // Once an identity is linked, or was unlinked by hand, leave it.
+                for (identity, label) in contact.identities where linked.insert(identity).inserted {
+                    owners[identity] = person
+                    try entities.edit(identity.linkID) {
+                        try $0.set(Field.person, person)
+                        try $0.set(Field.label, label)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The same contact gets the same identifier on any Mac, so replacing the
+    /// Mac that imports doesn't make everyone appear twice.
+    private func newPerson(for contact: ImportedContact, name: String) -> EntityID {
+        let anchor = contact.identities.map(\.identity.key).min() ?? ""
+        return EntityID(.person, "contact-" + StableID.make("contact", Matching.key(name), anchor))
+    }
+}

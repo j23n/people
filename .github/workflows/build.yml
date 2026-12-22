@@ -1,0 +1,41 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test
+
+  # One job for both apps, because GitHub has few free Macs.
+  apps:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: command -v xcodegen || brew install xcodegen
+      - run: Scripts/build.sh
+      - run: Scripts/screenshots.sh Mac build/Build/Products/Debug/People.app screenshots
+      - run: Scripts/screenshots.sh iPhone build/Build/Products/Debug-iphonesimulator/People.app screenshots
+      # Release checks more, and is what gets installed.
+      - run: Scripts/build.sh "Mac iPhone" Release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs and screenshots
+          path: |
+            logs
+            screenshots
+          if-no-files-found: ignore
