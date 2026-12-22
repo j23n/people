@@ -2,7 +2,7 @@
 
 A local-first app for Mac and iPhone that keeps track of the people in your life: who they are, when you were last in touch, and when to be again.
 
-The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal messages. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both have the same three tabs:
+The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal and LinkedIn messages. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both have the same three tabs:
 
 - **Today**: events, birthdays and reminders for the days ahead. Reminders clear themselves once you have been in touch.
 - **People**: everyone from A to Z, with when you were last in contact and an icon for every app that reaches them. Each person has a contact card and a searchable history, and you can put people in groups.
@@ -83,12 +83,29 @@ brew install signal-cli
 - Messages you delete only for yourself stay here, and Signal calls aren't read.
 - signal-cli keeps the keys to your linked device in `~/Library/Application Support/<bundle id>/signal`, which isn't encrypted. Unlinking deletes them.
 
+### LinkedIn
+
+The app uses LinkedIn's official [data portability API](https://learn.microsoft.com/en-us/linkedin/dma/member-data-portability/member-data-portability-member), which hands you your own data. LinkedIn offers it only to members in the European Economic Area and Switzerland. Setting it up takes about ten minutes:
+
+1. Under Accounts, choose Connect and [create an app](https://www.linkedin.com/developers/apps/new) on LinkedIn. Any name and logo will do. As its LinkedIn Page, choose [Member Data Portability (Member) Default Company](https://www.linkedin.com/company/member-data-portability-member-default-company). A page of your own won't work.
+2. On the app's Products tab, request access to Member Data Portability API (Member).
+3. [Create a token](https://www.linkedin.com/developers/tools/oauth) for the app with the scope `r_dma_portability_self_serve`, and paste it into People. If LinkedIn complains about a "state parameter", turn off your password manager's browser extension and try again.
+
+LinkedIn can take a few hours to hand out anything the first time. After that the app looks for new messages about once an hour, and reads the whole inbox once a day.
+
+- The API can only read. Nothing is ever sent or changed on LinkedIn.
+- Your connections aren't added as people. If one has the same name as someone in the app, To review asks whether they are the same person. One whose email address is known here is linked without asking.
+- Where someone works is filled in from LinkedIn if you and Contacts say nothing about it. LinkedIn removed employers and job titles from its downloads on 20 December 2026, and may do the same here.
+- People you never wrote back to, such as recruiters, stay out of the Log and To review. Spam, drafts and advertisements aren't read.
+- LinkedIn ends a token after a year at most. The app then asks for a new one.
+- The token stays in the Keychain on that Mac. To revoke it, remove your app on LinkedIn under Settings › Data privacy › Permitted services.
+
 ## Code
 
 | Folder | What is in it |
 | --- | --- |
 | `Sources/PeopleKit` | People, nudges, search, the encrypted database and sync |
-| `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar, email and Signal |
+| `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar, email, Signal and LinkedIn |
 | `Sources/people-scan` | The command line check above |
 | `App` | The Mac and iPhone app |
 | `site` | The website at [j23n.github.io/people](https://j23n.github.io/people/), plain HTML and CSS |
@@ -105,4 +122,4 @@ To see the website while you change it, run `python3 -m http.server -d site` and
 
 ## Not here yet
 
-LinkedIn history, a settings page, reminders for a whole group, replying to emails in the app, Outlook accounts, and writing changes back to Apple Contacts.
+A settings page, reminders for a whole group, replying to emails in the app, Outlook accounts, and writing changes back to Apple Contacts.

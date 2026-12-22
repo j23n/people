@@ -247,7 +247,7 @@ private struct DetailsCard: View {
         Card {
             ForEach(person.identities, id: \.self) { identity in
                 if identity.kind == .linkedin {
-                    FactRow(label: "LinkedIn", value: identity.value)
+                    FactRow(label: "LinkedIn", value: identity.formatted)
                 } else {
                     FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: model.graph.name(of: identity))
                 }

@@ -21,6 +21,8 @@ screens=(
   "accounts-signal-link|-tab accounts -signal link"
   "accounts-signal-history|-tab accounts -signal history"
   "accounts-signal-install|-tab accounts -signal install"
+  "accounts-linkedin|-tab accounts -linkedin details"
+  "accounts-linkedin-connect|-tab accounts -linkedin connect"
   "sync|-tab sync"
   "today-dark|-tab today"
   "person-dark|-tab people -person owen-10"

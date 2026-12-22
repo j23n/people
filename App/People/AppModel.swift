@@ -29,6 +29,7 @@ final class AppModel {
     let mail: MailModel
     #if os(macOS)
     let signal: SignalModel
+    let linkedIn: LinkedInModel
     #endif
     let isDemo: Bool
 
@@ -89,12 +90,13 @@ final class AppModel {
     private var pendingSync: Task<Void, Never>?
 
     /// `folder` is where the app keeps its files.
-    init(store: PeopleStore, engine: SyncEngine?, mail: MailImporter? = nil, folder: URL? = nil, isDemo: Bool = false) {
+    init(store: PeopleStore, engine: SyncEngine?, mail: MailImporter? = nil, linkedIn: LinkedInImporter? = nil, folder: URL? = nil, isDemo: Bool = false) {
         self.store = store
         self.engine = engine
         self.mail = MailModel(importer: mail)
         #if os(macOS)
         signal = SignalModel(importer: folder.map { SignalImporter(store: store, folder: $0) })
+        self.linkedIn = LinkedInModel(importer: linkedIn)
         #endif
         self.isDemo = isDemo
     }
@@ -113,7 +115,7 @@ final class AppModel {
         try folder.setResourceValues(values)
         let store = try PeopleStore(path: folder.appending(path: "people.db").path, key: secrets.databaseKey())
         let engine = try objects(for: store).map { try SyncEngine(store: store, objects: $0, secrets: secrets, deviceName: deviceName, isMac: isMac) }
-        return AppModel(store: store, engine: engine, mail: try MailImporter(store: store, secrets: secrets), folder: folder)
+        return AppModel(store: store, engine: engine, mail: try MailImporter(store: store, secrets: secrets), linkedIn: try LinkedInImporter(store: store, secrets: secrets), folder: folder)
     }
 
     /// iCloud where the build has access to it. Debug builds without it can
@@ -325,7 +327,7 @@ final class AppModel {
         // One switch allows both messages and calls.
         let onThisMac = [[ImportSource.contacts], [.messages, .calls], [.calendar]].count { $0.contains { problems[$0] == .notAllowed } }
         #if os(macOS)
-        return onThisMac + mail.accountsNeedingYou + (signal.need == nil ? 0 : 1)
+        return onThisMac + mail.accountsNeedingYou + (signal.need == nil ? 0 : 1) + (linkedIn.needsYou ? 1 : 0)
         #else
         return onThisMac + mail.accountsNeedingYou
         #endif
@@ -336,7 +338,8 @@ final class AppModel {
         return "Last updated " + (phrases.days(from: date, to: now) == 0 ? phrases.time(date) : phrases.moment(date))
     }
 
-    func importNow() async {
+    /// `isAsked` is for when someone is waiting for it.
+    func importNow(isAsked: Bool = false) async {
         guard !isDemo, importedSoFar == nil else { return }
         // Another Mac may be the one that imports.
         if syncStatus.isJoined, await engine?.importsHistory == false { return }
@@ -353,7 +356,10 @@ final class AppModel {
         #endif
         await readSignals()
         await sync()
-        // A mailbox can take minutes the first time.
+        // LinkedIn and a mailbox can take minutes the first time.
+        #if os(macOS)
+        await linkedIn.update(isAsked: isAsked)
+        #endif
         await mail.update()
         await sync()
     }

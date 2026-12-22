@@ -119,6 +119,8 @@ public enum Field {
     /// What Apple Contacts says, kept apart from what was typed in this app so
     /// the next import doesn't undo an edit.
     public static func contacts(_ field: String) -> String { "contacts." + field }
+    /// What LinkedIn says, used where nothing else is known.
+    public static func linkedIn(_ field: String) -> String { "linkedin." + field }
     public static func tag(_ name: String) -> String { "tag." + name }
     static func acknowledged(_ tombstone: String) -> String { "acknowledged." + tombstone }
 }

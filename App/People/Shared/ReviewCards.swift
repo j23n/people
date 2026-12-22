@@ -25,7 +25,7 @@ struct ReviewCard: View {
 
     private func name(_ identity: Identity) -> String { model.graph.name(of: identity) }
     private func noun(_ identity: Identity) -> String {
-        switch identity.kind { case .email: "address"; case .signal: "Signal account"; default: "number" }
+        switch identity.kind { case .email: "address"; case .signal: "Signal account"; case .linkedin: "LinkedIn profile"; default: "number" }
     }
 
     @ViewBuilder private func identityCard(_ identity: Identity, _ choices: [ReviewItem.Choice]) -> some View {
@@ -88,8 +88,12 @@ struct ReviewCard: View {
     }
 
     @ViewBuilder private func knownNameCard(_ identity: Identity, _ name: String, _ person: Person) -> some View {
-        title(identity.kind == .signal ? "Is this \(person.name)?" : "Does \(self.name(identity)) belong to \(person.name)?")
-        explain(identity.kind == .email ? "Called \(name) in a calendar invitation" : "Called \(name) on Signal")
+        title([.signal, .linkedin].contains(identity.kind) ? "Is this \(person.name)?" : "Does \(self.name(identity)) belong to \(person.name)?")
+        explain(identity.kind == .email ? "Called \(name) in a calendar invitation" : "Called \(name) on \(identity.kind == .linkedin ? "LinkedIn" : "Signal")")
+        // The same name can be someone else, and the profile usually tells.
+        if identity.kind == .linkedin, let url = Reaching.linkedInURL(identity) {
+            Link("Open profile", destination: url).fontWeight(.semibold).foregroundStyle(Theme.accent)
+        }
         HStack(spacing: 8) {
             Button("Yes") {
                 model.decide(item, "\(self.name(identity)) is \(person.name)") { try model.store.link(identity, to: person.id) } undo: { try model.store.link(identity, to: nil) }
@@ -231,6 +235,8 @@ private struct NamingForm: View {
                     .padding(.horizontal, 14).frame(minHeight: AppModel.isMac ? 34 : 44)
                     .overlay { Capsule().strokeBorder(Theme.muted, lineWidth: 1) }
                     .onSubmit(save)
+                    // People on LinkedIn go by their full names.
+                    .onAppear { if identity.kind == .linkedin, name.isEmpty { name = model.graph.name(of: identity) } }
                 Button("Save", action: save).buttonStyle(.pill()).disabled(trimmed.isEmpty)
             }
             HStack(spacing: 8) {

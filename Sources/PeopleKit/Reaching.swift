@@ -73,17 +73,22 @@ public enum Reaching {
         options.filter { $0.channel == channel } + options.filter { $0.channel != channel }
     }
 
-    private static func linkedInURL(_ profile: Identity) -> URL? { URL(string: "https://www.linkedin.com/in/\(profile.value)/") }
-
     /// Opens Signal itself. Its https link goes through the browser on a Mac.
     static func signalURL(_ number: String) -> URL? {
         guard number.hasPrefix("+"), number.dropFirst().allSatisfy(\.isNumber) else { return nil }
         return URL(string: "sgnl://signal.me/#p/\(number)")
     }
 
-    /// The name in a LinkedIn profile address, such as "owen-achebe".
+    public static func linkedInURL(_ profile: Identity) -> URL? { URL(string: "https://www.linkedin.com/in/\(profile.value)/") }
+
+    /// The name in a LinkedIn profile address, such as "owen-achebe". Letters
+    /// that links can't hold are always escaped, however the address has them.
     public static func linkedInProfile(_ link: String) -> String? {
         guard let range = link.range(of: #"linkedin\.com/in/[^/?#\s]+"#, options: [.regularExpression, .caseInsensitive]) else { return nil }
-        return link[range].split(separator: "/").last.map { $0.lowercased() }
+        guard let name = link[range].split(separator: "/").last.map(String.init) else { return nil }
+        // LinkedIn's own identifiers are the exception where capitals matter.
+        if name.hasPrefix("ACoAA") { return name }
+        let plain = (name.removingPercentEncoding ?? name).lowercased()
+        return plain.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)?.lowercased() ?? plain
     }
 }
