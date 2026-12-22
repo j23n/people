@@ -27,6 +27,7 @@ final class AppModel {
     let store: PeopleStore
     let engine: SyncEngine?
     let mail: MailModel
+    let contacts: ContactsModel
     #if os(macOS)
     let signal: SignalModel
     let linkedIn: LinkedInModel
@@ -92,10 +93,11 @@ final class AppModel {
     private var pendingSync: Task<Void, Never>?
 
     /// `folder` is where the app keeps its files.
-    init(store: PeopleStore, engine: SyncEngine?, mail: MailImporter? = nil, linkedIn: LinkedInImporter? = nil, folder: URL? = nil, isDemo: Bool = false) {
+    init(store: PeopleStore, engine: SyncEngine?, mail: MailImporter? = nil, linkedIn: LinkedInImporter? = nil, folder: URL? = nil, pretendContacts: PretendContacts? = nil, isDemo: Bool = false) {
         self.store = store
         self.engine = engine
         self.mail = MailModel(importer: mail)
+        contacts = ContactsModel(store: store, folder: folder, pretend: pretendContacts)
         #if os(macOS)
         signal = SignalModel(importer: folder.map { SignalImporter(store: store, folder: $0) })
         self.linkedIn = LinkedInModel(importer: linkedIn)
@@ -154,7 +156,11 @@ final class AppModel {
     func begin() {
         store.observe { [weak self] in Task { @MainActor [weak self] in self?.storeChanged() } }
         reload()
-        guard !isDemo else { return }
+        guard !isDemo else {
+            Task { await contacts.refresh() }
+            return
+        }
+        Task { await contacts.follow() }
         AppDelegate.onRemoteChange = { [weak self] in await self?.sync() }
         Task {
             await checkSync()
@@ -164,6 +170,7 @@ final class AppModel {
         NSApplication.shared.registerForRemoteNotifications()
         Task {
             await Importer.requestAccess()
+            await contacts.refresh()
             while !Task.isCancelled { await importNow(); try? await Task.sleep(for: .seconds(15 * 60)) }
         }
         #else
@@ -213,6 +220,7 @@ final class AppModel {
                 (graph, people, letters, waysToReach, allUnnamed, openEvents, digest, agenda, openReview, settled, waitingEdits) = result
                 loadedAt = now
                 revision += 1
+                await contacts.compare()
                 #if os(iOS)
                 if !isDemo { DailyReminder.reschedule(store: store) }
                 #endif
@@ -297,27 +305,129 @@ final class AppModel {
         /// Nil when it was about an event, or someone without a name.
         let item: ReviewItem?
         let text: String
+        /// What was added to someone, which Contacts may not have.
+        var addition: Addition?
+        /// Nil when there is nothing to save to Contacts.
+        var contact: ContactStep?
         let undo: (() throws -> Void)?
+        /// Changed details need no answer, except about Contacts.
+        var isOnlyForContacts: Bool { item == nil && undo == nil }
     }
+
+    struct Addition {
+        let person: EntityID
+        let details: ContactDetails
+        /// The number that had no name, and when it was last in touch.
+        var identity: Identity?
+        var lastContact: Date?
+    }
+
+    /// How far saving to Contacts is.
+    enum ContactStep {
+        case looking
+        /// Without a change, the app may not look into Contacts yet.
+        case offered(ContactChange?)
+        case saving
+        case saved(SavedContact)
+        case onlyHere
+
+        /// Whether it is over, and only Undo is left.
+        var isSettled: Bool {
+            switch self { case .saved, .onlyHere: true; case .looking, .offered, .saving: false }
+        }
+    }
+
+    /// What to do about Contacts, when the user already said.
+    enum ContactAnswer { case save, onlyHere }
 
     private(set) var decisions: [Decision] = []
     /// Questions that were answered and asked again.
     private var reopened: [ReviewItem] = []
 
-    func decide(_ item: ReviewItem?, _ text: String, _ action: () throws -> Void, undo: (() throws -> Void)? = nil) {
+    /// `adding` is what this gives a person, to save to Contacts as well.
+    func decide(_ item: ReviewItem?, _ text: String, adding addition: Addition? = nil, answer: ContactAnswer? = nil, _ action: () throws -> Void, undo: (() throws -> Void)? = nil) {
         perform {
             try action()
             reopened.removeAll { $0.id == item?.id }
-            decisions.insert(Decision(item: item, text: text, undo: undo), at: 0)
+            var decision = Decision(item: item, text: text, addition: addition, undo: undo)
+            let saves = addition?.details.isEmpty == false && contacts.saving != .never && contacts.permission != .denied
+            if saves { decision.contact = answer == .onlyHere ? .onlyHere : .looking }
+            if !saves, decision.isOnlyForContacts { return }
+            decisions.insert(decision, at: 0)
+            if saves, answer != .onlyHere, let addition { Task { await offer(addition, for: decision.id, answer: answer) } }
         }
     }
 
     func undo(_ decision: Decision) {
+        guard case let .saved(saved) = decision.contact, let person = decision.addition?.person else {
+            takeBack(decision)
+            return
+        }
+        setStep(.saving, of: decision.id)
+        Task {
+            // First in Contacts, while the app still knows whose it is.
+            if let problem = await contacts.undo([person: saved]).problems.values.first {
+                self.problem = "Couldn’t undo it in Contacts. \(ContactsModel.explain(problem))"
+                setStep(.saved(saved), of: decision.id)
+            } else { takeBack(decision) }
+        }
+    }
+
+    private func takeBack(_ decision: Decision) {
         perform {
             try decision.undo?()
             decisions.removeAll { $0.id == decision.id }
             // Two devices no longer disagree, so the store won't ask again.
             if let item = decision.item, item.isConflict { reopened.append(item) }
+        }
+    }
+
+    // MARK: Saving to Contacts
+
+    private func setStep(_ step: ContactStep?, of decision: UUID) {
+        guard let index = decisions.firstIndex(where: { $0.id == decision }) else { return }
+        decisions[index].contact = step
+        if step == nil, decisions[index].isOnlyForContacts { decisions.remove(at: index) }
+    }
+
+    private func offer(_ addition: Addition, for decision: UUID, answer: ContactAnswer?) async {
+        if answer == .save, contacts.permission == .notAsked { await contacts.allow() }
+        switch contacts.permission {
+        case .denied: setStep(nil, of: decision)
+        case .notAsked: setStep(.offered(nil), of: decision)
+        case .allowed:
+            guard let change = await contacts.change(for: addition.person, adding: addition.details) else { return setStep(nil, of: decision) }
+            if case .unclear = change.target { return setStep(.offered(change), of: decision) }
+            if answer == .save || contacts.saving == .always { await save(change, for: decision) } else { setStep(.offered(change), of: decision) }
+        }
+    }
+
+    /// Says yes to an offer. `contact` is the one that was picked, if there
+    /// were several.
+    func saveToContacts(_ decision: Decision, contact: String? = nil, asNew: Bool = false) {
+        guard case let .offered(change) = decision.contact, let addition = decision.addition else { return }
+        setStep(.saving, of: decision.id)
+        Task {
+            guard let change else { return await offer(addition, for: decision.id, answer: .save) }
+            if contact != nil || asNew { await save(change, to: contact, for: decision.id) } else { await save(change, for: decision.id) }
+        }
+    }
+
+    func keepOnlyHere(_ decision: Decision) { setStep(.onlyHere, of: decision.id) }
+
+    private func save(_ change: ContactChange, for decision: UUID) async {
+        if case let .existing(entry) = change.target { await save(change, to: entry.id, for: decision) } else { await save(change, to: nil, for: decision) }
+    }
+
+    private func save(_ change: ContactChange, to contact: String?, for decision: UUID) async {
+        setStep(.saving, of: decision)
+        do {
+            let report = try await contacts.save([.init(change, to: contact)])
+            if let problem = report.problems.values.first { throw problem }
+            setStep(report.saved[change.person].map { .saved($0) }, of: decision)
+        } catch {
+            problem = "Couldn’t save \(change.name) to Contacts. \(ContactsModel.explain(error))"
+            setStep(.offered(change), of: decision)
         }
     }
 

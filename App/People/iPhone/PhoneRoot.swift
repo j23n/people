@@ -8,7 +8,7 @@ struct PhoneRoot: View {
     @State private var putsOffJoining = false
     @State private var isJoining = false
 
-    enum Tabs: String { case today, people, log, sync }
+    enum Tabs: String { case today, people, log, sync, settings }
 
     var body: some View {
         @Bindable var model = model
@@ -17,6 +17,7 @@ struct PhoneRoot: View {
             Tab("People", systemImage: "person.2", value: Tabs.people) { Pages { PeoplePage() } }
             Tab("Log", systemImage: "list.bullet", value: Tabs.log) { Pages { LogPage() } }
             Tab("Sync", systemImage: "lock", value: Tabs.sync) { SyncPage() }.badge(model.conflicts.count)
+            Tab("Settings", systemImage: "slider.horizontal.3", value: Tabs.settings) { SettingsPage() }
         }
         .tint(Theme.accent)
         .problemAlert($model.problem)
