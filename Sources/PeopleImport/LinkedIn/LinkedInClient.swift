@@ -85,13 +85,19 @@ struct LinkedInClient: Sendable {
         }
     }()
 
-    /// Who the token belongs to. Nil until LinkedIn has started collecting.
+    /// Who the token belongs to. Nil until LinkedIn has started collecting,
+    /// which can take minutes after a token was made.
     func member() async throws -> String? {
-        try await get("memberAuthorizations", ["q": "memberAndApplication"])?["elements"]?.list.first?["memberComplianceAuthorizationKey"]?["member"]?.text
+        if let member = try await registered() { return member }
+        // LinkedIn normally starts by itself. This helps if it didn't, and
+        // failing says nothing about the token.
+        do { _ = try await request("memberAuthorizations", [:], body: Data("{}".utf8)) } catch LinkedInError.failed, LinkedInError.busy, LinkedInError.notAllowed { return nil }
+        return try await registered()
     }
 
-    /// Asks LinkedIn to start collecting. It normally does so by itself.
-    func register() async throws { _ = try await request("memberAuthorizations", [:], body: Data("{}".utf8)) }
+    private func registered() async throws -> String? {
+        try await get("memberAuthorizations", ["q": "memberAndApplication"])?["elements"]?.list.first?["memberComplianceAuthorizationKey"]?["member"]?.text
+    }
 
     /// Everything of one kind, or nothing while LinkedIn is still collecting it.
     func snapshot(_ domain: Domain) async throws -> [LinkedInValue] {
@@ -123,7 +129,8 @@ struct LinkedInClient: Sendable {
         }
     }
 
-    /// Nil when LinkedIn has no such data, which is also how a list ends.
+    /// Nil when LinkedIn has no such data. That is also how a list ends, and
+    /// what it says about everything until it has started collecting.
     private func request(_ path: String, _ query: [String: String], body: Data? = nil) async throws -> LinkedInValue? {
         var address = URLComponents()
         (address.scheme, address.host, address.path) = ("https", "api.linkedin.com", "/rest/\(path)")
@@ -147,11 +154,9 @@ struct LinkedInClient: Sendable {
             return answer
         case 401: throw LinkedInError.tokenRefused
         case 403: throw LinkedInError.notAllowed
+        case 404: return nil
         case 429, 500...: throw LinkedInError.busy
-        default:
-            let message = answer?["message"]?.text ?? "Error \(status)"
-            if status == 404, message.localizedCaseInsensitiveContains("no data found") { return nil }
-            throw LinkedInError.failed(message)
+        default: throw LinkedInError.failed(answer?["message"]?.text ?? "Error \(status)")
         }
     }
 }

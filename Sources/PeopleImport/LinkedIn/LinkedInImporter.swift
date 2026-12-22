@@ -52,6 +52,8 @@ public struct LinkedInImporter: Sendable {
         var changesFrom: Int?
         var profilesAt: Date?
         var inboxAt: Date?
+
+        var isPreparing: Bool { profilesAt == nil && inboxAt == nil }
     }
 
     let store: PeopleStore
@@ -86,7 +88,7 @@ public struct LinkedInImporter: Sendable {
         }.first ?? (0, nil)
         return LinkedInSummary(name: state.name, messages: messages, connections: try store.db.query("SELECT COUNT(*) FROM linkedin_connections") { $0.int(0) }.first ?? 0,
                                oldest: oldest.map(Date.init(timeIntervalSince1970:)), connectedAt: state.connectedAt, updatedAt: state.checkedAt,
-                               isPreparing: state.profilesAt == nil && state.inboxAt == nil, needsToken: state.isRefused)
+                               isPreparing: state.isPreparing, needsToken: state.isRefused)
     }
 
     /// Checks a token with LinkedIn and keeps it if it works. A new one for
@@ -96,15 +98,10 @@ public struct LinkedInImporter: Sendable {
         if token.lowercased().hasPrefix("bearer ") { token = String(token.dropFirst(7)).trimmingCharacters(in: .whitespaces) }
         // Anything else can't be sent, and isn't a token.
         guard !token.isEmpty, token.allSatisfy({ $0.isASCII && !$0.isWhitespace }) else { throw LinkedInError.tokenRefused }
-        let client = client(token)
-        var member = try await client.member()
-        if member == nil {
-            try await client.register()
-            member = try await client.member()
-        }
+        let member = try await client(token).member()
         var state = try state() ?? State(connectedAt: now)
-        if state.member != member, state.member != nil { state = State(connectedAt: now) }
-        (state.member, state.isRefused, state.checkedAt) = (member, false, nil)
+        if let member, let old = state.member, member != old { state = State(connectedAt: now) }
+        (state.member, state.isRefused, state.checkedAt) = (member ?? state.member, false, nil)
         try secrets.write(Self.secret, Data(token.utf8))
         try save(state)
     }
@@ -125,6 +122,7 @@ public struct LinkedInImporter: Sendable {
     // MARK: Reading
 
     /// Reads what is new, unless it did so within the hour and nobody asked.
+    /// While LinkedIn prepares the first data, it looks every time.
     /// `progress` gets the number of new messages so far. Returns how many
     /// there were.
     @discardableResult
@@ -132,7 +130,7 @@ public struct LinkedInImporter: Sendable {
         guard var state = try state() else { return 0 }
         guard !state.isRefused, let token = try secrets.read(Self.secret) else { throw LinkedInError.tokenRefused }
         func isDue(_ last: Date?, _ interval: TimeInterval) -> Bool { last.map { now.timeIntervalSince($0) >= interval || $0 > now } ?? true }
-        guard isAsked || isDue(state.checkedAt, Self.changesEvery) else { return 0 }
+        guard isAsked || state.isPreparing || isDue(state.checkedAt, Self.changesEvery) else { return 0 }
         let client = client(String(decoding: token, as: UTF8.self))
         var added = 0, failure: (any Error)?
         defer { if added > 0 { store.didChange() } }
@@ -142,6 +140,8 @@ public struct LinkedInImporter: Sendable {
         func attempt(_ body: () async throws -> Void) async throws {
             do { try await body() } catch let error as LinkedInError {
                 switch error {
+                // LinkedIn may not know the token's owner yet.
+                case .notAllowed where state.member == nil: failure = failure ?? error
                 case .tokenRefused, .notAllowed:
                     state.isRefused = true
                     try save(state)
@@ -151,6 +151,7 @@ public struct LinkedInImporter: Sendable {
                 }
             }
         }
+        if state.member == nil { try await attempt { state.member = try await client.member() } }
         if state.name == nil {
             try await attempt {
                 let profile = try await client.snapshot(.profile).first
