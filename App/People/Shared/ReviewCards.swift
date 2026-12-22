@@ -223,40 +223,24 @@ private struct NamingForm: View {
     var onLinked: (EntityID) -> Void = { _ in }
     var onIgnored: () -> Void = {}
     @Environment(AppModel.self) private var model
-    @State private var name = ""
-    @State private var isPicking = false
-
-    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                TextField("Name", text: $name).textFieldStyle(.plain).foregroundStyle(Theme.ink).autocorrectionDisabled()
-                    .padding(.horizontal, 14).frame(minHeight: AppModel.isMac ? 34 : 44)
-                    .overlay { Capsule().strokeBorder(Theme.muted, lineWidth: 1) }
-                    .onSubmit(save)
-                    // People on LinkedIn go by their full names.
-                    .onAppear { if identity.kind == .linkedin, name.isEmpty { name = model.graph.name(of: identity) } }
-                Button("Save", action: save).buttonStyle(.pill()).disabled(trimmed.isEmpty)
-            }
-            HStack(spacing: 8) {
-                Button("Someone I know") { isPicking = true }.buttonStyle(.pill(.quiet, fills: true))
-                Button("Ignore", action: ignore).buttonStyle(.pill(.quiet, fills: true))
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            // People on LinkedIn go by their full names.
+            PersonField(text: identity.kind == .linkedin ? model.graph.name(of: identity) : "", pick: link, add: add)
+            Button("Ignore", action: ignore).buttonStyle(.pill(.quiet, fills: true))
         }
-        .sheet(isPresented: $isPicking) { PersonPicker(title: "Who is this?", pick: link) }
     }
 
     private var label: String { model.graph.name(of: identity) }
 
-    private func save() {
-        guard !trimmed.isEmpty else { return }
+    private func add(_ name: String) {
         let store = model.store, identity = identity
         // Undo needs to know who was added.
         var added: EntityID?
-        model.perform { added = try store.addPerson(named: trimmed, identities: [identity]) }
+        model.perform { added = try store.addPerson(named: name, identities: [identity]) }
         guard let added else { return }
-        model.decide(nil, "\(label) is \(trimmed)") {} undo: {
+        model.decide(nil, "\(label) is \(name)") {} undo: {
             try store.link(identity, to: nil)
             try store.delete(added)
         }

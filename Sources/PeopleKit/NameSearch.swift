@@ -1,0 +1,29 @@
+import Foundation
+
+extension PeopleGraph {
+    /// People for a name that is still being typed, best first. Every typed
+    /// word has to start a word of the name, in any order. Accents, case and
+    /// punctuation don't count.
+    public func people(named text: String, excluding: Set<EntityID> = [], limit: Int = .max) -> [Person] {
+        let typed = text.split(whereSeparator: \.isWhitespace).map { Self.plain($0) }.filter { !$0.isEmpty }
+        guard let first = typed.first else { return [] }
+        let excluded = Set(excluding.map { resolve($0) ?? $0 })
+        let found = people.values.filter { !excluded.contains($0.id) }.compactMap { person -> (person: Person, rank: Int)? in
+            let words = person.name.split(whereSeparator: \.isWhitespace)
+            // "Smith-Jones" is found by "Jones", and "O'Brien" by "OBrien".
+            let starts = words.map { Self.plain($0) } + words.flatMap { $0.split { !$0.isLetter && !$0.isNumber } }.map { Self.plain($0) }
+            guard typed.allSatisfy({ word in starts.contains { $0.hasPrefix(word) } }) else { return nil }
+            if words.map({ Self.plain($0) }) == typed { return (person, 0) }
+            return (person, starts[0].hasPrefix(first) ? 1 : 2)
+        }
+        return found.sorted { a, b in
+            if a.rank != b.rank { return a.rank < b.rank }
+            let order = a.person.name.localizedStandardCompare(b.person.name)
+            return order == .orderedSame ? a.person.id < b.person.id : order == .orderedAscending
+        }.prefix(limit).map(\.person)
+    }
+
+    private static func plain(_ word: Substring) -> String {
+        word.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en")).filter { $0.isLetter || $0.isNumber }
+    }
+}
