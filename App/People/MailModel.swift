@@ -6,35 +6,42 @@ import PeopleKit
 @Observable
 final class MailModel {
     enum Status: Equatable {
+        case idle
         /// The number of new emails so far.
         case reading(Int)
-        case updated(Date?)
-        case problem(String, needsSignIn: Bool)
+        /// Only a new password helps.
+        case needsSignIn
+        /// Something that may pass by itself.
+        case problem(String)
     }
 
     private let importer: MailImporter?
     private(set) var accounts: [MailAccount] = []
     private(set) var status: [String: Status] = [:]
+    private(set) var summaries: [String: MailSummary] = [:]
     private var running: [String: Task<Void, Never>] = [:]
 
-    var hasProblem: Bool { accounts.contains { if case .problem = status[$0.id] { true } else { false } } }
+    var accountsNeedingYou: Int { accounts.count { status[$0.id] == .needsSignIn } }
 
     init(importer: MailImporter?) {
         self.importer = importer
-        guard let importer else { return }
-        accounts = (try? importer.accounts()) ?? []
-        for account in accounts { status[account.id] = .updated((try? importer.updatedAt(account)) ?? nil) }
+        accounts = (try? importer?.accounts()) ?? []
+        for account in accounts {
+            summarise(account)
+            status[account.id] = summaries[account.id]?.needsSignIn == true ? .needsSignIn : .idle
+        }
     }
 
-    /// Returns what went wrong, or nil once the account was added.
-    func signIn(address: String, password: String, server: String, port: Int, username: String?) async -> String? {
+    private func summarise(_ account: MailAccount) { summaries[account.id] = try? importer?.summary(account) }
+
+    /// Adds an account, or gives it a new password, and starts reading it.
+    func signIn(address: String, password: String, server: String, port: Int, username: String?) async throws -> MailAccount? {
         guard let importer else { return nil }
-        do {
-            let account = try await importer.signIn(address: address, password: password, server: server, port: port, username: username)
-            accounts = try importer.accounts()
-            Task { await update(account) }
-            return nil
-        } catch { return Self.explain(error) }
+        let account = try await importer.signIn(address: address, password: password, server: server, port: port, username: username)
+        accounts = try importer.accounts()
+        status[account.id] = .reading(0)
+        Task { await update(account) }
+        return account
     }
 
     func remove(_ account: MailAccount) async throws {
@@ -44,6 +51,7 @@ final class MailModel {
         try await Task.detached { try importer.remove(account) }.value
         accounts = try importer.accounts()
         status[account.id] = nil
+        summaries[account.id] = nil
     }
 
     func update() async {
@@ -59,32 +67,35 @@ final class MailModel {
                 try await importer.update(account) { count in
                     Task { @MainActor in if case .reading = self.status[account.id] { self.status[account.id] = .reading(count) } }
                 }
-                status[account.id] = .updated(Date())
+                status[account.id] = .idle
+            } catch MailError.signInRefused {
+                status[account.id] = .needsSignIn
             } catch {
-                let needsSignIn = if case MailError.signInRefused = error { true } else { false }
-                status[account.id] = .problem(Self.explain(error), needsSignIn: needsSignIn)
+                status[account.id] = .problem(Self.explain(error))
             }
+            summarise(account)
         }
         running[account.id] = task
         await task.value
         running[account.id] = nil
     }
 
-    private static func explain(_ error: any Error) -> String {
+    static func explain(_ error: any Error) -> String {
         switch error {
-        case MailError.unreachable: "Couldn’t reach the server"
-        case let MailError.signInRefused(text): text.isEmpty ? "Sign-in failed" : "Sign-in failed. \(text)"
+        case MailError.unreachable: "Offline"
+        case let MailError.signInRefused(text): text.isEmpty ? "Password rejected" : "Password rejected. \(text)"
         case MailError.needsOtherSignIn: "This server doesn’t accept passwords"
         case let MailError.refused(text): "The server said: \(text)"
-        case MailError.unexpected: "The server’s reply made no sense"
+        case MailError.unexpected: "Couldn’t understand the server"
         default: "\(error)"
         }
     }
 
     #if DEBUG
-    func showDemo(_ account: MailAccount, updatedAt: Date) {
+    func showDemo(_ account: MailAccount, _ summary: MailSummary) {
         accounts = [account]
-        status[account.id] = .updated(updatedAt)
+        status[account.id] = .idle
+        summaries[account.id] = summary
     }
     #endif
 }

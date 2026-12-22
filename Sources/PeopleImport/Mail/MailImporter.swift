@@ -56,7 +56,13 @@ public struct MailImporter: Sendable {
     private func save(_ progress: Progress, for account: MailAccount) throws { try store.setSetting(Self.progressKey(account), to: progress) }
 
     public func accounts() throws -> [MailAccount] { try store.setting("mail.accounts") ?? [] }
-    public func updatedAt(_ account: MailAccount) throws -> Date? { try progress(account).updatedAt }
+    public func summary(_ account: MailAccount) throws -> MailSummary {
+        let progress = try progress(account)
+        let (count, oldest) = try store.db.query("SELECT COUNT(*), MIN(i.at) FROM mail_items m JOIN items i ON i.id = m.item WHERE m.account = ?", [.text(account.id)]) {
+            ($0.int(0), $0.optionalDouble(1))
+        }.first ?? (0, nil)
+        return MailSummary(count: count, oldest: oldest.map(Date.init(timeIntervalSince1970:)), updatedAt: progress.updatedAt, needsSignIn: progress.refusal != nil)
+    }
 
     /// Checks the password with the server and keeps the account if it works.
     /// An account that is already there gets the new password.

@@ -258,6 +258,19 @@ final class AppModel {
 
     // MARK: Importing
 
+    /// Sources that stay empty until the person does something about it.
+    var accountsNeedingYou: Int {
+        let problems = importReport?.problems ?? [:]
+        // One switch allows both messages and calls.
+        let onThisMac = [[ImportSource.contacts], [.messages, .calls], [.calendar]].count { $0.contains { problems[$0] == .notAllowed } }
+        return onThisMac + mail.accountsNeedingYou
+    }
+
+    func lastUpdated(_ date: Date?) -> String {
+        guard let date else { return "Not updated yet" }
+        return "Last updated " + (phrases.days(from: date, to: now) == 0 ? phrases.time(date) : phrases.moment(date))
+    }
+
     func importNow() async {
         guard !isDemo, importedSoFar == nil else { return }
         // Another Mac may be the one that imports.

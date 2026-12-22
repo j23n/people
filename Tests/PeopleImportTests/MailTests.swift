@@ -213,6 +213,7 @@ struct MailImporterTests {
         server.add("INBOX", 1, from: "owen@example.com", to: "me@example.com")
         let account = try await signIn()
         try await importer.update(account, now: now)
+        #expect(try importer.summary(account) == MailSummary(count: 1, oldest: items()[0].date, updatedAt: now))
         // Another account that got one of the same emails.
         try store.history.save([HistoryItem(id: "other", channel: .email, direction: .incoming, date: now, participants: [owen])])
         try store.db.execute("INSERT INTO mail_items(account, item) VALUES('b', 'other')")

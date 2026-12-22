@@ -227,6 +227,12 @@ public final class HistoryStore: Sendable {
 
     func contains(_ id: String) throws -> Bool { try !db.query("SELECT 1 FROM items WHERE id = ?", [.text(id)]) { $0.int(0) }.isEmpty }
 
+    /// How much there is from each kind of source.
+    public func counts() throws -> [Channel: Int] {
+        let rows = try db.query("SELECT channel, COUNT(*) FROM items GROUP BY channel") { (Channel(rawValue: $0.string(0)), $0.int(1)) }
+        return Dictionary(uniqueKeysWithValues: rows.compactMap { channel, count in channel.map { ($0, count) } })
+    }
+
     public func names() throws -> [Identity: String] {
         Dictionary(uniqueKeysWithValues: try db.query("SELECT identity, name FROM names") { (Identity(key: $0.string(0)), $0.string(1)) })
     }

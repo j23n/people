@@ -13,6 +13,18 @@ public struct MailAccount: Codable, Sendable, Identifiable, Equatable {
     }
 }
 
+/// What the app has from a mailbox.
+public struct MailSummary: Sendable, Equatable {
+    public var count = 0
+    public var oldest: Date?
+    public var updatedAt: Date?
+    public var needsSignIn = false
+
+    public init(count: Int = 0, oldest: Date? = nil, updatedAt: Date? = nil, needsSignIn: Bool = false) {
+        (self.count, self.oldest, self.updatedAt, self.needsSignIn) = (count, oldest, updatedAt, needsSignIn)
+    }
+}
+
 /// What is known about the servers of common providers.
 public struct MailProvider: Sendable, Equatable {
     public enum Password: Sendable, Equatable {

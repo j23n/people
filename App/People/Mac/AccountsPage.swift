@@ -1,29 +1,124 @@
 #if os(macOS)
+import PeopleImport
 import PeopleKit
 import SwiftUI
 
-/// Everything this Mac reads that needs signing in, one section per service.
+/// Everything this Mac reads, one section per service.
 struct AccountsPage: View {
     @Environment(AppModel.self) private var model
+    @State private var mailbox: MailAccount?
 
     var body: some View {
+        if let mailbox {
+            MailboxPage(account: mailbox) { self.mailbox = nil }
+        } else {
+            overview
+                #if DEBUG
+                .onAppear { if UserDefaults.standard.bool(forKey: "mailbox") { mailbox = model.mail.accounts.first } }
+                #endif
+        }
+    }
+
+    private var overview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTitle(title: "Accounts")
+                HStack(alignment: .top) {
+                    PageTitle(title: "Accounts", subtitle: model.importedSoFar == nil ? model.lastUpdated(model.importedAt) : "Updating…")
+                    if isImporter {
+                        Button("Update now") { Task { await model.importNow() } }.buttonStyle(.pill()).disabled(model.importedSoFar != nil)
+                    }
+                }
                 if isImporter {
-                    EmailAccounts()
+                    HStack(alignment: .top, spacing: 28) {
+                        ThisMac().frame(maxWidth: .infinity)
+                        VStack(spacing: 0) {
+                            EmailAccounts { mailbox = $0 }
+                        }.frame(maxWidth: .infinity)
+                    }
                 } else {
                     Text("Your other Mac reads these.").foregroundStyle(Theme.muted).padding(4).padding(.top, 14)
                 }
             }
-            .frame(maxWidth: 640)
             .padding(32)
-            .frame(maxWidth: .infinity)
         }
         .background(Theme.page)
     }
 
     /// Only one Mac brings in history.
     private var isImporter: Bool { !model.syncStatus.isJoined || model.devices.first { $0.isThisDevice }?.importsHistory != false }
+}
+
+/// One account. It turns yellow when it needs the person.
+struct AccountRow<Action: View>: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    var needsYou = false
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .medium))
+                .foregroundStyle(needsYou ? Theme.onColour : Theme.ink)
+                .frame(width: 42, height: 42)
+                .background(needsYou ? Theme.yellow : Theme.quiet, in: .rect(cornerRadius: 12))
+            TwoLines(title: title, detail: detail)
+            Spacer(minLength: 0)
+            action
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .contentShape(.rect)
+    }
+}
+
+/// Marks an account that works.
+struct Connected: View {
+    var body: some View { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.ink).accessibilityLabel("Connected") }
+}
+
+/// What macOS keeps, which needs permission but no sign-in.
+private struct ThisMac: View {
+    @Environment(AppModel.self) private var model
+    @State private var counts: [Channel: Int] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle("This Mac")
+            Card {
+                row("person", "Contacts", .contacts, count(model.importReport?.contacts ?? model.graph.people.count, "person", "people"), pane: "Privacy_Contacts")
+                if problems[.messages] == .notAllowed || problems[.calls] == .notAllowed {
+                    AccountRow(symbol: "bubble.left", title: "Messages and calls", detail: "Needs Full Disk Access. Reopen the app after.", needsYou: true) { settings("Privacy_AllFiles") }
+                } else {
+                    row("bubble.left", "Messages", .messages, count(counts[.message] ?? 0, "message"))
+                    row("phone", "Calls", .calls, count([.phone, .facetime, .facetimeAudio].reduce(0) { $0 + (counts[$1] ?? 0) }, "call"))
+                }
+                row("calendar", "Calendar", .calendar, count(counts[.meeting] ?? 0, "meeting"), pane: "Privacy_Calendars")
+            }
+        }
+        .task(id: model.revision) {
+            let store = model.store
+            counts = await Task.detached { (try? store.history.counts()) ?? [:] }.value
+        }
+    }
+
+    private var problems: [ImportSource: ImportProblem] { model.importReport?.problems ?? [:] }
+
+    private func count(_ number: Int, _ one: String, _ many: String? = nil) -> String {
+        "\(number.formatted()) \(number == 1 ? one : many ?? one + "s")"
+    }
+
+    @ViewBuilder private func row(_ symbol: String, _ title: String, _ source: ImportSource, _ detail: String, pane: String = "") -> some View {
+        switch problems[source] {
+        case .notAllowed: AccountRow(symbol: symbol, title: title, detail: "No access", needsYou: true) { settings(pane) }
+        case .unreadable: AccountRow(symbol: symbol, title: title, detail: "Couldn’t read them on this version of macOS") {}
+        case nil: AccountRow(symbol: symbol, title: title, detail: detail) { Connected() }
+        }
+    }
+
+    private func settings(_ pane: String) -> some View {
+        Button("Open Settings") {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
+        }.buttonStyle(.pill())
+    }
 }
 #endif

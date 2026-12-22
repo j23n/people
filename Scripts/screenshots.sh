@@ -13,6 +13,7 @@ screens=(
   "search|-tab search -query harbour"
   "review|-tab review"
   "accounts|-tab accounts"
+  "accounts-mailbox|-tab accounts -mailbox YES"
   "accounts-add|-tab accounts -adding YES"
   "sync|-tab sync"
 )

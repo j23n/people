@@ -21,7 +21,7 @@ struct MacRoot: View {
                 }
                 Section {
                     Text("To review").badge(model.review.count).tag(Place.review)
-                    Text("Accounts").badge(model.mail.hasProblem ? Text("!") : nil).tag(Place.accounts)
+                    Text("Accounts").badge(model.accountsNeedingYou).tag(Place.accounts)
                     Text("Sync").tag(Place.sync)
                 }
             }
@@ -108,8 +108,7 @@ private struct LastSpokePage: View {
 
     private var subtitle: String {
         if let count = model.importedSoFar { return count > 0 ? "Updating, \(count) new" : "Updating…" }
-        guard let date = model.importedAt else { return "Not updated yet" }
-        return "Last updated " + (model.phrases.days(from: date, to: model.now) == 0 ? model.phrases.time(date) : model.phrases.moment(date))
+        return model.lastUpdated(model.importedAt)
     }
 
     private var list: some View {
