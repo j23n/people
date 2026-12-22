@@ -34,6 +34,7 @@ struct MacRoot: View {
             case .sync: SyncPage()
             }
         }
+        .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
         .environment(navigator)
         .navigationTitle("People")
         .toolbar(removing: .title)
@@ -68,6 +69,7 @@ struct MacRoot: View {
         case "sync": navigator.place = .sync
         default: break
         }
+        navigator.event = UserDefaults.standard.string(forKey: "event").map(OpenedEvent.init)
         if let name = UserDefaults.standard.string(forKey: "person") {
             let person = PersonSummary.Subject.person(EntityID(.person, name))
             navigator.open(.subject(person))

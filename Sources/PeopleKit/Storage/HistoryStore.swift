@@ -22,9 +22,13 @@ public struct HistoryItem: Sendable, Equatable, Identifiable {
     public var duration: TimeInterval?
     /// A call nobody picked up.
     public var missed: Bool
+    /// What the calendar calls an event, which every repeat of it shares.
+    public var series: String?
+    /// Nil for something that happens once.
+    public var recurrence: Recurrence?
 
     public init(id: String, channel: Channel, direction: Direction, date: Date, participants: [Identity], group: String? = nil,
-                title: String? = nil, text: String? = nil, duration: TimeInterval? = nil, missed: Bool = false) {
+                title: String? = nil, text: String? = nil, duration: TimeInterval? = nil, missed: Bool = false, series: String? = nil, recurrence: Recurrence? = nil) {
         self.id = id
         self.channel = channel
         self.direction = direction
@@ -35,6 +39,8 @@ public struct HistoryItem: Sendable, Equatable, Identifiable {
         self.text = text
         self.duration = duration
         self.missed = missed
+        self.series = series
+        self.recurrence = recurrence
     }
 
     /// Whether this is contact with one person, in either direction.
@@ -44,7 +50,7 @@ public struct HistoryItem: Sendable, Equatable, Identifiable {
 // Packs hold hundreds of thousands of these, so the names are short.
 extension HistoryItem: Codable {
     enum CodingKeys: String, CodingKey {
-        case id = "i", channel = "c", direction = "d", date = "t", participants = "p", group = "g", title = "n", text = "x", duration = "l", missed = "m"
+        case id = "i", channel = "c", direction = "d", date = "t", participants = "p", group = "g", title = "n", text = "x", duration = "l", missed = "m", series = "s", recurrence = "r"
     }
 
     public init(from decoder: Decoder) throws {
@@ -59,6 +65,8 @@ extension HistoryItem: Codable {
         text = try values.decodeIfPresent(String.self, forKey: .text)
         duration = try values.decodeIfPresent(Double.self, forKey: .duration)
         missed = try values.decodeIfPresent(Bool.self, forKey: .missed) ?? false
+        series = try values.decodeIfPresent(String.self, forKey: .series)
+        recurrence = try values.decodeIfPresent(String.self, forKey: .recurrence).map { Recurrence(rawValue: $0) ?? .other }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -73,6 +81,8 @@ extension HistoryItem: Codable {
         try values.encodeIfPresent(text, forKey: .text)
         try values.encodeIfPresent(duration, forKey: .duration)
         if missed { try values.encode(true, forKey: .missed) }
+        try values.encodeIfPresent(series, forKey: .series)
+        try values.encodeIfPresent(recurrence, forKey: .recurrence)
     }
 }
 
@@ -91,7 +101,7 @@ public final class HistoryStore: Sendable {
         try db.executeScript("""
         CREATE TABLE IF NOT EXISTS items(
             row INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel TEXT NOT NULL, direction TEXT NOT NULL, at REAL NOT NULL,
-            participants TEXT NOT NULL, grp TEXT, title TEXT, text TEXT, duration REAL, missed INTEGER NOT NULL, pack TEXT);
+            participants TEXT NOT NULL, grp TEXT, title TEXT, text TEXT, duration REAL, missed INTEGER NOT NULL, pack TEXT, series TEXT, recurrence TEXT);
         CREATE INDEX IF NOT EXISTS items_pack ON items(pack);
         CREATE INDEX IF NOT EXISTS items_at ON items(at);
         CREATE TABLE IF NOT EXISTS participants(
@@ -111,7 +121,12 @@ public final class HistoryStore: Sendable {
             INSERT INTO search(search, rowid, title, text) VALUES('delete', old.row, old.title, old.text);
             INSERT INTO search(rowid, title, text) VALUES(new.row, new.title, new.text);
         END;
+        CREATE TABLE IF NOT EXISTS answers(event TEXT NOT NULL, identity TEXT NOT NULL, there INTEGER NOT NULL, PRIMARY KEY(event, identity)) WITHOUT ROWID;
         """)
+        // Added after the first version.
+        let known = try db.columns(of: "items")
+        for column in ["series", "recurrence"] where !known.contains(column) { try db.executeScript("ALTER TABLE items ADD COLUMN \(column) TEXT") }
+        try db.executeScript("CREATE INDEX IF NOT EXISTS items_series ON items(series) WHERE series IS NOT NULL")
     }
 
     // MARK: Writing
@@ -123,7 +138,7 @@ public final class HistoryStore: Sendable {
             var changed = 0
             for item in items {
                 let existing = try db.query("SELECT row, \(Self.columns), pack FROM items WHERE id = ?", [.text(item.id)]) {
-                    (row: $0.int(0), item: Self.item($0, from: 1), pack: $0.optionalString(11))
+                    (row: $0.int(0), item: Self.item($0, from: 1), pack: $0.optionalString(13))
                 }.first
                 if let existing {
                     if existing.item == item {
@@ -191,16 +206,44 @@ public final class HistoryStore: Sendable {
     }
 
     private func insert(_ item: HistoryItem, pack: String?) throws {
-        try db.execute("INSERT INTO items(id, channel, direction, at, participants, grp, title, text, duration, missed, pack) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        try db.execute("INSERT INTO items(id, channel, direction, at, participants, grp, title, text, duration, missed, pack, series, recurrence) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
             .text(item.id), .text(item.channel.rawValue), .text(item.direction.rawValue), SQLValue(item.date),
             .text(item.participants.map(\.key).joined(separator: "\n")), SQLValue(item.group), SQLValue(item.title), SQLValue(item.text),
-            SQLValue(item.duration), SQLValue(item.missed), SQLValue(pack),
+            SQLValue(item.duration), SQLValue(item.missed), SQLValue(pack), SQLValue(item.series), SQLValue(item.recurrence?.rawValue),
         ])
-        let row = db.lastInsertedID
-        for identity in Set(item.participants) {
+        try index(item, row: db.lastInsertedID)
+    }
+
+    /// Files an item under everyone it is with.
+    private func index(_ item: HistoryItem, row: Int) throws {
+        let guests: (all: [Identity], added: Set<Identity>) = item.channel == .meeting ? try item.guests(item.answerKeys.compactMap(answer).first ?? [:]) : (item.participants, [])
+        for identity in Set(guests.all) {
             try db.execute("INSERT OR IGNORE INTO participants(identity, direct, at, item) VALUES(?, ?, ?, ?)", [
-                .text(identity.key), SQLValue(item.isDirect), SQLValue(item.date), SQLValue(row),
+                .text(identity.key), SQLValue(item.isDirect || guests.added.contains(identity)), SQLValue(item.date), SQLValue(row),
             ])
+        }
+    }
+
+    /// Nil if there is none. Every answer has a row without an identity, so that
+    /// one that changes nothing is there too.
+    private func answer(_ event: String) throws -> [Identity: Bool]? {
+        let rows = Dictionary(uniqueKeysWithValues: try db.query("SELECT identity, there FROM answers WHERE event = ?", [.text(event)]) { (Identity(key: $0.string(0)), $0.bool(1)) })
+        return rows.isEmpty ? nil : rows.filter { !$0.key.key.isEmpty }
+    }
+
+    /// Notes who is at an event, or a series, and files it under them. It may
+    /// be here before the event itself.
+    func setAnswer(_ changes: [Identity: Bool]?, for event: String) throws {
+        try db.transaction {
+            guard try answer(event) != changes else { return }
+            try db.execute("DELETE FROM answers WHERE event = ?", [.text(event)])
+            for (identity, isThere) in changes?.merging([Identity(key: ""): false], uniquingKeysWith: { $1 }) ?? [:] {
+                try db.execute("INSERT INTO answers(event, identity, there) VALUES(?, ?, ?)", [.text(event), .text(identity.key), SQLValue(isThere)])
+            }
+            for (row, item) in try db.query("SELECT row, \(Self.columns) FROM items WHERE (id = ? OR series = ?) AND channel = 'meeting'", [.text(event), .text(event)], { ($0.int(0), Self.item($0, from: 1)) }) {
+                try db.execute("DELETE FROM participants WHERE item = ?", [SQLValue(row)])
+                try index(item, row: row)
+            }
         }
     }
 
@@ -211,7 +254,7 @@ public final class HistoryStore: Sendable {
 
     // MARK: Reading
 
-    static let columns = "id, channel, direction, at, participants, grp, title, text, duration, missed"
+    static let columns = "id, channel, direction, at, participants, grp, title, text, duration, missed, series, recurrence"
 
     static func item(_ row: Row, from start: Int32 = 0) -> HistoryItem {
         HistoryItem(
@@ -219,7 +262,8 @@ public final class HistoryStore: Sendable {
             direction: .init(rawValue: row.string(start + 2)) ?? .none, date: row.date(start + 3),
             participants: row.string(start + 4).split(separator: "\n").map { Identity(key: String($0)) },
             group: row.optionalString(start + 5), title: row.optionalString(start + 6), text: row.optionalString(start + 7),
-            duration: row.optionalDouble(start + 8), missed: row.bool(start + 9)
+            duration: row.optionalDouble(start + 8), missed: row.bool(start + 9),
+            series: row.optionalString(start + 10), recurrence: row.optionalString(start + 11).map { Recurrence(rawValue: $0) ?? .other }
         )
     }
 
@@ -288,11 +332,15 @@ public final class HistoryStore: Sendable {
         }
     }
 
-    /// One-to-one history with everyone, newest first.
+    /// One-to-one history with everyone, newest first, and the large meetings
+    /// someone was added to.
     func directItems(channels: Set<Channel>, until end: Date, limit: Int) throws -> [HistoryItem] {
         let known = Self.isIn("channel", channels)
-        return try db.query("SELECT \(Self.columns) FROM items WHERE at <= ? AND grp IS NULL AND \(known.sql) ORDER BY at DESC, id LIMIT ?",
-                            [SQLValue(end)] + known.values + [SQLValue(limit)]) { Self.item($0) }
+        return try db.query("""
+        SELECT \(Self.columns) FROM items WHERE at <= ? AND \(known.sql)
+            AND (grp IS NULL OR channel = 'meeting' AND EXISTS(SELECT 1 FROM participants WHERE item = row AND direct = 1))
+        ORDER BY at DESC, id LIMIT ?
+        """, [SQLValue(end)] + known.values + [SQLValue(limit)]) { Self.item($0) }
     }
 
     /// Meetings of any size that start between two times, earliest first.

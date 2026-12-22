@@ -114,6 +114,7 @@ public struct PeopleGraph: Sendable {
     public private(set) var dismissals: [String: Date] = [:]
     public private(set) var distinct: Set<Set<EntityID>> = []
     public private(set) var exclusions: Set<String> = []
+    private(set) var events: [String: EventAnswer] = [:]
     private var root: [EntityID: EntityID] = [:]
     private var owner: [Identity: EntityID] = [:]
     private var names: [Identity: String] = [:]
@@ -127,6 +128,7 @@ public struct PeopleGraph: Sendable {
         let persons = byKind[.person] ?? []
         root = Self.roots(Dictionary(uniqueKeysWithValues: persons.map { ($0.id, $0[entity: Field.mergedInto]) }))
 
+        for (member, person) in root { owner[Identity(person: member)] = person }
         var identities: [EntityID: [(Identity, String?)]] = [:]
         for link in byKind[.link] ?? [] {
             guard let person = link[entity: Field.person], let owner = root[person] else { continue }
@@ -167,6 +169,7 @@ public struct PeopleGraph: Sendable {
             if let first = record[entity: Field.person], let second = record[entity: Field.other] { distinct.insert([first, second]) }
         }
         exclusions = Set((byKind[.exclusion] ?? []).map(\.id.name))
+        for record in byKind[.event] ?? [] { events[record.id.name] = EventAnswer(record) }
     }
 
     /// The person a record belongs to now, following merges.
@@ -178,7 +181,8 @@ public struct PeopleGraph: Sendable {
     public func name(of identity: Identity) -> String {
         [.signal, .linkedin].contains(identity.kind) ? names[identity] ?? identity.formatted : identity.formatted
     }
-    public var linkedIdentities: Set<Identity> { Set(owner.keys) }
+    /// What an invitation or an account calls someone.
+    public func givenName(of identity: Identity) -> String? { names[identity] }
     public func areDistinct(_ a: Person, _ b: Person) -> Bool {
         a.members.contains { first in b.members.contains { distinct.contains([first, $0]) } }
     }

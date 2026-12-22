@@ -56,6 +56,8 @@ public enum Export {
         struct Reminder: Encodable { var date: Date, title: String, doneAt: Date? }
         struct Item: Encodable {
             var id: String, channel: String, direction: String, date: Date, participants: [String], group: String?, title: String?, text: String?, seconds: Double?
+            /// The ids of those who were at an event.
+            var people: [String]?
         }
         var people: [Person]
         var history: [Item]
@@ -74,7 +76,8 @@ public enum Export {
         var history: [Document.Item] = []
         try store.history.forEach {
             history.append(.init(id: $0.id, channel: $0.channel.rawValue, direction: $0.direction.rawValue, date: $0.date, participants: $0.participants.map(\.key),
-                                 group: $0.group, title: $0.title, text: $0.text, seconds: $0.duration))
+                                 group: $0.group, title: $0.title, text: $0.text, seconds: $0.duration,
+                                 people: $0.channel == .meeting ? graph.people(at: $0).map(\.name) : nil))
         }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

@@ -5,17 +5,20 @@ import UniformTypeIdentifiers
 
 /// Hands an event to Calendar, which asks where to put it.
 enum CalendarFile {
-    static func open(title: String, date: Date) {
+    /// Returns what the calendar will call the event.
+    static func open(title: String, date: Date) -> String {
+        let identifier = UUID().uuidString
         let start = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
         let stamp = Date.ISO8601FormatStyle(dateSeparator: .omitted, timeSeparator: .omitted)
         let name = title.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: ",", with: "\\,").replacingOccurrences(of: ";", with: "\\;")
         let lines = [
-            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//People//EN", "BEGIN:VEVENT", "UID:\(UUID().uuidString)", "DTSTAMP:\(Date().formatted(stamp))",
+            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//People//EN", "BEGIN:VEVENT", "UID:\(identifier)", "DTSTAMP:\(Date().formatted(stamp))",
             "DTSTART:\(start.formatted(stamp))", "DTEND:\(start.addingTimeInterval(3600).formatted(stamp))", "SUMMARY:\(name)", "END:VEVENT", "END:VCALENDAR",
         ]
         let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).ics")
-        guard (try? Data((lines.joined(separator: "\r\n") + "\r\n").utf8).write(to: file)) != nil else { return }
+        guard (try? Data((lines.joined(separator: "\r\n") + "\r\n").utf8).write(to: file)) != nil else { return identifier }
         NSWorkspace.shared.open(file)
+        return identifier
     }
 }
 

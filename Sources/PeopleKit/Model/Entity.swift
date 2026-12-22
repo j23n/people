@@ -19,6 +19,8 @@ public struct EntityID: Hashable, Sendable, Codable, Comparable, CustomStringCon
         case exclusion
         /// A message sent, or a call made, from the app itself.
         case outreach
+        /// Who is at a calendar event, or at every one in a series.
+        case event
     }
 
     public let rawValue: String
@@ -115,6 +117,8 @@ public enum Field {
     public static let other = "other"
     public static let type = "type"
     public static let identity = "identity"
+    /// Set once you said who is at an event, even if that is nobody.
+    public static let settled = "settled"
 
     /// What Apple Contacts says, kept apart from what was typed in this app so
     /// the next import doesn't undo an edit.
@@ -122,5 +126,9 @@ public enum Field {
     /// What LinkedIn says, used where nothing else is known.
     public static func linkedIn(_ field: String) -> String { "linkedin." + field }
     public static func tag(_ name: String) -> String { "tag." + name }
+    /// Whether someone is at an event. Each has their own field, so that two
+    /// devices can add different people at the same time.
+    static func guest(_ identity: Identity) -> String { "guest." + identity.key }
+    static func identity(ofGuest field: String) -> Identity? { field.hasPrefix("guest.") ? Identity(key: String(field.dropFirst(6))) : nil }
     static func acknowledged(_ tombstone: String) -> String { "acknowledged." + tombstone }
 }
