@@ -1,0 +1,9 @@
+.build/
+.deps/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+App/Config/Local.xcconfig
+Packages/

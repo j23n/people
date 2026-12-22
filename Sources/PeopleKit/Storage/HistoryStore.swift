@@ -1,0 +1,258 @@
+import Foundation
+
+public enum Channel: String, Codable, Sendable, CaseIterable {
+    case message, email, signal, linkedin, phone, facetime, facetimeAudio, meeting, inPerson
+}
+
+/// One message, call, meeting or email that was imported from somewhere else.
+public struct HistoryItem: Sendable, Equatable, Identifiable {
+    public enum Direction: String, Codable, Sendable { case incoming, outgoing, none }
+
+    /// Made from the source and the source's own identifier, so that importing
+    /// the same thing twice, on any Mac, gives the same item.
+    public var id: String
+    public var channel: Channel
+    public var direction: Direction
+    public var date: Date
+    public var participants: [Identity]
+    /// Set for group chats and large meetings, which don't count as contact.
+    public var group: String?
+    public var title: String?
+    public var text: String?
+    public var duration: TimeInterval?
+    /// A call nobody picked up.
+    public var missed: Bool
+
+    public init(id: String, channel: Channel, direction: Direction, date: Date, participants: [Identity], group: String? = nil,
+                title: String? = nil, text: String? = nil, duration: TimeInterval? = nil, missed: Bool = false) {
+        self.id = id
+        self.channel = channel
+        self.direction = direction
+        self.date = date
+        self.participants = participants
+        self.group = group
+        self.title = title
+        self.text = text
+        self.duration = duration
+        self.missed = missed
+    }
+
+    /// Whether this is contact with one person, in either direction.
+    public var isDirect: Bool { group == nil && !missed }
+}
+
+// Packs hold hundreds of thousands of these, so the names are short.
+extension HistoryItem: Codable {
+    enum CodingKeys: String, CodingKey {
+        case id = "i", channel = "c", direction = "d", date = "t", participants = "p", group = "g", title = "n", text = "x", duration = "l", missed = "m"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        channel = try values.decode(Channel.self, forKey: .channel)
+        direction = try values.decode(Direction.self, forKey: .direction)
+        date = Date(timeIntervalSince1970: try values.decode(Double.self, forKey: .date))
+        participants = try values.decode([Identity].self, forKey: .participants)
+        group = try values.decodeIfPresent(String.self, forKey: .group)
+        title = try values.decodeIfPresent(String.self, forKey: .title)
+        text = try values.decodeIfPresent(String.self, forKey: .text)
+        duration = try values.decodeIfPresent(Double.self, forKey: .duration)
+        missed = try values.decodeIfPresent(Bool.self, forKey: .missed) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(channel, forKey: .channel)
+        try values.encode(direction, forKey: .direction)
+        try values.encode(date.timeIntervalSince1970, forKey: .date)
+        try values.encode(participants, forKey: .participants)
+        try values.encodeIfPresent(group, forKey: .group)
+        try values.encodeIfPresent(title, forKey: .title)
+        try values.encodeIfPresent(text, forKey: .text)
+        try values.encodeIfPresent(duration, forKey: .duration)
+        if missed { try values.encode(true, forKey: .missed) }
+    }
+}
+
+public struct SearchHit: Sendable, Identifiable, Equatable {
+    public let item: HistoryItem
+    public var id: String { item.id }
+}
+
+/// Everything imported. Only one Mac writes it, so it never conflicts, and
+/// every device keeps its own search index over it.
+public final class HistoryStore: Sendable {
+    let db: Database
+
+    init(db: Database) throws {
+        self.db = db
+        try db.executeScript("""
+        CREATE TABLE IF NOT EXISTS items(
+            row INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel TEXT NOT NULL, direction TEXT NOT NULL, at REAL NOT NULL,
+            participants TEXT NOT NULL, grp TEXT, title TEXT, text TEXT, duration REAL, missed INTEGER NOT NULL, pack TEXT);
+        CREATE INDEX IF NOT EXISTS items_pack ON items(pack);
+        CREATE INDEX IF NOT EXISTS items_at ON items(at);
+        CREATE TABLE IF NOT EXISTS participants(
+            identity TEXT NOT NULL, direct INTEGER NOT NULL, at REAL NOT NULL, item INTEGER NOT NULL,
+            PRIMARY KEY(identity, direct, at, item)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS participants_item ON participants(item);
+        CREATE TABLE IF NOT EXISTS names(identity TEXT PRIMARY KEY, name TEXT NOT NULL);
+        CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(title, text, content='items', content_rowid='row', tokenize='unicode61 remove_diacritics 2');
+        CREATE TRIGGER IF NOT EXISTS items_insert AFTER INSERT ON items BEGIN
+            INSERT INTO search(rowid, title, text) VALUES(new.row, new.title, new.text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS items_delete AFTER DELETE ON items BEGIN
+            INSERT INTO search(search, rowid, title, text) VALUES('delete', old.row, old.title, old.text);
+            DELETE FROM participants WHERE item = old.row;
+        END;
+        CREATE TRIGGER IF NOT EXISTS items_update AFTER UPDATE OF title, text ON items BEGIN
+            INSERT INTO search(search, rowid, title, text) VALUES('delete', old.row, old.title, old.text);
+            INSERT INTO search(rowid, title, text) VALUES(new.row, new.title, new.text);
+        END;
+        """)
+    }
+
+    // MARK: Writing
+
+    /// Adds or updates items. Returns how many were new or changed.
+    @discardableResult
+    public func save(_ items: [HistoryItem], pack: String? = nil) throws -> Int {
+        try db.transaction {
+            var changed = 0
+            for item in items {
+                let existing = try db.query("SELECT row, \(Self.columns), pack FROM items WHERE id = ?", [.text(item.id)]) {
+                    (row: $0.int(0), item: Self.item($0, from: 1), pack: $0.optionalString(11))
+                }.first
+                if let existing {
+                    if existing.item == item {
+                        if let pack, existing.pack != pack {
+                            try db.execute("UPDATE items SET pack = ? WHERE row = ?", [.text(pack), SQLValue(existing.row)])
+                        }
+                        continue
+                    }
+                    try db.execute("DELETE FROM items WHERE row = ?", [SQLValue(existing.row)])
+                    // The pack that held the old version has to be written again.
+                    if pack == nil, let old = existing.pack { try markPackStale(old) }
+                }
+                try insert(item, pack: pack)
+                changed += 1
+            }
+            return changed
+        }
+    }
+
+    public func delete(_ ids: some Sequence<String>) throws {
+        try db.transaction {
+            for id in ids {
+                let pack = try db.query("SELECT pack FROM items WHERE id = ?", [.text(id)]) { $0.optionalString(0) }.first
+                guard let pack else { continue }
+                if let pack { try markPackStale(pack) }
+                try db.execute("DELETE FROM items WHERE id = ?", [.text(id)])
+            }
+        }
+    }
+
+    /// Removes one-to-one history with an identity, or a whole group chat.
+    public func deleteAll(with identity: Identity) throws {
+        try delete(try db.query("SELECT i.id FROM participants p JOIN items i ON i.row = p.item WHERE p.identity = ? AND i.grp IS NULL", [.text(identity.key)]) { $0.string(0) })
+    }
+
+    public func deleteAll(inGroup group: String) throws {
+        try delete(try db.query("SELECT id FROM items WHERE grp = ?", [.text(group)]) { $0.string(0) })
+    }
+
+    /// Names that a source gave to an address, such as a meeting invitation's.
+    public func saveNames(_ names: [Identity: String]) throws {
+        try db.transaction {
+            for (identity, name) in names where !name.isEmpty && name.lowercased() != identity.value {
+                try db.execute("INSERT INTO names(identity, name) VALUES(?, ?) ON CONFLICT(identity) DO UPDATE SET name = excluded.name", [.text(identity.key), .text(name)])
+            }
+        }
+    }
+
+    private func insert(_ item: HistoryItem, pack: String?) throws {
+        try db.execute("INSERT INTO items(id, channel, direction, at, participants, grp, title, text, duration, missed, pack) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+            .text(item.id), .text(item.channel.rawValue), .text(item.direction.rawValue), SQLValue(item.date),
+            .text(item.participants.map(\.key).joined(separator: "\n")), SQLValue(item.group), SQLValue(item.title), SQLValue(item.text),
+            SQLValue(item.duration), SQLValue(item.missed), SQLValue(pack),
+        ])
+        let row = db.lastInsertedID
+        for identity in Set(item.participants) {
+            try db.execute("INSERT OR IGNORE INTO participants(identity, direct, at, item) VALUES(?, ?, ?, ?)", [
+                .text(identity.key), SQLValue(item.isDirect), SQLValue(item.date), SQLValue(row),
+            ])
+        }
+    }
+
+    /// Items without a pack are waiting to be written to one.
+    private func markPackStale(_ pack: String) throws {
+        try db.execute("UPDATE items SET pack = NULL WHERE pack = ?", [.text(pack)])
+    }
+
+    // MARK: Reading
+
+    static let columns = "id, channel, direction, at, participants, grp, title, text, duration, missed"
+
+    static func item(_ row: Row, from start: Int32 = 0) -> HistoryItem {
+        HistoryItem(
+            id: row.string(start), channel: Channel(rawValue: row.string(start + 1)) ?? .message,
+            direction: .init(rawValue: row.string(start + 2)) ?? .none, date: row.date(start + 3),
+            participants: row.string(start + 4).split(separator: "\n").map { Identity(key: String($0)) },
+            group: row.optionalString(start + 5), title: row.optionalString(start + 6), text: row.optionalString(start + 7),
+            duration: row.optionalDouble(start + 8), missed: row.bool(start + 9)
+        )
+    }
+
+    public var count: Int { get throws { try db.query("SELECT COUNT(*) FROM items") { $0.int(0) }.first ?? 0 } }
+
+    public func names() throws -> [Identity: String] {
+        Dictionary(uniqueKeysWithValues: try db.query("SELECT identity, name FROM names") { (Identity(key: $0.string(0)), $0.string(1)) })
+    }
+
+    /// The latest one-to-one contact with every identity.
+    public func latestDirect() throws -> [Identity: HistoryItem] {
+        let rows = try db.query("""
+        SELECT latest.identity, \(Self.columns.split(separator: ", ").map { "i.\($0)" }.joined(separator: ", "))
+        FROM (SELECT identity, MAX(at) AS at, item FROM participants WHERE direct = 1 GROUP BY identity) latest
+        JOIN items i ON i.row = latest.item
+        """) { (Identity(key: $0.string(0)), Self.item($0, from: 1)) }
+        return Dictionary(uniqueKeysWithValues: rows)
+    }
+
+    /// History with any of these identities, newest first.
+    public func items(with identities: [Identity], directOnly: Bool = false, before: Date? = nil, since: Date? = nil, limit: Int = 200) throws -> [HistoryItem] {
+        guard !identities.isEmpty else { return [] }
+        let marks = Array(repeating: "?", count: identities.count).joined(separator: ", ")
+        return try db.query("""
+        SELECT \(Self.columns) FROM items WHERE row IN (
+            SELECT item FROM participants WHERE identity IN (\(marks)) AND direct >= ? AND at < ? AND at >= ? ORDER BY at DESC LIMIT ?)
+        ORDER BY at DESC, id
+        """, identities.map { .text($0.key) } + [
+            SQLValue(directOnly), SQLValue(before ?? .distantFuture), SQLValue(since ?? .distantPast), SQLValue(limit),
+        ]) { Self.item($0) }
+    }
+
+    /// The last channel used with these identities, among the given ones.
+    public func lastChannel(with identities: [Identity], among channels: [Channel]) throws -> Channel? {
+        try items(with: identities, directOnly: true, limit: 100).first { channels.contains($0.channel) }?.channel
+    }
+
+    /// Finds every item containing all the words, newest first. The last word
+    /// may be unfinished, so results appear while typing.
+    public func search(_ text: String, limit: Int = 100) throws -> [SearchHit] {
+        let words = text.split { !($0.isLetter || $0.isNumber) }.map(String.init)
+        guard !words.isEmpty else { return [] }
+        let expression = words.map { "\"\($0)\"" }.joined(separator: " ") + "*"
+        return try db.query("""
+        SELECT \(Self.columns.split(separator: ", ").map { "i.\($0)" }.joined(separator: ", "))
+        FROM search JOIN items i ON i.row = search.rowid WHERE search MATCH ? ORDER BY i.at DESC LIMIT ?
+        """, [.text(expression), SQLValue(limit)]) { SearchHit(item: Self.item($0)) }
+    }
+
+    /// Every item, oldest first, for the export.
+    public func forEach(_ body: (HistoryItem) throws -> Void) throws {
+        _ = try db.query("SELECT \(Self.columns) FROM items ORDER BY at, id") { try body(Self.item($0)) }
+    }
+}

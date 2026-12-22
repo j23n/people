@@ -1,0 +1,494 @@
+import Foundation
+
+/// A row in the people list: either a person, or a number nobody has named yet.
+public struct PersonSummary: Identifiable, Sendable, Hashable {
+    public enum Subject: Hashable, Sendable {
+        case person(EntityID)
+        case unnamed(Identity)
+    }
+
+    public let id: Subject
+    public let name: String
+    public let initials: String
+    public let isWork: Bool
+    public let isPersonal: Bool
+    public let lastContact: LastContact?
+
+    /// Which of the palette's colours belongs to this person. The same on
+    /// every device, because it comes from their identifier.
+    public var colour: Int? {
+        guard case let .person(id) = id else { return nil }
+        return PersonSummary.colour(of: id)
+    }
+
+    public static let colourCount = 8
+    public static func colour(of person: EntityID) -> Int {
+        let hash = person.rawValue.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+        return Int((hash >> 32) % UInt64(colourCount))
+    }
+}
+
+/// One line in the history with a person.
+public struct TimelineEntry: Identifiable, Sendable, Hashable {
+    public enum Kind: Sendable, Hashable { case imported(Channel), note, outreach(Channel) }
+    public let id: String
+    public let kind: Kind
+    public let title: String
+    public let detail: String
+    public let date: Date
+    /// Set for entries written in this app, which can be edited or deleted.
+    public let entity: EntityID?
+}
+
+public struct SearchResults: Sendable, Equatable {
+    public struct Message: Sendable, Identifiable, Equatable {
+        public let id: String
+        public let person: PersonSummary.Subject?
+        public let name: String
+        public let detail: String
+        public let text: String
+        public let date: Date
+    }
+    public var people: [PersonSummary] = []
+    public var notes: [Message] = []
+    public var messages: [Message] = []
+    public init() {}
+}
+
+/// Everything the two apps read and change, on top of one encrypted database.
+public final class PeopleStore: Sendable {
+    public let db: Database
+    public let entities: EntityStore
+    public let history: HistoryStore
+    private let cache = Cache()
+
+    private final class Cache: @unchecked Sendable {
+        let lock = NSLock()
+        var graph: PeopleGraph?
+        var generation = 0
+        var observers: [@Sendable () -> Void] = []
+    }
+
+    /// Opens or creates the database. `key` must be 32 random bytes that stay
+    /// on this device; nil is only for tests.
+    public init(path: String, key: Data?) throws {
+        db = try Database(path: path, key: key)
+        try db.executeScript("""
+        CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS signals(item TEXT PRIMARY KEY, signal BLOB NOT NULL);
+        """)
+        let device: String
+        if let known = try db.query("SELECT value FROM settings WHERE key = 'device'", [], { $0.data(0) }).first.flatMap({ String(data: $0, encoding: .utf8) }) {
+            device = known
+        } else {
+            device = UUID().uuidString.lowercased()
+            try db.execute("INSERT INTO settings(key, value) VALUES('device', ?)", [.blob(Data(device.utf8))])
+        }
+        entities = try EntityStore(db: db, device: device)
+        history = try HistoryStore(db: db)
+    }
+
+    /// This device's name in the synced data.
+    public var device: String { entities.device }
+
+    public func setting<T: Decodable>(_ key: String, as type: T.Type = T.self) throws -> T? {
+        try db.query("SELECT value FROM settings WHERE key = ?", [.text(key)]) { try Wire.decode([T].self, from: $0.data(0)).first }.first ?? nil
+    }
+
+    public func setSetting(_ key: String, to value: (some Encodable)?) throws {
+        if let value {
+            try db.execute("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [.text(key), .blob(try Wire.encode([value]))])
+        } else {
+            try db.execute("DELETE FROM settings WHERE key = ?", [.text(key)])
+        }
+    }
+
+    // MARK: Changes
+
+    /// Calls `observer` after anything changes, on whichever thread changed it.
+    public func observe(_ observer: @escaping @Sendable () -> Void) {
+        cache.lock.withLock { cache.observers.append(observer) }
+    }
+
+    /// Drops what was worked out from the old data and tells the observers.
+    public func didChange() {
+        let observers = cache.lock.withLock {
+            cache.graph = nil
+            cache.generation += 1
+            return cache.observers
+        }
+        for observer in observers { observer() }
+    }
+
+    @discardableResult
+    func change<T>(_ body: () throws -> T) throws -> T {
+        let result = try db.transaction(body)
+        didChange()
+        return result
+    }
+
+    // MARK: Reading
+
+    public func graph() throws -> PeopleGraph {
+        let (known, generation) = cache.lock.withLock { (cache.graph, cache.generation) }
+        if let known { return known }
+        let graph = PeopleGraph(records: try entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach))
+        // A change may have landed while this was being built.
+        cache.lock.withLock { if cache.generation == generation { cache.graph = graph } }
+        return graph
+    }
+
+    public func people(now: Date = Date()) throws -> [PersonSummary] {
+        let graph = try graph()
+        let latest = try history.latestDirect()
+        let phrases = Phrases(now: now)
+        let contacts = lastContacts(graph, latest: latest, phrases: phrases)
+        var result = graph.people.values.map { summary($0, contact: contacts[$0.id]) }
+        for (identity, item) in latest where graph.owner(of: identity) == nil {
+            // Companies that text without a number, short codes and people who
+            // were only ever invited to the same meeting would swamp the list.
+            guard identity.kind != .sender, identity.kind != .phone || identity.value.hasPrefix("+"), item.channel != .meeting,
+                  !graph.exclusions.contains(identity.key) else { continue }
+            result.append(PersonSummary(id: .unnamed(identity), name: identity.formatted, initials: "?", isWork: false, isPersonal: false,
+                                        lastContact: LastContact(date: item.date, headline: phrases.headline(item), channel: item.channel)))
+        }
+        return result.sorted {
+            let (a, b) = ($0.lastContact?.date ?? .distantPast, $1.lastContact?.date ?? .distantPast)
+            return a == b ? $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending : a > b
+        }
+    }
+
+    private func summary(_ person: Person, contact: LastContact?) -> PersonSummary {
+        PersonSummary(id: .person(person.id), name: person.name, initials: person.initials, isWork: person.isWork, isPersonal: person.isPersonal, lastContact: contact)
+    }
+
+    private func lastContacts(_ graph: PeopleGraph, latest: [Identity: HistoryItem], phrases: Phrases) -> [EntityID: LastContact] {
+        graph.people.mapValues { person -> LastContact? in
+            var options = person.identities.compactMap { latest[$0] }.filter { $0.date <= phrases.now }.map {
+                LastContact(date: $0.date, headline: phrases.headline($0), channel: $0.channel)
+            }
+            options += (graph.notes[person.id] ?? []).compactMap { note in
+                note.channel.map { LastContact(date: note.date, headline: note.text.isEmpty ? $0.name : note.text, channel: $0) }
+            }
+            options += (graph.outreach[person.id] ?? []).map { LastContact(date: $0.date, headline: Self.headline($0), channel: $0.channel) }
+            return options.filter { $0.date <= phrases.now }.max { $0.date < $1.date }
+        }.compactMapValues { $0 }
+    }
+
+    public func lastContact(_ person: EntityID, now: Date = Date()) throws -> LastContact? {
+        let graph = try graph()
+        guard let person = graph.person(person) else { return nil }
+        let latest = try history.items(with: person.identities, directOnly: true, before: now, limit: 1).first
+        let known = latest.map { item in Dictionary(uniqueKeysWithValues: person.identities.prefix(1).map { ($0, item) }) } ?? [:]
+        return lastContacts(graph, latest: known, phrases: Phrases(now: now))[person.id]
+    }
+
+    private static func headline(_ outreach: Outreach) -> String {
+        switch outreach.channel {
+        case .phone, .facetime, .facetimeAudio: "Call made"
+        default: "Message sent"
+        }
+    }
+
+    public func timeline(_ subject: PersonSummary.Subject, now: Date = Date(), limit: Int = 200) throws -> [TimelineEntry] {
+        let graph = try graph()
+        let phrases = Phrases(now: now)
+        let identities: [Identity]
+        let name: String
+        var entries: [TimelineEntry] = []
+        switch subject {
+        case let .unnamed(identity):
+            identities = [identity]
+            name = identity.formatted
+        case let .person(id):
+            guard let person = graph.person(id) else { return [] }
+            identities = person.identities
+            name = person.firstName
+        }
+        let items = try history.items(with: identities, limit: limit)
+        entries += items.map {
+            TimelineEntry(id: $0.id, kind: .imported($0.channel), title: phrases.headline($0), detail: phrases.detail($0, with: name), date: $0.date, entity: nil)
+        }
+        if case let .person(id) = subject, let id = graph.resolve(id) {
+            entries += (graph.notes[id] ?? []).map { note in
+                TimelineEntry(id: note.id.rawValue, kind: .note, title: note.text.isEmpty ? note.channel?.name ?? "Note" : note.text,
+                              detail: note.channel == nil ? "Your note" : "Your note, in person", date: note.date, entity: note.id)
+            }
+            entries += (graph.outreach[id] ?? []).filter { sent in
+                // Once the Mac has imported the real thing, this has done its job.
+                !items.contains { $0.channel == sent.channel && $0.direction == .outgoing && abs($0.date.timeIntervalSince(sent.date)) < 15 * 60 }
+            }.map {
+                TimelineEntry(id: $0.id.rawValue, kind: .outreach($0.channel), title: Self.headline($0),
+                              detail: "To \(name), in \($0.channel.name)", date: $0.date, entity: $0.id)
+            }
+        }
+        return entries.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+    }
+
+    public func digest(now: Date = Date(), calendar: Calendar = .current) throws -> Digest { try nudgeEngine(now: now, calendar: calendar).digest() }
+
+    /// The nudges for one person, and when keep in touch runs out for them.
+    public func nudges(_ person: EntityID, now: Date = Date(), calendar: Calendar = .current) throws -> (current: [Nudge], due: Date?) {
+        let graph = try graph()
+        guard let person = graph.person(person) else { return ([], nil) }
+        let engine = try nudgeEngine(now: now, calendar: calendar)
+        return (engine.nudges(for: person).filter { graph.dismissals[$0.id].map { $0 <= now } ?? true }.sorted { $0.kind < $1.kind }, engine.dueDate(person))
+    }
+
+    private func nudgeEngine(now: Date, calendar: Calendar) throws -> NudgeEngine {
+        let graph = try graph()
+        let phrases = Phrases(now: now, calendar: calendar)
+        let latest = try history.latestDirect()
+        var readable: [EntityID: [(HistoryItem, MessageSignal)]] = [:]
+        for person in graph.people.values where person.readsMessages {
+            readable[person.id] = try readableItems(person, now: now).map { ($0, try signal(for: $0)) }
+        }
+        var meetings: [EntityID: HistoryItem] = [:]
+        let since = now.addingTimeInterval(-Double(NudgeEngine.planDays) * 86400)
+        for item in try recentMeetings(since: since, until: now) {
+            for identity in item.participants {
+                if let person = graph.owner(of: identity), meetings[person] == nil { meetings[person] = item }
+            }
+        }
+        return NudgeEngine(graph: graph, phrases: phrases, lastContact: lastContacts(graph, latest: latest, phrases: phrases), readable: readable, recentMeetings: meetings)
+    }
+
+    private func recentMeetings(since: Date, until: Date) throws -> [HistoryItem] {
+        try db.query("SELECT \(HistoryStore.columns) FROM items WHERE at >= ? AND at <= ? AND channel = 'meeting' AND grp IS NULL ORDER BY at DESC", [SQLValue(since), SQLValue(until)]) {
+            HistoryStore.item($0)
+        }
+    }
+
+    private func readableItems(_ person: Person, now: Date) throws -> [HistoryItem] {
+        try history.items(with: person.identities, directOnly: true, before: now, since: now.addingTimeInterval(-Double(NudgeEngine.planDays) * 86400), limit: 40)
+            .filter { [.message, .signal, .linkedin].contains($0.channel) && $0.text != nil }
+    }
+
+    private func signal(for item: HistoryItem) throws -> MessageSignal {
+        try storedSignal(item.id) ?? WordSignalReader().scan(item.text ?? "")
+    }
+
+    private func storedSignal(_ item: String) throws -> MessageSignal? {
+        try db.query("SELECT signal FROM signals WHERE item = ?", [.text(item)]) { try Wire.decode(MessageSignal.self, from: $0.data(0)) }.first
+    }
+
+    /// Reads recent messages with a better reader, such as the on-device model,
+    /// for the people this was turned on for. Results stay on this device.
+    public func readSignals(with reader: some SignalReader, now: Date = Date()) async throws {
+        var changed = false
+        for person in try graph().people.values where person.readsMessages {
+            for item in try readableItems(person, now: now).prefix(10) where try storedSignal(item.id) == nil {
+                let signal = await reader.read(item.text ?? "")
+                try db.execute("INSERT OR REPLACE INTO signals(item, signal) VALUES(?, ?)", [.text(item.id), .blob(try Wire.encode(signal))])
+                changed = true
+            }
+        }
+        if changed { didChange() }
+    }
+
+    public func reviewItems() throws -> [ReviewItem] {
+        let graph = try graph()
+        var result: [ReviewItem] = []
+        for link in try entities.records(.link) {
+            guard let versions = link.conflicts[Field.person] else { continue }
+            var seen: Set<EntityID> = []
+            let choices = versions.compactMap { version -> ReviewItem.Choice? in
+                guard let person = graph.person(version.value.string.map(EntityID.init(rawValue:))), seen.insert(person.id).inserted else { return nil }
+                return .init(person: person, device: version.device, changedAt: version.changedAt)
+            }
+            // Merging the two people settles the question as well.
+            if choices.count > 1 { result.append(.identity(Identity(key: link.id.name), choices: choices)) }
+        }
+        for record in try entities.records(.person, .note, .reminder, .relationship) {
+            guard let dispute = record.dispute else { continue }
+            let person = record.id.kind == .person ? graph.resolve(record.id) : graph.resolve(record[entity: Field.person])
+            let name = graph.person(person)?.firstName ?? "someone"
+            let title = switch record.id.kind {
+            case .note: "Keep this note about \(name)?"
+            case .reminder: "Keep this reminder about \(name)?"
+            case .relationship: "Keep this connection to \(name)?"
+            default: "Keep \(graph.person(person)?.name ?? "this person")?"
+            }
+            let preview = record[string: Field.text] ?? record[string: Field.title] ?? record[string: Field.type] ?? graph.person(person)?.name ?? ""
+            result.append(.deletion(record.id, title: title, preview: preview, dispute: dispute, person: person))
+        }
+        let unlinked = try history.names().filter { graph.owner(of: $0.key) == nil }
+        return result + Matching.candidates(in: graph, unlinked: unlinked)
+    }
+
+    public func search(_ text: String, now: Date = Date()) throws -> SearchResults {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return SearchResults() }
+        let graph = try graph()
+        let phrases = Phrases(now: now)
+        var results = SearchResults()
+        func matches(_ text: String?) -> Bool { text?.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        let digits = query.filter(\.isNumber)
+        results.people = try people(now: now).filter { summary in
+            guard case let .person(id) = summary.id, let person = graph.person(id) else { return matches(summary.name) }
+            return [person.name, person.organisation, person.jobTitle, person.address, person.howMet].contains(where: matches)
+                || person.tags.contains(where: matches)
+                || person.identities.contains { matches($0.value) || (digits.count >= 4 && $0.value.contains(digits)) }
+        }
+        results.notes = graph.notes.values.joined().filter { matches($0.text) }.sorted { $0.date > $1.date }.map {
+            .init(id: $0.id.rawValue, person: .person($0.person), name: graph.person($0.person)?.name ?? "", detail: "Note, \(phrases.short($0.date))", text: $0.text, date: $0.date)
+        }
+        results.messages = try history.search(query).map { hit in
+            let subject = hit.item.participants.first.map { identity in graph.owner(of: identity).map(PersonSummary.Subject.person) ?? .unnamed(identity) }
+            let name: String = switch subject {
+            case let .person(id): graph.person(id)?.name ?? ""
+            case let .unnamed(identity): identity.formatted
+            case nil: hit.item.title ?? "Group"
+            }
+            let source = hit.item.channel == .message ? "Text" : hit.item.channel.name
+            return .init(id: hit.id, person: subject, name: hit.item.direction == .outgoing ? "You to \(name)" : name,
+                         detail: "\(source), \(phrases.short(hit.item.date))", text: hit.item.text ?? hit.item.title ?? "", date: hit.item.date)
+        }
+        return results
+    }
+
+    // MARK: People
+
+    @discardableResult
+    public func addPerson(named name: String, identities: [Identity] = []) throws -> EntityID {
+        try change {
+            let id = EntityID.new(.person)
+            try entities.edit(id) { try $0.set(Field.name, name) }
+            for identity in identities { try entities.edit(identity.linkID) { try $0.set(Field.person, id) } }
+            return id
+        }
+    }
+
+    public func edit(_ id: EntityID, _ body: (EntityStore.Draft) throws -> Void) throws {
+        try change { _ = try entities.edit(id, body) }
+    }
+
+    public func setTag(_ tag: String, on person: EntityID, to value: Bool) throws {
+        try change {
+            // A merged person shows everyone's tags, so take it off them all.
+            for member in try graph().person(person)?.members ?? [person] {
+                let has = try entities.record(member)?[flag: Field.tag(tag)] ?? false
+                if value ? member == person : has { try entities.edit(member) { try $0.set(Field.tag(tag), to: value ? .bool(true) : nil) } }
+            }
+        }
+    }
+
+    public func link(_ identity: Identity, to person: EntityID?) throws {
+        try change { _ = try entities.edit(identity.linkID) { try $0.set(Field.person, person?.rawValue ?? "") } }
+    }
+
+    /// Joins two people. Nothing is deleted, so `separate` undoes it.
+    public func merge(_ other: EntityID, into person: EntityID) throws {
+        guard other != person, let graph = try? graph(), let target = graph.resolve(person), let source = graph.resolve(other), source != target else { return }
+        try change { _ = try entities.edit(source) { try $0.set(Field.mergedInto, target) } }
+    }
+
+    public func separate(_ member: EntityID) throws {
+        try change { _ = try entities.edit(member) { try $0.set(Field.mergedInto, to: nil) } }
+    }
+
+    public func markDistinct(_ a: EntityID, _ b: EntityID) throws {
+        let pair = [a, b].sorted()
+        try change {
+            _ = try entities.edit(EntityID(.distinct, pair.map(\.name).joined(separator: "+"))) {
+                try $0.set(Field.person, pair[0])
+                try $0.set(Field.other, pair[1])
+            }
+        }
+    }
+
+    /// Swaps in the other value of a field that two devices changed at once.
+    public func use(_ version: FieldVersion, for field: String, of person: EntityID) throws {
+        try change {
+            for member in try graph().person(person)?.members ?? [person] where try entities.record(member)?.conflicts[field] != nil {
+                try entities.edit(member) { draft in try draft.set(field, to: version.value) }
+            }
+        }
+    }
+
+    // MARK: Notes, reminders and nudges
+
+    /// `channel` records contact that no source sees, such as a coffee.
+    @discardableResult
+    public func addNote(_ text: String, about person: EntityID, on date: Date = Date(), channel: Channel? = nil) throws -> EntityID {
+        try change {
+            let id = EntityID.new(.note)
+            try entities.edit(id) {
+                try $0.set(Field.person, person)
+                try $0.setText(Field.text, text)
+                try $0.set(Field.createdAt, Date())
+                try $0.set(Field.date, date)
+                try $0.set(Field.channel, channel?.rawValue)
+            }
+            return id
+        }
+    }
+
+    public func setNote(_ id: EntityID, text: String) throws {
+        try change { _ = try entities.edit(id) { try $0.setText(Field.text, text) } }
+    }
+
+    public func delete(_ id: EntityID) throws { try change { try entities.delete(id) } }
+    public func keep(_ id: EntityID) throws { try change { try entities.keep(id) } }
+
+    @discardableResult
+    public func addReminder(_ title: String, about person: EntityID, on date: Date, source: String? = nil) throws -> EntityID {
+        try change {
+            let id = EntityID.new(.reminder)
+            try entities.edit(id) {
+                try $0.set(Field.person, person)
+                try $0.set(Field.title, title)
+                try $0.set(Field.date, date)
+                try $0.set(Field.source, source)
+            }
+            return id
+        }
+    }
+
+    public func finish(_ reminder: EntityID, at date: Date? = Date()) throws {
+        try change { _ = try entities.edit(reminder) { try $0.set(Field.doneAt, date) } }
+    }
+
+    /// Hides a nudge until a date, or for good. The next one of its kind still
+    /// appears, because it will have a different identifier.
+    public func dismiss(_ nudge: Nudge, until date: Date? = nil) throws {
+        try change { _ = try entities.edit(EntityID(.dismissal, nudge.id)) { try $0.set(Field.until, date ?? .distantFuture) } }
+    }
+
+    public func undismiss(_ nudge: Nudge) throws { try delete(EntityID(.dismissal, nudge.id)) }
+
+    public func dismissName(_ identity: Identity) throws {
+        try change { _ = try entities.edit(EntityID(.dismissal, "name:\(identity.key)")) { try $0.set(Field.until, .distantFuture as Date) } }
+    }
+
+    /// Notes that the person sent something or called, which clears nudges.
+    @discardableResult
+    public func recordOutreach(to person: EntityID, by channel: Channel, at date: Date = Date()) throws -> EntityID {
+        try change {
+            let id = EntityID.new(.outreach)
+            try entities.edit(id) {
+                try $0.set(Field.person, person)
+                try $0.set(Field.channel, channel.rawValue)
+                try $0.set(Field.date, date)
+            }
+            return id
+        }
+    }
+
+    // MARK: Leaving things out
+
+    /// Stops keeping messages with an identity and erases the ones kept so far.
+    public func exclude(_ identity: Identity) throws {
+        try change {
+            _ = try entities.edit(EntityID(.exclusion, identity.key)) { try $0.set(Field.createdAt, Date()) }
+            try history.deleteAll(with: identity)
+        }
+    }
+
+    public func include(_ identity: Identity) throws { try delete(EntityID(.exclusion, identity.key)) }
+
+    public func isExcluded(_ item: HistoryItem, by exclusions: Set<String>) -> Bool {
+        if let group = item.group { return exclusions.contains("group:\(group)") }
+        return item.participants.contains { exclusions.contains($0.key) }
+    }
+}

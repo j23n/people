@@ -1,0 +1,231 @@
+import Foundation
+
+/// A birthday, with or without the year.
+public struct Birthday: Hashable, Sendable, Codable {
+    public var year: Int?
+    public var month: Int
+    public var day: Int
+
+    public init(year: Int? = nil, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
+    /// Reads "1986-02-14" or "--02-14", the forms used in vCards.
+    public init?(_ text: String) {
+        let parts = text.replacingOccurrences(of: "--", with: "0-").split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return nil }
+        self.init(year: parts[0] > 0 ? parts[0] : nil, month: parts[1], day: parts[2])
+    }
+
+    public var text: String {
+        (year.map { String(format: "%04d", $0) } ?? "-") + String(format: "-%02d-%02d", month, day)
+    }
+
+    /// The next time it comes round, counting `date`'s own day. A 29 February
+    /// birthday falls on 1 March in other years.
+    public func next(onOrAfter date: Date, calendar: Calendar) -> Date {
+        let today = calendar.startOfDay(for: date)
+        let thisYear = calendar.component(.year, from: today)
+        for year in thisYear...(thisYear + 1) {
+            if let candidate = calendar.date(from: DateComponents(year: year, month: month, day: day)), candidate >= today { return candidate }
+        }
+        return today
+    }
+}
+
+/// One person, after everything known about them has been put together.
+public struct Person: Identifiable, Sendable, Hashable {
+    public let id: EntityID
+    /// This person and everyone merged into them.
+    public var members: [EntityID]
+    public var name: String
+    public var organisation: String?
+    public var jobTitle: String?
+    public var address: String?
+    public var birthday: Birthday?
+    public var howMet: String?
+    public var metThrough: EntityID?
+    public var tags: [String]
+    /// How many days may pass without contact. Nil means no reminders.
+    public var intervalDays: Int?
+    public var birthdayLeadDays: Int
+    /// Whether nudges may use what was said, which is off until turned on.
+    public var readsMessages: Bool
+    public var identities: [Identity]
+    public var labels: [Identity: String]
+    /// Fields that two devices changed at the same time, by field name.
+    public var conflicts: [String: [FieldVersion]]
+
+    public static let work = "work"
+    public static let personal = "personal"
+
+    public var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
+    public var isWork: Bool { tags.contains(Self.work) }
+    public var isPersonal: Bool { tags.contains(Self.personal) }
+
+    public var initials: String {
+        let words = name.split(separator: " ").filter { $0.first?.isLetter == true }
+        let letters = words.count > 1 ? [words.first, words.last].compactMap { $0?.first } : words.first.map { Array($0.prefix(2)) } ?? []
+        return letters.isEmpty ? "?" : String(letters).uppercased()
+    }
+
+    public func identities(_ kind: Identity.Kind) -> [Identity] { identities.filter { $0.kind == kind } }
+}
+
+public struct Note: Identifiable, Sendable, Hashable {
+    public let id: EntityID
+    public let person: EntityID
+    public let text: String
+    public let date: Date
+    /// Set when the note records something no source sees, such as a coffee.
+    public let channel: Channel?
+}
+
+public struct Reminder: Identifiable, Sendable, Hashable {
+    public let id: EntityID
+    public let person: EntityID
+    public let title: String
+    public let date: Date
+    public let source: String?
+    public let doneAt: Date?
+}
+
+/// A message sent or a call made from the app, kept until the Mac imports it.
+public struct Outreach: Identifiable, Sendable, Hashable {
+    public let id: EntityID
+    public let person: EntityID
+    public let channel: Channel
+    public let date: Date
+}
+
+public struct Relationship: Identifiable, Sendable, Hashable {
+    public let id: EntityID
+    public let person: EntityID
+    public let other: EntityID
+    public let type: String
+}
+
+/// People and everything that points at them, resolved from the edited records.
+/// Merges are links between records, so undoing one brings both people back.
+public struct PeopleGraph: Sendable {
+    public private(set) var people: [EntityID: Person] = [:]
+    public private(set) var notes: [EntityID: [Note]] = [:]
+    public private(set) var reminders: [EntityID: [Reminder]] = [:]
+    public private(set) var outreach: [EntityID: [Outreach]] = [:]
+    public private(set) var relationships: [EntityID: [Relationship]] = [:]
+    public private(set) var dismissals: [String: Date] = [:]
+    public private(set) var distinct: Set<Set<EntityID>> = []
+    public private(set) var exclusions: Set<String> = []
+    private var root: [EntityID: EntityID] = [:]
+    private var owner: [Identity: EntityID] = [:]
+
+    public init() {}
+
+    public init(records: [EntityRecord]) {
+        let byKind = Dictionary(grouping: records, by: { $0.id.kind })
+        let persons = byKind[.person] ?? []
+        root = Self.roots(Dictionary(uniqueKeysWithValues: persons.map { ($0.id, $0[entity: Field.mergedInto]) }))
+
+        var identities: [EntityID: [(Identity, String?)]] = [:]
+        for link in byKind[.link] ?? [] {
+            guard let person = link[entity: Field.person], let owner = root[person] else { continue }
+            let identity = Identity(key: link.id.name)
+            self.owner[identity] = owner
+            identities[owner, default: []].append((identity, link[string: Field.label]))
+        }
+        for (id, members) in Dictionary(grouping: persons, by: { root[$0.id] ?? $0.id }) {
+            people[id] = Self.person(id, members: members, identities: identities[id] ?? [])
+        }
+
+        for record in byKind[.note] ?? [] {
+            guard let person = resolve(record[entity: Field.person]) else { continue }
+            notes[person, default: []].append(Note(
+                id: record.id, person: person, text: record[string: Field.text] ?? "",
+                date: record[date: Field.date] ?? record[date: Field.createdAt] ?? .distantPast,
+                channel: record[string: Field.channel].flatMap(Channel.init(rawValue:))))
+        }
+        for record in byKind[.reminder] ?? [] {
+            guard let person = resolve(record[entity: Field.person]), let date = record[date: Field.date] else { continue }
+            reminders[person, default: []].append(Reminder(
+                id: record.id, person: person, title: record[string: Field.title] ?? "", date: date,
+                source: record[string: Field.source], doneAt: record[date: Field.doneAt]))
+        }
+        for record in byKind[.outreach] ?? [] {
+            guard let person = resolve(record[entity: Field.person]), let date = record[date: Field.date],
+                  let channel = record[string: Field.channel].flatMap(Channel.init(rawValue:)) else { continue }
+            outreach[person, default: []].append(Outreach(id: record.id, person: person, channel: channel, date: date))
+        }
+        for record in byKind[.relationship] ?? [] {
+            guard let person = resolve(record[entity: Field.person]), let other = resolve(record[entity: Field.other]) else { continue }
+            let type = record[string: Field.type] ?? ""
+            relationships[person, default: []].append(Relationship(id: record.id, person: person, other: other, type: type))
+            relationships[other, default: []].append(Relationship(id: record.id, person: other, other: person, type: type))
+        }
+        for record in byKind[.dismissal] ?? [] { dismissals[record.id.name] = record[date: Field.until] ?? .distantFuture }
+        for record in byKind[.distinct] ?? [] {
+            if let first = record[entity: Field.person], let second = record[entity: Field.other] { distinct.insert([first, second]) }
+        }
+        exclusions = Set((byKind[.exclusion] ?? []).map(\.id.name))
+    }
+
+    /// The person a record belongs to now, following merges.
+    public func resolve(_ id: EntityID?) -> EntityID? { id.flatMap { root[$0] } }
+    public func person(_ id: EntityID?) -> Person? { resolve(id).flatMap { people[$0] } }
+    public func owner(of identity: Identity) -> EntityID? { owner[identity] }
+    public var linkedIdentities: Set<Identity> { Set(owner.keys) }
+    public func areDistinct(_ a: Person, _ b: Person) -> Bool {
+        a.members.contains { first in b.members.contains { distinct.contains([first, $0]) } }
+    }
+
+    /// Follows every merge to its end. When two devices merged the same people
+    /// in opposite directions the links form a loop, and the smallest name in
+    /// it wins, so every device picks the same person.
+    static func roots(_ mergedInto: [EntityID: EntityID?]) -> [EntityID: EntityID] {
+        var result: [EntityID: EntityID] = [:]
+        for start in mergedInto.keys {
+            var path = [start]
+            var current = start
+            while let next = mergedInto[current] ?? nil, mergedInto[next] != nil {
+                if let loop = path.firstIndex(of: next) {
+                    current = path[loop...].min()!
+                    break
+                }
+                path.append(next)
+                current = next
+            }
+            result[start] = current
+        }
+        return result
+    }
+
+    private static func person(_ id: EntityID, members: [EntityRecord], identities: [(Identity, String?)]) -> Person {
+        let ordered = members.sorted { ($0.id == id ? 0 : 1, $0.id) < ($1.id == id ? 0 : 1, $1.id) }
+        // What was typed here goes before what Contacts says, and the person
+        // who was kept goes before the ones merged into them.
+        func first(_ field: String) -> String? {
+            ordered.lazy.compactMap { $0[string: field] }.first ?? ordered.lazy.compactMap { $0[string: Field.contacts(field)] }.first
+        }
+        let sorted = identities.sorted { $0.0 < $1.0 }
+        let organisation = first(Field.organisation)
+        return Person(
+            id: id, members: ordered.map(\.id),
+            name: first(Field.name) ?? organisation ?? sorted.first?.0.formatted ?? "No name",
+            organisation: organisation, jobTitle: first(Field.jobTitle), address: first(Field.address),
+            birthday: first(Field.birthday).flatMap(Birthday.init), howMet: first(Field.howMet),
+            metThrough: ordered.lazy.compactMap { $0[entity: Field.metThrough] }.first,
+            tags: Set(ordered.flatMap { record in record.fields.compactMap { $0.key.hasPrefix("tag.") && $0.value.bool == true ? String($0.key.dropFirst(4)) : nil } }).sorted(),
+            intervalDays: ordered.lazy.compactMap { $0[int: Field.intervalDays] }.first.flatMap { $0 > 0 ? $0 : nil },
+            birthdayLeadDays: ordered.lazy.compactMap { $0[int: Field.birthdayLeadDays] }.first ?? 1,
+            readsMessages: ordered.contains { $0[flag: Field.readsMessages] },
+            identities: sorted.map(\.0),
+            labels: Dictionary(sorted.compactMap { identity, label in label.map { (identity, $0) } }, uniquingKeysWith: { a, _ in a }),
+            conflicts: ordered.reduce(into: [:]) { result, record in
+                for (field, versions) in record.conflicts where !field.hasPrefix("contacts.") && !field.hasPrefix("tag.") {
+                    if result[field] == nil { result[field] = versions }
+                }
+            }
+        )
+    }
+}
