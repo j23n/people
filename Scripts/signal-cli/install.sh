@@ -3,6 +3,10 @@
 # to one from Homebrew. The app prefers it. Run it again to update: it takes the
 # version that Homebrew has, and leaves the installed one alone if that fails.
 #
+# The source has to match Homebrew's checksum. The release has to be signed with
+# the key in asamk.asc, FA10826A74907F9EC6BBB7FC2BA2CD21B5B09570. The author has
+# signed signal-cli's versions with it since at least 2018.
+#
 # This compiles only signal-cli itself. Everything it needs comes from the
 # release, so there is no need for Gradle, Rust or GraalVM.
 set -euo pipefail
@@ -24,6 +28,8 @@ main() {
     command -v brew > /dev/null || fail "Homebrew is missing. See https://brew.sh"
     brew list --versions openjdk@25 > /dev/null || brew install openjdk@25
     java="$(brew --prefix openjdk@25)/libexec/openjdk.jdk/Contents/Home"
+    # Checks signatures, and nothing else.
+    brew list --versions sequoia-sqv > /dev/null || brew install sequoia-sqv
   else
     java=${JAVA_HOME:?Set it to Java 25 or later}
   fi
@@ -37,6 +43,11 @@ main() {
   curl -fsSL "$releases/archive/refs/tags/v$version.tar.gz" -o "$work/source.tar.gz"
   echo "$checksum  $work/source.tar.gz" | shasum -a 256 -c - > /dev/null || fail "The source isn't the one Homebrew checked."
   curl -fL --progress-bar "$releases/releases/download/v$version/signal-cli-$version.tar.gz" -o "$work/release.tar.gz"
+  # The signature is added by hand, some time after the release.
+  curl -fsSL "$releases/releases/download/v$version/signal-cli-$version.tar.gz.asc" -o "$work/release.asc" \
+    || fail "Couldn't get the signature for signal-cli $version. It may not be signed yet, so try again later. What was installed stays as it is."
+  sqv --keyring "$here/asamk.asc" "$work/release.asc" "$work/release.tar.gz" > /dev/null \
+    || fail "The signature of signal-cli $version is wrong, so it may not be the real one. What was installed stays as it is."
   source="$work/source"
   mkdir "$source" "$work/release"
   tar -xzf "$work/source.tar.gz" -C "$source" --strip-components 1
@@ -51,7 +62,7 @@ main() {
   rm -rf "$new"
   mkdir -p "$new/bin"
   mv "$work/release/lib" "$new/lib"
-  cp "$here/call-events.patch" "$new/"
+  cp "$here/call-events.patch" "$here/asamk.asc" "$new/"
   cp "$0" "$new/install.sh"
   cat > "$new/bin/signal-cli" <<END
 #!/bin/sh
