@@ -113,7 +113,13 @@ public struct SignalCLI: Sendable {
         func stop() {
             lock.withLock {
                 isStopped = true
-                if hasStarted, process.isRunning { process.terminate() }
+                guard hasStarted, process.isRunning else { return }
+                process.terminate()
+            }
+            // Depending on the thread it was started from, it may never get
+            // that. Everything it was handed is on disk by then.
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { [self] in
+                lock.withLock { if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) } }
             }
         }
 

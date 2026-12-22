@@ -27,6 +27,9 @@ final class AppModel {
     let store: PeopleStore
     let engine: SyncEngine?
     let mail: MailModel
+    #if os(macOS)
+    let signal: SignalModel
+    #endif
     let isDemo: Bool
 
     private(set) var graph = PeopleGraph()
@@ -69,10 +72,14 @@ final class AppModel {
     private var reloading: Task<Void, Never>?
     private var pendingSync: Task<Void, Never>?
 
-    init(store: PeopleStore, engine: SyncEngine?, mail: MailImporter? = nil, isDemo: Bool = false) {
+    /// `folder` is where the app keeps its files.
+    init(store: PeopleStore, engine: SyncEngine?, mail: MailImporter? = nil, folder: URL? = nil, isDemo: Bool = false) {
         self.store = store
         self.engine = engine
         self.mail = MailModel(importer: mail)
+        #if os(macOS)
+        signal = SignalModel(importer: folder.map { SignalImporter(store: store, folder: $0) })
+        #endif
         self.isDemo = isDemo
     }
 
@@ -90,7 +97,7 @@ final class AppModel {
         try folder.setResourceValues(values)
         let store = try PeopleStore(path: folder.appending(path: "people.db").path, key: secrets.databaseKey())
         let engine = try objects(for: store).map { try SyncEngine(store: store, objects: $0, secrets: secrets, deviceName: deviceName, isMac: isMac) }
-        return AppModel(store: store, engine: engine, mail: try MailImporter(store: store, secrets: secrets))
+        return AppModel(store: store, engine: engine, mail: try MailImporter(store: store, secrets: secrets), folder: folder)
     }
 
     /// iCloud where the build has access to it. Debug builds without it can
@@ -263,7 +270,11 @@ final class AppModel {
         let problems = importReport?.problems ?? [:]
         // One switch allows both messages and calls.
         let onThisMac = [[ImportSource.contacts], [.messages, .calls], [.calendar]].count { $0.contains { problems[$0] == .notAllowed } }
+        #if os(macOS)
+        return onThisMac + mail.accountsNeedingYou + (signal.need == nil ? 0 : 1)
+        #else
         return onThisMac + mail.accountsNeedingYou
+        #endif
     }
 
     func lastUpdated(_ date: Date?) -> String {
@@ -283,6 +294,9 @@ final class AppModel {
         importReport = report
         importedAt = Date()
         importedSoFar = nil
+        #if os(macOS)
+        await signal.update()
+        #endif
         await readSignals()
         await sync()
         // A mailbox can take minutes the first time.

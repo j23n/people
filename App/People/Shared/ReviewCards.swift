@@ -23,12 +23,17 @@ struct ReviewCard: View {
     private func title(_ text: String) -> some View { Text(text).font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink) }
     private func explain(_ text: String) -> some View { Text(text).font(.system(size: 15)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
 
+    private func name(_ identity: Identity) -> String { model.graph.name(of: identity) }
+    private func noun(_ identity: Identity) -> String {
+        switch identity.kind { case .email: "address"; case .signal: "Signal account"; default: "number" }
+    }
+
     @ViewBuilder private func identityCard(_ identity: Identity, _ choices: [ReviewItem.Choice]) -> some View {
-        title("Whose \(identity.kind == .email ? "address" : "number") is \(identity.formatted)?")
+        title("Whose \(noun(identity)) is \(name(identity))?")
         explain("Linked to a different person on each device")
         ForEach(choices, id: \.self) { choice in
             Button {
-                model.decide(item, "\(identity.formatted) is \(choice.person.name)") { try model.store.link(identity, to: choice.person.id) }
+                model.decide(item, "\(name(identity)) is \(choice.person.name)") { try model.store.link(identity, to: choice.person.id) }
             } label: {
                 HStack(spacing: 12) {
                     Avatar(choice.person, size: 40)
@@ -38,7 +43,7 @@ struct ReviewCard: View {
                 .padding(12).background(Theme.quiet, in: .rect(cornerRadius: 14)).contentShape(.rect)
             }.buttonStyle(.plain)
         }
-        Button("Neither") { model.decide(item, "\(identity.formatted) belongs to neither") { try model.store.link(identity, to: nil) } }
+        Button("Neither") { model.decide(item, "\(name(identity)) belongs to neither") { try model.store.link(identity, to: nil) } }
             .buttonStyle(.plain).fontWeight(.semibold).underline().foregroundStyle(Theme.ink).frame(maxWidth: .infinity).padding(.vertical, 8)
     }
 
@@ -75,7 +80,7 @@ struct ReviewCard: View {
 
     private func summary(_ person: Person) -> some View {
         let last = model.people.first { $0.id == .person(person.id) }?.lastContact
-        let facts = person.identities.prefix(3).map(\.formatted) + [person.organisation, last.map { "Last spoke \(model.phrases.ago($0.date).lowercased())" }].compactMap { $0 }
+        let facts = person.identities.prefix(3).map(name) + [person.organisation, last.map { "Last spoke \(model.phrases.ago($0.date).lowercased())" }].compactMap { $0 }
         return VStack(alignment: .leading, spacing: 6) {
             Avatar(person, size: 40)
             Text(person.name).fontWeight(.semibold).foregroundStyle(Theme.ink)
@@ -85,14 +90,14 @@ struct ReviewCard: View {
     }
 
     @ViewBuilder private func knownNameCard(_ identity: Identity, _ name: String, _ person: Person) -> some View {
-        title("Does \(identity.formatted) belong to \(person.name)?")
-        explain("Called \(name) in a calendar invitation")
+        title(identity.kind == .signal ? "Is this \(person.name)?" : "Does \(self.name(identity)) belong to \(person.name)?")
+        explain(identity.kind == .email ? "Called \(name) in a calendar invitation" : "Called \(name) on Signal")
         HStack(spacing: 8) {
             Button("Yes") {
-                model.decide(item, "\(identity.formatted) is \(person.name)") { try model.store.link(identity, to: person.id) } undo: { try model.store.link(identity, to: nil) }
+                model.decide(item, "\(self.name(identity)) is \(person.name)") { try model.store.link(identity, to: person.id) } undo: { try model.store.link(identity, to: nil) }
             }.buttonStyle(.pill(.primary, fills: true))
             Button("No") {
-                model.decide(item, "\(identity.formatted) isn’t \(person.name)") { try model.store.dismissName(identity) } undo: { try model.store.undismissName(identity) }
+                model.decide(item, "\(self.name(identity)) isn’t \(person.name)") { try model.store.dismissName(identity) } undo: { try model.store.undismissName(identity) }
             }.buttonStyle(.pill(.quiet, fills: true))
         }
     }
@@ -133,7 +138,7 @@ struct UnnamedPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(identity.formatted).font(.system(size: 30, weight: .bold)).tracking(-0.8).minimumScaleFactor(0.6).textSelection(.enabled)
+                    Text(model.graph.name(of: identity)).font(.system(size: 30, weight: .bold)).tracking(-0.8).minimumScaleFactor(0.6).textSelection(.enabled)
                     HStack(spacing: 8) {
                         Button("New person") { isNaming = true }.buttonStyle(.pill(.primary, fills: true))
                         Button("Existing person") { isPicking = true }.buttonStyle(.pill(.plain, fills: true))

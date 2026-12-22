@@ -42,9 +42,9 @@ struct AddDevicePage: View {
             .background(Theme.sky, in: .rect(cornerRadius: 26))
             VStack(alignment: .leading, spacing: 16) {
                 Text("Add a device").font(.system(size: 34, weight: .bold)).tracking(-0.8)
-                step(1, "Open People on the new device")
-                step(2, "Scan this code")
-                step(3, "Approve it here")
+                NumberedStep(1, "Open People on the new device")
+                NumberedStep(2, "Scan this code")
+                NumberedStep(3, "Approve it here")
                 if isExpired {
                     Text("Code expired").foregroundStyle(Theme.muted)
                     Button("New code") { renew() }.buttonStyle(.pill())
@@ -58,13 +58,6 @@ struct AddDevicePage: View {
                 }
             }
         }
-    }
-
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(spacing: 14) {
-            Text("\(number)").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.page).frame(width: 30, height: 30).background(Theme.ink, in: .circle)
-            Text(text).fixedSize(horizontal: false, vertical: true)
-        }.accessibilityElement(children: .combine)
     }
 
     private var approval: some View {
@@ -133,13 +126,27 @@ struct AddDevicePage: View {
     }
 }
 
+struct NumberedStep: View {
+    let number: Int
+    let text: String
+    init(_ number: Int, _ text: String) { (self.number, self.text) = (number, text) }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("\(number)").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.page).frame(width: 30, height: 30).background(Theme.ink, in: .circle)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }.accessibilityElement(children: .combine)
+    }
+}
+
 struct QRCode: View {
     let content: String
+    var label = "Code for the new device to scan"
 
     var body: some View {
         if let image {
             Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
-                .accessibilityElement().accessibilityLabel("Code for the new device to scan")
+                .accessibilityElement().accessibilityLabel(label)
         }
     }
 

@@ -107,3 +107,17 @@ public struct SignalAccount: Codable, Sendable, Equatable {
     public var aci: String?
     public init(number: String?, aci: String?) { (self.number, self.aci) = (number, aci) }
 }
+
+/// What the app has from Signal.
+public struct SignalSummary: Sendable, Equatable {
+    public var count = 0
+    public var oldest: Date?
+    public var linkedAt: Date?
+    public var updatedAt: Date?
+    /// Set once Signal no longer lets this Mac read.
+    public var unlinkedAt: Date?
+
+    public init(count: Int = 0, oldest: Date? = nil, linkedAt: Date? = nil, updatedAt: Date? = nil, unlinkedAt: Date? = nil) {
+        (self.count, self.oldest, self.linkedAt, self.updatedAt, self.unlinkedAt) = (count, oldest, linkedAt, updatedAt, unlinkedAt)
+    }
+}

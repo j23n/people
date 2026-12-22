@@ -7,14 +7,20 @@ import SwiftUI
 struct AccountsPage: View {
     @Environment(AppModel.self) private var model
     @State private var mailbox: MailAccount?
+    @State private var signal: SignalPage.Place?
 
     var body: some View {
         if let mailbox {
             MailboxPage(account: mailbox) { self.mailbox = nil }
+        } else if signal != nil {
+            SignalPage(place: $signal)
         } else {
             overview
                 #if DEBUG
-                .onAppear { if UserDefaults.standard.bool(forKey: "mailbox") { mailbox = model.mail.accounts.first } }
+                .onAppear {
+                    if UserDefaults.standard.bool(forKey: "mailbox") { mailbox = model.mail.accounts.first }
+                    signal = UserDefaults.standard.string(forKey: "signal").flatMap(SignalPage.Place.init)
+                }
                 #endif
         }
     }
@@ -33,6 +39,7 @@ struct AccountsPage: View {
                         ThisMac().frame(maxWidth: .infinity)
                         VStack(spacing: 0) {
                             EmailAccounts { mailbox = $0 }
+                            SignalSection { signal = $0 }
                         }.frame(maxWidth: .infinity)
                     }
                 } else {

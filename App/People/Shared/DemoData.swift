@@ -39,6 +39,9 @@ enum DemoData {
         let others = SyncDevice(id: other.device, name: isMac ? "iPhone" : "Mac", isMac: !isMac, isThisDevice: false, importsHistory: !isMac, addedAt: date(2026, 12, isMac ? 21 : 20), lastSynced: synced)
         model.showDemo(devices: [mine, others], names: [mine.id: mine.name, others.id: others.name], history: history, syncedAt: synced)
         model.mail.showDemo(MailAccount(address: "me@example.com", server: "imap.example.com", username: "me@example.com"), MailSummary(count: 940, oldest: date(2023, 3, 3), updatedAt: synced))
+        #if os(macOS)
+        model.signal.showDemo(SignalAccount(number: "+12025550100", aci: nil), SignalSummary(count: 1206, oldest: date(2021, 5, 8), linkedAt: date(2026, 12, 20), updatedAt: synced))
+        #endif
         return model
     }
 

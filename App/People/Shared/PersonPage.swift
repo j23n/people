@@ -158,7 +158,7 @@ private struct DetailsCard: View {
                 if identity.kind == .linkedin {
                     FactRow(label: "LinkedIn", value: identity.value)
                 } else {
-                    FactRow(label: person.labels[identity]?.capitalized ?? (identity.kind == .email ? "Email" : "Phone"), value: identity.formatted)
+                    FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: model.graph.name(of: identity))
                 }
             }
             field("Home", Field.address, person.address)
@@ -175,6 +175,10 @@ private struct DetailsCard: View {
                 .buttonStyle(.plain).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
                 .padding(.horizontal, 16).padding(.vertical, 13)
         }
+    }
+
+    private static func label(_ identity: Identity) -> String {
+        switch identity.kind { case .email: "Email"; case .signal: "Signal"; default: "Phone" }
     }
 
     private func name(_ field: String) -> String {

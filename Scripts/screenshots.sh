@@ -15,6 +15,10 @@ screens=(
   "accounts|-tab accounts"
   "accounts-mailbox|-tab accounts -mailbox YES"
   "accounts-add|-tab accounts -adding YES"
+  "accounts-signal|-tab accounts -signal details"
+  "accounts-signal-link|-tab accounts -signal link"
+  "accounts-signal-history|-tab accounts -signal history"
+  "accounts-signal-install|-tab accounts -signal install"
   "sync|-tab sync"
 )
 

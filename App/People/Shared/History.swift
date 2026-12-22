@@ -201,7 +201,7 @@ struct ConversationPage: View {
     private var name: String {
         switch conversation.subject {
         case let .person(id): model.graph.person(id)?.name ?? ""
-        case let .unnamed(identity): identity.formatted
+        case let .unnamed(identity): model.graph.name(of: identity)
         }
     }
 

@@ -13,10 +13,10 @@ public struct SignalImporter: Sendable {
         public var known = 0
         /// Lines that couldn't be understood.
         public var unreadable = 0
-        public init() {}
+        public init(added: Int = 0, known: Int = 0, unreadable: Int = 0) { (self.added, self.known, self.unreadable) = (added, known, unreadable) }
     }
 
-    /// What was learned about an account. People can hide their number, and it
+    /// What was learned about someone's account. People can hide their number, and it
     /// can turn up later.
     struct Known: Codable, Equatable {
         var number: String?
@@ -43,8 +43,14 @@ public struct SignalImporter: Sendable {
     }
 
     public func account() throws -> SignalAccount? { try store.setting("signal.account") }
-    public func updatedAt() throws -> Date? { try store.setting("signal.updatedAt") }
-    public func historyImportedAt() throws -> Date? { try store.setting("signal.historyAt") }
+
+    public func summary() throws -> SignalSummary {
+        let (count, oldest) = try store.db.query("SELECT COUNT(*), MIN(at) FROM items WHERE channel = ?", [.text(Channel.signal.rawValue)]) {
+            ($0.int(0), $0.optionalDouble(1))
+        }.first ?? (0, nil)
+        return SignalSummary(count: count, oldest: oldest.map(Date.init(timeIntervalSince1970:)), linkedAt: try store.setting("signal.linkedAt"),
+                             updatedAt: try store.setting("signal.updatedAt"), unlinkedAt: try store.setting("signal.unlinkedAt"))
+    }
 
     private func known() throws -> [String: Known] { try store.setting("signal.known") ?? [:] }
 
@@ -93,13 +99,13 @@ public struct SignalImporter: Sendable {
     private func learn(_ found: [String: Known], _ known: inout [String: Known]) throws {
         var names: [Identity: String] = [:]
         for (account, new) in found {
-            let old = known[account] ?? Known()
-            let merged = Known(number: new.number ?? old.number, name: Self.trimmed(new.name) ?? old.name)
+            let old = known[account]
+            let merged = Known(number: new.number ?? old?.number, name: Self.trimmed(new.name) ?? old?.name)
             guard merged != old else { continue }
             known[account] = merged
             guard let identity = Self.identity(account, number: nil, known) else { continue }
             if let name = merged.name { names[identity] = name }
-            if old.number == nil, identity.kind == .phone { try store.replace(Identity(.signal, account), with: identity) }
+            if let old, old.number == nil, identity.kind == .phone { try store.replace(Identity(.signal, account), with: identity) }
         }
         try store.history.saveNames(names)
     }
@@ -107,6 +113,7 @@ public struct SignalImporter: Sendable {
     // MARK: Older messages
 
     /// Adds what an export has and the app doesn't. Can be repeated.
+    @discardableResult
     public func importHistory(from export: SignalExportFolder, progress: (@Sendable (Int) -> Void)? = nil) throws -> HistoryReport {
         guard let file = try? FileHandle(forReadingFrom: export.messages) else { throw SignalError.notAnExport }
         defer {
@@ -142,7 +149,6 @@ public struct SignalImporter: Sendable {
         try lines.finish(read)
         guard !isFirst else { throw SignalError.notAnExport }
         try save(&reader, &report)
-        try store.setSetting("signal.historyAt", to: Date())
         return report
     }
 
@@ -409,22 +415,39 @@ extension SignalImporter {
 
     /// Makes this Mac a linked device. `show` gets the content of the code to
     /// scan. Returns once the phone has approved it.
-    public func link(name: String, show: @escaping @Sendable (String) -> Void) async throws -> SignalAccount {
-        let tool = try tool()
-        // Whatever is left of an earlier link no longer works.
-        try forget()
+    public func link(name: String, now: Date = Date(), show: @escaping @Sendable (String) -> Void) async throws -> SignalAccount {
+        // Its own folder until it works, so that giving up changes nothing.
+        let new = dataFolder.appendingPathExtension("new"), tool = SignalCLI(executable: try tool().executable, dataFolder: new)
+        try Self.remove(new)
+        defer { try? Self.remove(new) }
         try await tool.link(name: name, show: show)
         guard let account = try await tool.accounts().first else { throw SignalError.notLinked }
+        try forget()
+        try FileManager.default.moveItem(at: new, to: dataFolder)
         try store.setSetting("signal.account", to: account)
+        try store.setSetting("signal.linkedAt", to: now)
         return account
     }
 
-    /// Stops reading. Messages that are here stay.
-    public func unlink() throws { try forget() }
+    /// Stops reading. The phone lists this Mac until it is removed there,
+    /// because signal-cli can't do that from here.
+    public func unlink(deletingMessages: Bool) throws {
+        try forget()
+        guard deletingMessages else { return }
+        try store.db.transaction {
+            try store.history.delete(try store.db.query("SELECT id FROM items WHERE channel = ?", [.text(Channel.signal.rawValue)]) { $0.string(0) })
+            for key in ["signal.known", "signal.edits"] { try store.setSetting(key, to: nil as Date?) }
+        }
+        store.didChange()
+    }
+
+    private static func remove(_ folder: URL) throws {
+        if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
+    }
 
     private func forget() throws {
-        if FileManager.default.fileExists(atPath: dataFolder.path) { try FileManager.default.removeItem(at: dataFolder) }
-        for key in ["signal.account", "signal.updatedAt", "signal.groups", "signal.peopleAt"] { try store.setSetting(key, to: nil as Date?) }
+        try Self.remove(dataFolder)
+        for key in ["account", "linkedAt", "updatedAt", "unlinkedAt", "groups", "peopleAt"] { try store.setSetting("signal.\(key)", to: nil as Date?) }
     }
 
     /// Reads what is new. `progress` gets the number of new messages so far.
@@ -434,17 +457,30 @@ extension SignalImporter {
         guard let account = try account() else { throw SignalError.notLinked }
         defer { store.didChange() }
         let counter = Counter()
-        try await tool.receive { received in
-            guard let envelope = received.envelope else { return }
-            // Each one is saved before the next is read, because Signal hands
-            // a message out only once.
-            let added = try save(envelope, me: account, now: now)
-            if added > 0 { progress?(counter.add(added)) }
+        do {
+            try await receive(tool, account, now: now) {
+                let total = counter.add($0)
+                progress?(total)
+            }
+        } catch SignalError.notLinked {
+            if try summary().unlinkedAt == nil { try store.setSetting("signal.unlinkedAt", to: now) }
+            throw SignalError.notLinked
         }
         let lastRead: Date? = try store.setting("signal.peopleAt")
         if counter.total > 0 || lastRead.map({ now.timeIntervalSince($0) > 86400 }) ?? true { try await readPeople(tool, now: now) }
         try store.setSetting("signal.updatedAt", to: now)
+        try store.setSetting("signal.unlinkedAt", to: nil as Date?)
         return counter.total
+    }
+
+    private func receive(_ tool: SignalCLI, _ account: SignalAccount, now: Date, added: @escaping @Sendable (Int) -> Void) async throws {
+        try await tool.receive { received in
+            guard let envelope = received.envelope else { return }
+            // Each one is saved before the next is read, because Signal hands
+            // a message out only once.
+            let count = try save(envelope, me: account, now: now)
+            if count > 0 { added(count) }
+        }
     }
 
     private final class Counter: @unchecked Sendable {

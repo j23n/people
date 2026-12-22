@@ -2,7 +2,7 @@
 
 A local-first app for Mac and iPhone that keeps track of the people in your life: who they are, when you last spoke, and when to get in touch.
 
-The Mac app reads Contacts, Messages, calls and calendar on that Mac, and who wrote to whom from your mailboxes. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both show the same people, one timeline per person, search across chats and notes, and reminders that clear themselves once you have been in touch.
+The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal messages. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both show the same people, one timeline per person, search across chats and notes, and reminders that clear themselves once you have been in touch.
 
 The app never writes a message for you. It opens the right place with only the recipient filled in.
 
@@ -55,12 +55,30 @@ Under Accounts, choose Add email and sign in with the IMAP server and a password
 
 The app reads the sender, recipients, date and subject of the last four years, never what an email says. It leaves out newsletters, automatic emails, drafts, spam and the trash. It opens the mailbox read-only. Passwords stay in the Keychain on that Mac.
 
+### Signal
+
+Signal has no official way for other apps to read messages. The app uses [signal-cli](https://github.com/AsamK/signal-cli), an unofficial tool that becomes one more linked device of your account. Install it first:
+
+```sh
+brew install signal-cli
+```
+
+1. Under Accounts, choose Connect and scan the code in Signal on your iPhone. New messages arrive from then on.
+2. For older messages, open Signal on the Mac and go to Settings › Chats › Export chat history. Leave Include media off, then choose the exported folder in the app. The app deletes the export afterwards, because it isn't encrypted. Messages that are already here aren't added twice.
+
+- Disappearing and view-once messages are never saved. Messages that someone deletes for everyone disappear here too.
+- The app only reads. It never sends anything through Signal.
+- Signal stops accepting versions of signal-cli after about three months. The app tells you before that. Then run `brew upgrade signal-cli`.
+- Signal unlinks a device that wasn't used for 45 days. Link it again and add a new export to fill the gap.
+- Messages you delete only for yourself stay here, and Signal calls aren't read.
+- signal-cli keeps the keys to your linked device in `~/Library/Application Support/<bundle id>/signal`, which isn't encrypted. Unlinking deletes them.
+
 ## Code
 
 | Folder | What is in it |
 | --- | --- |
 | `Sources/PeopleKit` | People, nudges, search, the encrypted database and sync |
-| `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar and email |
+| `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar, email and Signal |
 | `Sources/people-scan` | The command line check above |
 | `App` | The Mac and iPhone app |
 
@@ -74,4 +92,4 @@ Spotting questions and plans, and saying what a conversation was about, uses App
 
 ## Not here yet
 
-Signal and LinkedIn history, replying to emails in the app, Outlook accounts, and writing changes back to Apple Contacts.
+LinkedIn history, replying to emails in the app, Outlook accounts, and writing changes back to Apple Contacts.
