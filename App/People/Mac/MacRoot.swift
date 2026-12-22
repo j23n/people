@@ -8,7 +8,7 @@ struct MacRoot: View {
     @State private var place: Place? = .people(.everyone)
     @State private var selected: PersonSummary.Subject?
 
-    enum Place: Hashable { case people(PeopleFilter), review, sync }
+    enum Place: Hashable { case people(PeopleFilter), review, accounts, sync }
 
     var body: some View {
         @Bindable var model = model
@@ -21,6 +21,7 @@ struct MacRoot: View {
                 }
                 Section {
                     Text("To review").badge(model.review.count).tag(Place.review)
+                    Text("Accounts").badge(model.mail.hasProblem ? Text("!") : nil).tag(Place.accounts)
                     Text("Sync").tag(Place.sync)
                 }
             }
@@ -29,6 +30,7 @@ struct MacRoot: View {
             switch place {
             case let .people(filter): LastSpokePage(filter: filter, selected: $selected)
             case .review: ReviewPage()
+            case .accounts: AccountsPage()
             case .sync, nil: SyncPage()
             }
         }
@@ -39,6 +41,7 @@ struct MacRoot: View {
         .onAppear {
             switch UserDefaults.standard.string(forKey: "tab") {
             case "review": place = .review
+            case "accounts": place = .accounts
             case "sync": place = .sync
             default: break
             }

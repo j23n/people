@@ -26,6 +26,7 @@ final class AppModel {
 
     let store: PeopleStore
     let engine: SyncEngine?
+    let mail: MailModel
     let isDemo: Bool
 
     private(set) var graph = PeopleGraph()
@@ -68,9 +69,10 @@ final class AppModel {
     private var reloading: Task<Void, Never>?
     private var pendingSync: Task<Void, Never>?
 
-    init(store: PeopleStore, engine: SyncEngine?, isDemo: Bool = false) {
+    init(store: PeopleStore, engine: SyncEngine?, mail: MailImporter? = nil, isDemo: Bool = false) {
         self.store = store
         self.engine = engine
+        self.mail = MailModel(importer: mail)
         self.isDemo = isDemo
     }
 
@@ -88,7 +90,7 @@ final class AppModel {
         try folder.setResourceValues(values)
         let store = try PeopleStore(path: folder.appending(path: "people.db").path, key: secrets.databaseKey())
         let engine = try objects(for: store).map { try SyncEngine(store: store, objects: $0, secrets: secrets, deviceName: deviceName, isMac: isMac) }
-        return AppModel(store: store, engine: engine)
+        return AppModel(store: store, engine: engine, mail: try MailImporter(store: store, secrets: secrets))
     }
 
     /// iCloud where the build has access to it. Debug builds without it can
@@ -269,6 +271,9 @@ final class AppModel {
         importedAt = Date()
         importedSoFar = nil
         await readSignals()
+        await sync()
+        // A mailbox can take minutes the first time.
+        await mail.update()
         await sync()
     }
 

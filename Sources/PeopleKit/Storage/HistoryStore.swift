@@ -223,6 +223,14 @@ public final class HistoryStore: Sendable {
         return Dictionary(uniqueKeysWithValues: rows)
     }
 
+    /// Addresses that emails went to as well as came from.
+    func answeredByEmail() throws -> Set<Identity> {
+        Set(try db.query("""
+        SELECT p.identity FROM items i JOIN participants p ON p.item = i.row
+        WHERE i.channel = 'email' AND p.direct = 1 GROUP BY p.identity HAVING COUNT(DISTINCT i.direction) > 1
+        """) { Identity(key: $0.string(0)) })
+    }
+
     /// History with any of these identities, newest first.
     public func items(with identities: [Identity], directOnly: Bool = false, before: Date? = nil, since: Date? = nil, limit: Int = 200) throws -> [HistoryItem] {
         guard !identities.isEmpty else { return [] }

@@ -92,7 +92,7 @@ public struct Phrases: Sendable {
         case .message, .signal, .linkedin:
             let kind = switch item.channel { case .signal: "Signal message"; case .linkedin: "LinkedIn message"; default: "Text" }
             base = item.direction == .outgoing ? "\(kind) from you" : "\(kind) from \(name)"
-        case .email: base = "Email, subject only"
+        case .email: return item.direction == .outgoing ? "Email from you" : "Email from \(name)"
         case .phone, .facetime, .facetimeAudio:
             let who = item.direction == .outgoing ? "You" : name
             if item.missed { return item.direction == .outgoing ? "You called, no answer" : "\(name) called" }

@@ -2,7 +2,7 @@
 
 A local-first app for Mac and iPhone that keeps track of the people in your life: who they are, when you last spoke, and when to get in touch.
 
-The Mac app reads Contacts, Messages, calls and calendar on that Mac. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both show the same people, one timeline per person, search across chats and notes, and reminders that clear themselves once you have been in touch.
+The Mac app reads Contacts, Messages, calls and calendar on that Mac, and who wrote to whom from your mailboxes. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both show the same people, one timeline per person, search across chats and notes, and reminders that clear themselves once you have been in touch.
 
 The app never writes a message for you. It opens the right place with only the recipient filled in.
 
@@ -49,12 +49,18 @@ With iCloud on, let Xcode create the container under Signing & Capabilities the 
 
 Without a paid account you can still try sync: debug builds of the Mac app and an iPhone simulator on the same Mac exchange encrypted files through `/Users/Shared/PeopleSyncTest`.
 
+### Email
+
+Under Accounts, add an email account with its IMAP server and a password. Gmail and iCloud need an app password. The server has to offer encrypted IMAP, usually on port 993.
+
+The app reads the sender, recipients, date and subject of the last four years, never what an email says. It leaves out newsletters, automatic emails, drafts, spam and the trash. It opens the mailbox read-only. Passwords stay in the Keychain on that Mac.
+
 ## Code
 
 | Folder | What is in it |
 | --- | --- |
 | `Sources/PeopleKit` | People, nudges, search, the encrypted database and sync |
-| `Sources/PeopleImport` | Readers for Contacts, Messages, calls and calendar |
+| `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar and email |
 | `Sources/people-scan` | The command line check above |
 | `App` | The Mac and iPhone app |
 
@@ -68,4 +74,4 @@ Spotting questions and plans, and saying what a conversation was about, uses App
 
 ## Not here yet
 
-Email, Signal and LinkedIn history, replying to emails in the app, and writing changes back to Apple Contacts.
+Signal and LinkedIn history, replying to emails in the app, Outlook accounts, and writing changes back to Apple Contacts.

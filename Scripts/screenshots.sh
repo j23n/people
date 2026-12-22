@@ -12,6 +12,8 @@ screens=(
   "conversation|-tab people -person owen-10 -conversation YES"
   "search|-tab search -query harbour"
   "review|-tab review"
+  "accounts|-tab accounts"
+  "accounts-add|-tab accounts -adding YES"
   "sync|-tab sync"
 )
 
@@ -22,7 +24,7 @@ if [ "$platform" = iPhone ]; then
   xcrun simctl install "$phone" "$app"
   id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
   for screen in "${screens[@]}"; do
-    [ "${screen%%|*}" = review ] && continue
+    case ${screen%%|*} in review | accounts*) continue ;; esac
     # shellcheck disable=SC2086 # the arguments are meant to be split
     xcrun simctl launch --terminate-running-process "$phone" "$id" -demo ${screen#*|} > /dev/null
     sleep 5

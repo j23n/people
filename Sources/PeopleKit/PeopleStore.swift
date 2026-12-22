@@ -152,10 +152,13 @@ public final class PeopleStore: Sendable {
         let phrases = Phrases(now: now)
         let contacts = lastContacts(graph, latest: latest, phrases: phrases)
         var result = graph.people.values.map { summary($0, contact: contacts[$0.id]) }
+        let answered = try history.answeredByEmail()
         for (identity, item) in latest where graph.owner(of: identity) == nil {
             // Companies that text without a number, short codes and people who
             // were only ever invited to the same meeting would swamp the list.
+            // So would every shop that ever sent an email.
             guard identity.kind != .sender, identity.kind != .phone || identity.value.hasPrefix("+"), item.channel != .meeting,
+                  item.channel != .email || answered.contains(identity),
                   !graph.exclusions.contains(identity.key) else { continue }
             result.append(PersonSummary(id: .unnamed(identity), name: identity.formatted, initials: "?", isWork: false, isPersonal: false,
                                         lastContact: LastContact(date: item.date, headline: phrases.headline(item), channel: item.channel)))
