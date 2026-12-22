@@ -56,6 +56,8 @@ public struct TimelineEntry: Identifiable, Sendable, Hashable {
     public var conversation: Conversation?
     /// Set for entries written in this app, which can be edited or deleted.
     public var entity: EntityID?
+    /// Set for calendar events, whose people can be changed.
+    public var event: String?
 }
 
 /// History, newest first.
@@ -101,10 +103,9 @@ extension PeopleStore {
         var timeline = try assemble(kind, among: Array(graph.people.keys), now: now, calendar: calendar, limit: limit) { fetch in
             try history.directItems(channels: channels, until: now, limit: fetch)
         } of: { item in
-            var people: [EntityID] = []
-            for identity in item.participants { if let owner = graph.owner(of: identity), !people.contains(owner) { people.append(owner) } }
+            let people = graph.contacts(in: item)
             if let first = people.first { return (.person(first), people.compactMap { graph.person($0)?.name }.formatted(.list(type: .and, width: .narrow))) }
-            guard let identity = item.participants.first, isKnowable(identity, item.channel) else { return nil }
+            guard item.channel != .meeting, let identity = item.participants.first, isKnowable(identity, item.channel) else { return nil }
             return (.unnamed(identity), graph.name(of: identity))
         }
         // A note without contact belongs to the person, not in here.
@@ -174,7 +175,7 @@ extension PeopleStore {
     static func participant(_ subject: PersonSummary.Subject, in graph: PeopleGraph) -> (identities: [Identity], name: String)? {
         switch subject {
         case let .unnamed(identity): ([identity], graph.name(of: identity))
-        case let .person(id): graph.person(id).map { ($0.identities, $0.firstName) }
+        case let .person(id): graph.person(id).map { ($0.traces, $0.firstName) }
         }
     }
 
@@ -188,7 +189,8 @@ extension PeopleStore {
             let kind = TimelineEntry.Kind(item.channel)
             guard kind == .messages || kind == .email else {
                 let amount = item.missed ? "Missed" : item.duration.map(phrases.shortDuration) ?? Self.amount(item.channel)
-                result.append(TimelineEntry(id: item.id, subject: subject, name: name, kind: kind, amount: amount, detail: phrases.headline(item), date: item.date))
+                result.append(TimelineEntry(id: item.id, subject: subject, name: name, kind: kind, amount: amount, detail: phrases.headline(item), date: item.date,
+                                            event: item.channel == .meeting ? item.id : nil))
                 continue
             }
             talks[Key(subject: subject, kind: kind, day: phrases.calendar.startOfDay(for: item.date), group: item.group), default: (name, [])].items.append(item)

@@ -203,7 +203,7 @@ struct TwoLines: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).fontWeight(.semibold).foregroundStyle(Theme.ink)
-            Text(detail).font(.system(size: 14)).foregroundStyle(Theme.muted)
+            if !detail.isEmpty { Text(detail).font(.system(size: 14)).foregroundStyle(Theme.muted) }
         }
     }
 }

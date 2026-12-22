@@ -59,9 +59,11 @@ private struct Pages<Content: View>: View {
                     }
                 }
         }
+        .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
         .environment(navigator)
         #if DEBUG
         .onAppear {
+            navigator.event = UserDefaults.standard.string(forKey: "event").map(OpenedEvent.init)
             guard navigator.path.isEmpty, let name = UserDefaults.standard.string(forKey: "person") else { return }
             let person = PersonSummary.Subject.person(EntityID(.person, name))
             navigator.path = [.subject(person)] + (UserDefaults.standard.bool(forKey: "history") ? [.history(person)] : [])

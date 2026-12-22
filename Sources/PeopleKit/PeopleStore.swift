@@ -72,8 +72,11 @@ public final class PeopleStore: Sendable {
             device = UUID().uuidString.lowercased()
             try db.execute("INSERT INTO settings(key, value) VALUES('device', ?)", [.blob(Data(device.utf8))])
         }
-        entities = try EntityStore(db: db, device: device)
-        history = try HistoryStore(db: db)
+        let history = try HistoryStore(db: db)
+        self.history = history
+        entities = try EntityStore(db: db, device: device) { id, record in
+            try history.setAnswer(record.map { EventAnswer($0).changes }, for: id.name)
+        }
         // What was read out of a message goes when the message does.
         try db.executeScript("""
         CREATE TABLE IF NOT EXISTS topics(id TEXT PRIMARY KEY, since REAL NOT NULL, until REAL NOT NULL, count INTEGER NOT NULL, text TEXT NOT NULL);
@@ -128,7 +131,7 @@ public final class PeopleStore: Sendable {
     public func graph() throws -> PeopleGraph {
         let (known, generation) = cache.lock.withLock { (cache.graph, cache.generation) }
         if let known { return known }
-        let graph = PeopleGraph(records: try entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach), names: try history.names())
+        let graph = PeopleGraph(records: try entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach, .event), names: try history.names())
         // A change may have landed while this was being built.
         cache.lock.withLock { if cache.generation == generation { cache.graph = graph } }
         return graph
@@ -150,9 +153,10 @@ public final class PeopleStore: Sendable {
     public func unnamed(now: Date = Date()) throws -> [PersonSummary] {
         let graph = try graph()
         let phrases = Phrases(now: now)
-        let isKnowable = try knowable(graph)
+        let isKnowable = try knowable(graph), guests = try recentGuests(now: now)
         return Self.sorted(try history.latestDirect(until: now).compactMap { identity, item in
-            guard graph.owner(of: identity) == nil, isKnowable(identity, item.channel), graph.dismissals[Self.ignored(identity)] == nil else { return nil }
+            guard graph.owner(of: identity) == nil, isKnowable(identity, item.channel) || guests.contains(identity) && !graph.exclusions.contains(identity.key),
+                  graph.dismissals[Self.ignored(identity)] == nil else { return nil }
             return PersonSummary(id: .unnamed(identity), name: graph.name(of: identity), initials: "?", groups: [],
                                  lastContact: LastContact(date: item.date, headline: phrases.headline(item), channel: item.channel))
         })
@@ -183,7 +187,7 @@ public final class PeopleStore: Sendable {
 
     func lastContacts(_ graph: PeopleGraph, latest: [Identity: HistoryItem], phrases: Phrases) -> [EntityID: LastContact] {
         graph.people.mapValues { person -> LastContact? in
-            var options = person.identities.compactMap { latest[$0] }.filter { $0.date <= phrases.now }.map {
+            var options = person.traces.compactMap { latest[$0] }.filter { $0.date <= phrases.now }.map {
                 LastContact(date: $0.date, headline: phrases.headline($0), channel: $0.channel)
             }
             options += (graph.notes[person.id] ?? []).compactMap { note in
@@ -197,8 +201,8 @@ public final class PeopleStore: Sendable {
     public func lastContact(_ person: EntityID, now: Date = Date()) throws -> LastContact? {
         let graph = try graph()
         guard let person = graph.person(person) else { return nil }
-        let latest = try history.items(with: person.identities, directOnly: true, before: now, limit: 1).first
-        let known = latest.map { item in Dictionary(uniqueKeysWithValues: person.identities.prefix(1).map { ($0, item) }) } ?? [:]
+        let latest = try history.items(with: person.traces, directOnly: true, before: now, limit: 1).first
+        let known = latest.map { item in Dictionary(uniqueKeysWithValues: person.traces.prefix(1).map { ($0, item) }) } ?? [:]
         return lastContacts(graph, latest: known, phrases: Phrases(now: now))[person.id]
     }
 
@@ -230,15 +234,13 @@ public final class PeopleStore: Sendable {
         var meetings: [EntityID: HistoryItem] = [:]
         let since = now.addingTimeInterval(-Double(NudgeEngine.planDays) * 86400)
         for item in try recentMeetings(since: since, until: now) {
-            for identity in item.participants {
-                if let person = graph.owner(of: identity), meetings[person] == nil { meetings[person] = item }
-            }
+            for person in graph.contacts(in: item) where meetings[person] == nil { meetings[person] = item }
         }
         return NudgeEngine(graph: graph, phrases: phrases, lastContact: lastContacts(graph, latest: latest, phrases: phrases), readable: readable, recentMeetings: meetings)
     }
 
     private func recentMeetings(since: Date, until: Date) throws -> [HistoryItem] {
-        try db.query("SELECT \(HistoryStore.columns) FROM items WHERE at >= ? AND at <= ? AND channel = 'meeting' AND grp IS NULL ORDER BY at DESC", [SQLValue(since), SQLValue(until)]) {
+        try db.query("SELECT \(HistoryStore.columns) FROM items WHERE at >= ? AND at <= ? AND channel = 'meeting' ORDER BY at DESC", [SQLValue(since), SQLValue(until)]) {
             HistoryStore.item($0)
         }
     }
@@ -331,7 +333,7 @@ public final class PeopleStore: Sendable {
             .init(id: $0.id.rawValue, person: .person($0.person), name: graph.person($0.person)?.name ?? "", detail: "Note, \(phrases.short($0.date))", text: $0.text, date: $0.date)
         }
         results.messages = try history.search(query).map { hit in
-            let subject = hit.item.participants.first.map { identity in graph.owner(of: identity).map(PersonSummary.Subject.person) ?? .unnamed(identity) }
+            let subject = graph.guests(of: hit.item).all.first.map { identity in graph.owner(of: identity).map(PersonSummary.Subject.person) ?? .unnamed(identity) }
             let name: String = switch subject {
             case let .person(id): graph.person(id)?.name ?? ""
             case let .unnamed(identity): graph.name(of: identity)

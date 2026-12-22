@@ -16,6 +16,7 @@ enum DemoData {
     static let owen = EntityID(.person, "owen-10"), mara = EntityID(.person, "mara-2000"), tobias = EntityID(.person, "tobias-3000")
     static let ines = EntityID(.person, "ines-1000"), priya = EntityID(.person, "priya"), hanna = EntityID(.person, "hanna")
     static let samir = EntityID(.person, "samir-3000"), elise = EntityID(.person, "elise-9000"), jonas = EntityID(.person, "jonas-10")
+    static let otherHanna = EntityID(.person, "hanna-2")
 
     private static func phone(_ number: Int) -> Identity { Identity(.phone, "+12025550\(number)") }
 
@@ -69,6 +70,7 @@ enum DemoData {
         try add(ines, "Ines Cardoso", 103, ["Old flat"], days: 30, birthday: "--01-03")
         try add(priya, "Priya Raman", 104, ["Client project"], birthday: "1991-01-30", more: [Identity(.linkedin, "priya-raman")])
         try add(hanna, "Hanna Virtanen", 105, ["Climbing"], days: 42, birthday: "1988-11-09")
+        try add(otherHanna, "Hanna Keller", 109, ["Client project"])
         try add(samir, "Samir Haddad", 106, ["Client project"])
         try add(elise, "Elise Fontaine", 107, [], days: 182, birthday: "--01-19")
         try add(jonas, "Jonas Meier", 108, ["Old flat"], birthday: "1986-12-23")
@@ -103,17 +105,29 @@ enum DemoData {
         add(phone(106), .meeting, .none, date(2026, 9, 18, 11), title: "Contract handover", minutes: 60)
         add(phone(107), .facetime, .incoming, date(2026, 5, 12, 20), minutes: 31)
         add(phone(101), .signal, .incoming, date(2026, 12, 10, 19), "Found two seats by the window")
+        /// Who is there isn't in the calendar.
+        func event(_ id: String, _ title: String, _ at: Date, _ place: String? = nil, minutes: Double, with people: [Identity] = [], _ recurrence: Recurrence? = nil) {
+            items.append(HistoryItem(id: id, channel: .meeting, direction: .none, date: at, participants: people, title: title, text: place, duration: minutes * 60,
+                                     series: String(id.prefix { $0 != "-" }), recurrence: recurrence))
+        }
+        event("dinner", "Dinner", date(2026, 12, 19, 19, 30), "Trattoria Sole", minutes: 150)
+        event("priya", "Call with Priya", date(2026, 12, 18, 10), minutes: 30)
+        event("choir-16", "Choir", date(2026, 12, 16, 17), "Town hall", minutes: 90, .weekday)
+        event("interview", "Interview", date(2026, 12, 17, 11), minutes: 45, with: [Identity(.email, "k.brandt@example.org")])
         // Still to come.
+        event("coffee", "Coffee with Hanna", date(2026, 12, 22, 15, 30), "Harbour café", minutes: 45)
+        event("choir-23", "Choir", date(2026, 12, 23, 17), "Town hall", minutes: 90, .weekday)
+        event("walk", "Walk with Elise", date(2026, 12, 26, 11), "City park", minutes: 90)
         add(phone(103), .meeting, .none, date(2026, 12, 22, 12, 30), "Café Linde", title: "Lunch with Ines", minutes: 60)
         add(phone(101), .meeting, .none, date(2026, 12, 22, 18), "Central station", title: "Train with Mara", minutes: 90)
         add(phone(108), .meeting, .none, date(2026, 12, 23, 19), "14 Garden Row", title: "Dinner at Jonas’s", minutes: 180)
         add(phone(105), .meeting, .none, date(2026, 12, 24, 15), title: "Call Hanna", minutes: 30)
-        add(phone(107), .meeting, .none, date(2026, 12, 26, 11), title: "Walk with Elise", minutes: 120)
         add(phone(102), .meeting, .none, date(2026, 12, 28, 9, 30), title: "Planning", minutes: 60)
         add(phone(104), .meeting, .none, date(2026, 12, 28, 14), title: "Review", minutes: 45)
         let talk = ["Did you two get home alright?", "Yes, just in time for dinner", "My legs hurt", "Mine too. Next time the short loop", "Any news on the flat?", "Two viewings this week, one by the canal", "Fingers crossed"]
         for (index, line) in talk.enumerated() { add(phone(116), .message, index.isMultiple(of: 2) ? .outgoing : .incoming, date(2026, 11, 30, 9, index * 4), line) }
         _ = try store.history.save(items)
+        try store.history.saveNames([Identity(.email, "k.brandt@example.org"): "Katrin Brandt"])
         // The on-device model would find this.
         if let lunch = items.first(where: { $0.text == "Lunch in January?" }) {
             try store.saveSignal(MessageSignal(asksForAnswer: true, plan: .init(activity: "lunch", time: "January")), for: lunch.id)

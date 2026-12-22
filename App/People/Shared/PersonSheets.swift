@@ -38,7 +38,10 @@ struct PersonSheets: ViewModifier {
             #if os(iOS)
             case let .writeMessage(identity): MessageComposer(to: identity) { sent in finish(sent, .message) }.ignoresSafeArea()
             case let .writeEmail(identity): MailComposer(to: identity) { sent in finish(sent, .email) }.ignoresSafeArea()
-            case let .event(date): EventEditor(person: person, date: date) { self.sheet = nil }.ignoresSafeArea()
+            case let .event(date): EventEditor(person: person, date: date) { identifier in
+                self.sheet = nil
+                if let identifier { model.perform { try model.store.linkNewEvent(identifier, to: person.id) } }
+            }.ignoresSafeArea()
             #endif
             }
         }
@@ -204,7 +207,8 @@ struct PlanEditor: View {
                 #if os(iOS)
                 sheet = .event(date)
                 #else
-                CalendarFile.open(title: person.name, date: date)
+                let identifier = CalendarFile.open(title: person.name, date: date)
+                model.perform { try model.store.linkNewEvent(identifier, to: person.id) }
                 sheet = nil
                 #endif
             }

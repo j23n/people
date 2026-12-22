@@ -51,8 +51,13 @@ public final class EntityStore: @unchecked Sendable {
         set { actorLock.withLock { _device = newValue } }
     }
 
-    init(db: Database, device: String) throws {
+    /// Told about every event that changes, whichever device changed it, and
+    /// about nil when it is deleted.
+    private let onEvent: @Sendable (EntityID, EntityRecord?) throws -> Void
+
+    init(db: Database, device: String, onEvent: @escaping @Sendable (EntityID, EntityRecord?) throws -> Void = { _, _ in }) throws {
         self.db = db
+        self.onEvent = onEvent
         _device = device
         try db.executeScript("""
         CREATE TABLE IF NOT EXISTS entities(id TEXT PRIMARY KEY, kind TEXT NOT NULL, doc BLOB NOT NULL, record BLOB NOT NULL, live INTEGER NOT NULL);
@@ -220,7 +225,7 @@ public final class EntityStore: @unchecked Sendable {
                 // Both sides still being heads means neither edit knew the other.
                 let after = document.heads()
                 guard !before.isEmpty, before.isSubset(of: after), after != before, let record,
-                      operation.entity.kind != .link else { continue }
+                      ![.link, .event].contains(operation.entity.kind) else { continue }
                 let fresh = Set(record.conflicts.keys).subtracting(conflictsBefore).sorted()
                 for field in fresh.isEmpty ? [nil] : fresh.map(Optional.some) {
                     try db.execute("INSERT INTO settled(entity, field, outcome, device, at) VALUES(?, ?, ?, ?, ?)", [
@@ -308,6 +313,7 @@ public final class EntityStore: @unchecked Sendable {
     }
 
     private func erase(_ id: EntityID) throws {
+        if id.kind == .event { try onEvent(id, nil) }
         for (table, column) in [("entities", "id"), ("tombstones", "entity"), ("settled", "entity")] {
             try db.execute("DELETE FROM \(table) WHERE \(column) = ?", [.text(id.rawValue)])
         }
@@ -399,6 +405,7 @@ public final class EntityStore: @unchecked Sendable {
         INSERT INTO entities(id, kind, doc, record, live) VALUES(?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET doc = excluded.doc, record = excluded.record, live = excluded.live
         """, [.text(id.rawValue), .text(id.kind?.rawValue ?? ""), .blob(document.save()), .blob(try Wire.encode(record)), SQLValue(live)])
+        if id.kind == .event { try onEvent(id, live ? record : nil) }
         return live ? record : nil
     }
 

@@ -141,6 +141,17 @@ struct ImporterTests {
         #expect(try store.history.search("space").count == 1)
     }
 
+    /// Versions of the app before this one didn't keep events without guests.
+    @Test func readsTheWholeCalendarAgainAfterAnUpdate() throws {
+        final class Starts: @unchecked Sendable { var dates: [Date] = [] }
+        let starts = Starts()
+        let importer = Importer(store: store, region: "DE", messagesPath: messages.path, callsPath: callsPath, contacts: { [] },
+                                meetings: { start, _ in starts.dates.append(start); return ImportedMeetings(items: [], names: [:]) })
+        try store.setSetting("import.calendarAt", to: now)
+        for _ in 1...2 { _ = importer.run(now: now) }
+        #expect(starts.dates.map { now.timeIntervalSince($0) > 3 * 365 * 86400 } == [true, false])
+    }
+
     @Test func readsCalls() throws {
         let calls = try CallsReader(path: callsPath, region: "DE").calls()
         #expect(calls.map(\.channel) == [.phone, .phone, .facetimeAudio])

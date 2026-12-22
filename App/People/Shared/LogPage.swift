@@ -56,7 +56,9 @@ struct LogRow: View {
     @State private var topics: String?
 
     var body: some View {
-        Button { navigator.open(.subject(entry.subject)) } label: {
+        Button {
+            if let event = entry.event { navigator.event = OpenedEvent(id: event) } else { navigator.open(.subject(entry.subject)) }
+        } label: {
             HStack(alignment: .top, spacing: 12) {
                 avatar
                 VStack(alignment: .leading, spacing: 2) {

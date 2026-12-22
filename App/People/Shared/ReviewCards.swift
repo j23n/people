@@ -147,7 +147,7 @@ struct ConflictsPage: View {
     }
 }
 
-/// People without a name, and people who may be the same.
+/// Events without people, people without a name, and people who may be the same.
 struct ReviewPage: View {
     @Environment(AppModel.self) private var model
 
@@ -156,6 +156,7 @@ struct ReviewPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 PageTitle(title: model.toReview == 0 ? "To review" : "\(model.toReview) to review")
                 if model.toReview == 0 { Text("You’re all done!").foregroundStyle(Theme.muted).padding(4).padding(.top, 10) }
+                if !model.openEvents.isEmpty { EventQuestions(events: model.openEvents) }
                 matches
                 unnamed
                 DecisionList()
@@ -226,8 +227,8 @@ private struct NamingForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // People on LinkedIn go by their full names.
-            PersonField(text: identity.kind == .linkedin ? model.graph.name(of: identity) : "", pick: link, add: add)
+            // LinkedIn and invitations have full names.
+            PersonField(text: [.linkedin, .email].contains(identity.kind) ? model.graph.givenName(of: identity) ?? "" : "", pick: link, add: add)
             Button("Ignore", action: ignore).buttonStyle(.pill(.quiet, fills: true))
         }
     }

@@ -77,7 +77,6 @@ enum AppleCalendar {
     static func read(from start: Date, to end: Date) throws -> ImportedMeetings {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { throw ImportProblem.notAllowed }
         let store = EKEventStore()
-        let now = Date()
         var result = ImportedMeetings(items: [], names: [:])
         // EventKit looks at no more than four years at once.
         var from = start
@@ -94,21 +93,32 @@ enum AppleCalendar {
                     guard person.url.scheme?.lowercased() == "mailto", let identity = Identity(person.url.absoluteString.removingPercentEncoding ?? "", region: "DE") else { return nil }
                     return (identity, person.name)
                 }
-                // Alone, it says nothing about contact, but it is still part of the
-                // days ahead.
-                guard !people.isEmpty || event.endDate > now else { continue }
                 for case let (identity, name?) in people { result.names[identity] = name }
-                let id = StableID.make("calendar", event.calendarItemExternalIdentifier ?? event.eventIdentifier ?? "", String(Int(event.occurrenceDate.timeIntervalSince1970)))
+                let identifier = event.calendarItemExternalIdentifier ?? event.eventIdentifier ?? ""
+                let id = StableID.make("calendar", identifier, String(Int(event.occurrenceDate.timeIntervalSince1970)))
                 result.items.append(HistoryItem(
                     id: id, channel: .meeting, direction: .none, date: event.startDate, participants: people.map(\.0),
                     group: people.count > largeMeeting ? "event:\(id)" : nil, title: event.title,
                     text: event.location.flatMap { $0.isEmpty ? nil : $0.replacingOccurrences(of: "\n", with: ", ") },
-                    duration: event.isAllDay ? nil : event.endDate.timeIntervalSince(event.startDate)
+                    duration: event.isAllDay ? nil : event.endDate.timeIntervalSince(event.startDate),
+                    series: identifier.isEmpty ? nil : StableID.make("calendar", identifier), recurrence: recurrence(of: event)
                 ))
             }
             from = to
         }
         return result
+    }
+
+    private static func recurrence(of event: EKEvent) -> Recurrence? {
+        guard event.hasRecurrenceRules || event.isDetached else { return nil }
+        guard let rule = event.recurrenceRules?.first, rule.interval == 1 else { return .other }
+        return switch rule.frequency {
+        case .daily: .daily
+        case .weekly: (rule.daysOfTheWeek?.count ?? 1) > 1 ? .weekly : .weekday
+        case .monthly: .monthly
+        case .yearly: .yearly
+        @unknown default: .other
+        }
     }
 }
 #endif

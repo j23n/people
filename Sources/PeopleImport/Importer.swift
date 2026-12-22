@@ -44,6 +44,8 @@ public struct Importer: Sendable {
     static let calendarOverlap: TimeInterval = 30 * 86400
     /// How far ahead events are read, so the iPhone has them while offline.
     static let calendarAhead: TimeInterval = 30 * 86400
+    /// Goes up when more is read from every event, so that old ones are read again.
+    static let calendarVersion = 2
 
     init(store: PeopleStore, region: String, messagesPath: String, callsPath: String,
          contacts: @escaping @Sendable () throws -> [ImportedContact],
@@ -110,7 +112,8 @@ public struct Importer: Sendable {
     }
 
     private func importMeetings(now: Date, _ report: inout ImportReport) throws {
-        let last: Date? = try store.setting("import.calendarAt")
+        let version: Int = try store.setting("import.calendarVersion") ?? 1
+        let last: Date? = version < Self.calendarVersion ? nil : try store.setting("import.calendarAt")
         let start = last?.addingTimeInterval(-Self.calendarOverlap)
             ?? Calendar.current.date(byAdding: .year, value: -Self.firstCalendarYears, to: now) ?? now
         let end = now.addingTimeInterval(Self.calendarAhead)
@@ -123,5 +126,6 @@ public struct Importer: Sendable {
         let stored = try store.db.query("SELECT id FROM items WHERE channel = 'meeting' AND at >= ? AND at <= ?", [SQLValue(start), SQLValue(end)]) { $0.string(0) }
         try store.history.delete(stored.filter { !ids.contains($0) })
         try store.setSetting("import.calendarAt", to: now)
+        try store.setSetting("import.calendarVersion", to: Self.calendarVersion)
     }
 }

@@ -20,6 +20,7 @@ final class Navigator {
     var place: Place? = .today { didSet { if place != oldValue { history = nil } } }
     /// Shown beside the list of people, or beside the ones to review.
     var selected: PersonSummary.Subject?
+    var event: OpenedEvent?
     var history: PersonSummary.Subject?
 
     func open(_ route: Route) {
@@ -43,6 +44,7 @@ final class Navigator {
 @Observable
 final class Navigator {
     var path: [Route] = []
+    var event: OpenedEvent?
 
     func open(_ route: Route) { path.append(route) }
     /// Goes from a number to the person it turned out to be.

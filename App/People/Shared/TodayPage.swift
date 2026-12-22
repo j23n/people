@@ -48,6 +48,7 @@ struct TodayPage: View {
         .background { if let person = model.graph.person(acting) { Color.clear.modifier(PersonSheets(sheet: $sheet, person: person)) } }
     }
 
+    private func open(_ event: Event) { navigator.event = OpenedEvent(id: event.id) }
     private func hue(_ event: Event) -> Hue? { event.people.first.map(Theme.hue) }
     private func firstName(_ birthday: UpcomingBirthday) -> String { model.graph.person(birthday.person)?.firstName ?? birthday.name }
     private func names(_ event: Event) -> String { event.people.compactMap { model.graph.person($0)?.firstName }.formatted(.list(type: .and, width: .narrow)) }
@@ -61,9 +62,14 @@ struct TodayPage: View {
             SectionTitle("Events")
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10, alignment: .top), GridItem(.flexible(), spacing: 10, alignment: .top)], spacing: 10) {
                 ForEach(events) { event in
-                    if let person = event.people.first {
-                        Button { navigator.open(.person(person)) } label: { card(event) }.buttonStyle(.plain)
-                    } else { card(event) }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Button { open(event) } label: { card(event) }.buttonStyle(.plain)
+                        EventQuestion(event: event)
+                    }
+                    .foregroundStyle(hue(event)?.ink ?? Theme.ink)
+                    .padding(18)
+                    .onCard(hue(event)?.tint ?? Theme.card, radius: 22, hasShadow: hue(event) == nil)
+                    .overlay { if event.isOpen { outline(22) } }
                 }
             }
         }
@@ -75,7 +81,7 @@ struct TodayPage: View {
             HStack {
                 Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).font(.system(size: 24, weight: .bold)).tracking(-0.2)
                 Spacer()
-                if let person { Avatar(person, size: 36) }
+                if let person { Avatar(person, size: 36) } else if event.isOpen { NobodyYet(size: 36) }
             }.frame(minHeight: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(event.title).font(.system(size: 17, weight: .bold)).lineLimit(2)
@@ -91,12 +97,23 @@ struct TodayPage: View {
                     .font(.system(size: 14))
                     .padding(.top, 4)
                 }
+            } else if event.isOpen, event.suggestions.isEmpty {
+                Text("Add people").font(.system(size: 14, weight: .semibold))
             }
         }
-        .foregroundStyle(hue(event)?.ink ?? Theme.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .onCard(hue(event)?.tint ?? Theme.card, radius: 22, hasShadow: hue(event) == nil)
+        .contentShape(.rect)
+    }
+
+    /// Around events that nobody has been linked to.
+    private func outline(_ radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.muted, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).allowsHitTesting(false)
+    }
+
+    /// "Mara and Jonas", "Elise?" or "Add people"
+    private func who(_ event: Event) -> String {
+        guard event.isOpen else { return names(event) }
+        return event.suggestions.first.flatMap { model.graph.person($0.first) }.map { "\($0.firstName)?" } ?? "Add people"
     }
 
     @ViewBuilder private var week: some View {
@@ -111,10 +128,10 @@ struct TodayPage: View {
                         Text("\(Calendar.current.component(.day, from: day))").font(.system(size: 19, weight: .bold))
                     }.padding(.horizontal, 6).padding(.bottom, 4).accessibilityElement(children: .combine)
                     ForEach(model.agenda.birthdays.filter { Calendar.current.isDate($0.date, inSameDayAs: day) }) { birthday in
-                        chip("Birthday", firstName(birthday) + (birthday.age.map { " \($0)" } ?? ""), Theme.hue(birthday.person), birthday.person)
+                        chip("Birthday", firstName(birthday) + (birthday.age.map { " \($0)" } ?? ""), Theme.hue(birthday.person)) { navigator.open(.person(birthday.person)) }
                     }
                     ForEach(model.agenda.events.filter { Calendar.current.isDate($0.date, inSameDayAs: day) }) { event in
-                        chip((event.isAllDay ? "" : model.phrases.time(event.date) + " ") + event.title, names(event), hue(event), event.people.first)
+                        chip((event.isAllDay ? "" : model.phrases.time(event.date) + " ") + event.title, who(event), hue(event), isOpen: event.isOpen) { open(event) }
                     }
                 }
                 .padding(5).padding(.vertical, 6)
@@ -126,8 +143,8 @@ struct TodayPage: View {
         .onCard()
     }
 
-    private func chip(_ title: String, _ detail: String, _ hue: Hue?, _ person: EntityID?) -> some View {
-        Button { if let person { navigator.open(.person(person)) } } label: {
+    private func chip(_ title: String, _ detail: String, _ hue: Hue?, isOpen: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).fontWeight(.semibold).lineLimit(3)
                 if !detail.isEmpty { Text(detail).lineLimit(1) }
@@ -135,7 +152,8 @@ struct TodayPage: View {
             .font(.system(size: 12)).foregroundStyle(hue?.ink ?? Theme.ink)
             .padding(.horizontal, 7).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(hue?.tint ?? Theme.quiet, in: .rect(cornerRadius: 11))
+            .background(hue?.tint ?? (isOpen ? Theme.card : Theme.quiet), in: .rect(cornerRadius: 11))
+            .overlay { if isOpen { outline(11) } }
             .contentShape(.rect)
         }.buttonStyle(.plain).help(title)
     }
@@ -211,9 +229,10 @@ struct TodayPage: View {
             SectionTitle("Events")
             Card {
                 ForEach(events) { event in
-                    if let person = event.people.first {
-                        Button { navigator.open(.person(person)) } label: { row(event) }.buttonStyle(.plain)
-                    } else { row(event) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Button { open(event) } label: { row(event) }.buttonStyle(.plain)
+                        if !event.suggestions.isEmpty { EventQuestion(event: event).foregroundStyle(Theme.ink).padding(.horizontal, 14).padding(.bottom, 10) }
+                    }
                 }
             }
         }
@@ -221,10 +240,10 @@ struct TodayPage: View {
 
     private func row(_ event: Event) -> some View {
         HStack(spacing: 12) {
-            if let person = model.graph.person(event.people.first) { Avatar(person) } else {
+            if let person = model.graph.person(event.people.first) { Avatar(person) } else if event.isOpen { NobodyYet() } else {
                 Image(systemName: "calendar").frame(width: 44, height: 44).background(Hue.grey.tint, in: .circle).foregroundStyle(Hue.grey.ink).accessibilityHidden(true)
             }
-            TwoLines(title: event.title, detail: event.place ?? names(event)).lineLimit(1)
+            TwoLines(title: event.title, detail: event.place ?? (event.isOpen && event.suggestions.isEmpty ? "Add people" : names(event))).lineLimit(1)
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).fontWeight(.semibold).foregroundStyle(Theme.ink)

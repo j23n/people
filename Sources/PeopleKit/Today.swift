@@ -1,21 +1,5 @@
 import Foundation
 
-/// Something in the calendar.
-public struct Event: Identifiable, Sendable, Hashable {
-    public let id: String
-    public let title: String
-    public let place: String?
-    public let date: Date
-    public let end: Date?
-    public let isAllDay: Bool
-    /// The people you know who are invited.
-    public let people: [EntityID]
-    /// The last contact with the first of them before it.
-    public let lastContact: LastContact?
-    /// The latest note about the first of them.
-    public let note: String?
-}
-
 public struct UpcomingBirthday: Identifiable, Sendable, Hashable {
     public let person: EntityID
     public let name: String
@@ -45,13 +29,7 @@ extension PeopleStore {
         let end = calendar.date(byAdding: .day, value: Self.agendaDays, to: today) ?? today
         let contacts = lastContacts(graph, latest: try history.latestDirect(until: now), phrases: Phrases(now: now, calendar: calendar))
         var agenda = Agenda()
-        agenda.events = try history.meetings(from: today, before: end).map { item in
-            var people: [EntityID] = []
-            for identity in item.participants { if let owner = graph.owner(of: identity), !people.contains(owner) { people.append(owner) } }
-            return Event(id: item.id, title: item.title ?? "Meeting", place: item.text, date: item.date, end: item.duration.map(item.date.addingTimeInterval),
-                         isAllDay: item.duration == nil, people: people, lastContact: people.first.flatMap { contacts[$0] },
-                         note: people.first.flatMap { graph.notes[$0]?.filter { !$0.text.isEmpty }.max { $0.date < $1.date }?.text })
-        }
+        agenda.events = events(try history.meetings(from: today, before: end), graph, contacts: contacts)
         agenda.birthdays = graph.people.values.compactMap { person in
             person.birthday.map { birthday in
                 let date = birthday.next(onOrAfter: now, calendar: calendar)

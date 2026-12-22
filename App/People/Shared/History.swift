@@ -85,6 +85,7 @@ private struct HistoryRow: View {
     @Binding var isOpen: Bool
     @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
     @State private var topics: String?
     @State private var messages: [ConversationMessage] = []
 
@@ -96,6 +97,8 @@ private struct HistoryRow: View {
                 Button { isOpen.toggle() } label: { row }.buttonStyle(.plain).accessibilityValue(isOpen ? "Open" : "Closed")
             } else if let entity = entry.entity, entity.kind == .note {
                 Button { sheet = .note(entity) } label: { row }.buttonStyle(.plain)
+            } else if let event = entry.event {
+                Button { navigator.event = OpenedEvent(id: event) } label: { row }.buttonStyle(.plain)
             } else { row }
             if isOpen, entry.conversation != nil { transcript }
         }

@@ -42,6 +42,8 @@ final class AppModel {
     private(set) var digest = Digest()
     private(set) var agenda = Agenda()
     private var allUnnamed: [PersonSummary] = []
+    /// Events that are over and still need to hear who was there.
+    private(set) var openEvents: [Event] = []
     private var openReview: [ReviewItem] = []
     var review: [ReviewItem] { reopened + openReview.filter { item in !reopened.contains { $0.id == item.id } } }
     /// Conflicts between devices are under Sync, and everything else is under To review.
@@ -52,7 +54,7 @@ final class AppModel {
         let guessed = Set(matches.compactMap { if case let .knownName(identity, _, _) = $0 { PersonSummary.Subject.unnamed(identity) } else { nil } })
         return allUnnamed.filter { !guessed.contains($0.id) }
     }
-    var toReview: Int { matches.count + unnamed.count }
+    var toReview: Int { matches.count + unnamed.count + openEvents.count }
     private(set) var settled: [SettledChange] = []
     private(set) var waitingEdits = 0
     /// Goes up whenever anything above changes.
@@ -204,11 +206,11 @@ final class AppModel {
             do {
                 let result = try await Task.detached {
                     let people = try store.people(now: now)
-                    return (try store.graph(), people, LetterSection.sections(people), try store.ways(now: now), try store.unnamed(now: now),
+                    return (try store.graph(), people, LetterSection.sections(people), try store.ways(now: now), try store.unnamed(now: now), try store.openEvents(now: now),
                             try store.digest(now: now), try store.agenda(now: now), try store.reviewItems(),
                             try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)), try store.entities.waitingEdits)
                 }.value
-                (graph, people, letters, waysToReach, allUnnamed, digest, agenda, openReview, settled, waitingEdits) = result
+                (graph, people, letters, waysToReach, allUnnamed, openEvents, digest, agenda, openReview, settled, waitingEdits) = result
                 loadedAt = now
                 revision += 1
                 #if os(iOS)
@@ -254,6 +256,11 @@ final class AppModel {
         return await Task.detached { (try? store.log(kind, now: now, limit: limit)) ?? Timeline() }.value
     }
 
+    func event(_ id: String) async -> Event? {
+        let store = store, now = now
+        return await Task.detached { try? store.event(id, now: now) }.value
+    }
+
     func messages(in conversation: Conversation, matching query: String) async -> [ConversationMessage] {
         let store = store
         return await Task.detached { (try? store.messages(in: conversation, matching: query)) ?? [] }.value
@@ -287,7 +294,7 @@ final class AppModel {
     /// An answer given on the review list, kept so it can be taken back.
     struct Decision: Identifiable {
         let id = UUID()
-        /// Nil when it was about someone without a name.
+        /// Nil when it was about an event, or someone without a name.
         let item: ReviewItem?
         let text: String
         let undo: (() throws -> Void)?

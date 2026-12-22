@@ -7,6 +7,8 @@ mkdir -p "$out"
 
 screens=(
   "today|-tab today"
+  "event|-tab today -event coffee"
+  "event-repeating|-tab today -event choir-23"
   "people|-tab people"
   "person|-tab people -person owen-10"
   "everything|-tab people -person owen-10 -history YES"

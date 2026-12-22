@@ -57,7 +57,8 @@ struct MailComposer: UIViewControllerRepresentable {
 struct EventEditor: UIViewControllerRepresentable {
     let person: Person
     let date: Date
-    let onFinish: () -> Void
+    /// Called with what the calendar calls the event, if it was saved.
+    let onFinish: (String?) -> Void
 
     func makeUIViewController(context: Context) -> EKEventEditViewController {
         let store = EKEventStore()
@@ -76,9 +77,11 @@ struct EventEditor: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(onFinish) }
 
     final class Coordinator: NSObject, EKEventEditViewDelegate {
-        let onFinish: () -> Void
-        init(_ onFinish: @escaping () -> Void) { self.onFinish = onFinish }
-        func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) { onFinish() }
+        let onFinish: (String?) -> Void
+        init(_ onFinish: @escaping (String?) -> Void) { self.onFinish = onFinish }
+        func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
+            onFinish(action == .saved ? controller.event?.calendarItemExternalIdentifier : nil)
+        }
     }
 }
 

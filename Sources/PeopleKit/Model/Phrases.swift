@@ -69,6 +69,8 @@ public struct Phrases: Sendable {
     }
     /// "Tue"
     public func weekday(_ date: Date) -> String { format(.dateTime.weekday(.abbreviated), date) }
+    /// "Wednesday"
+    func weekdayName(_ date: Date) -> String { format(.dateTime.weekday(.wide), date) }
     /// "December 2026"
     public func month(_ date: Date) -> String { format(.dateTime.month(.wide).year(), date) }
     /// "10:02"
@@ -108,7 +110,7 @@ public struct Phrases: Sendable {
         case .phone: item.missed ? "Missed call" : "Phone call"
         case .facetime, .facetimeAudio: item.missed ? "Missed FaceTime" : "FaceTime call"
         case .signalCall: item.missed ? "Missed Signal call" : "Signal call"
-        case .meeting: item.title ?? "Meeting"
+        case .meeting: item.title ?? "Event"
         case .inPerson: item.title ?? "In person"
         }
     }
