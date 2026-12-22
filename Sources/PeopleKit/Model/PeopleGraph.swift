@@ -120,10 +120,13 @@ public struct PeopleGraph: Sendable {
     public private(set) var exclusions: Set<String> = []
     private var root: [EntityID: EntityID] = [:]
     private var owner: [Identity: EntityID] = [:]
+    private var names: [Identity: String] = [:]
 
     public init() {}
 
-    public init(records: [EntityRecord]) {
+    /// `names` are what sources call the identities nobody has named here.
+    public init(records: [EntityRecord], names: [Identity: String] = [:]) {
+        self.names = names
         let byKind = Dictionary(grouping: records, by: { $0.id.kind })
         let persons = byKind[.person] ?? []
         root = Self.roots(Dictionary(uniqueKeysWithValues: persons.map { ($0.id, $0[entity: Field.mergedInto]) }))
@@ -174,6 +177,9 @@ public struct PeopleGraph: Sendable {
     public func resolve(_ id: EntityID?) -> EntityID? { id.flatMap { root[$0] } }
     public func person(_ id: EntityID?) -> Person? { resolve(id).flatMap { people[$0] } }
     public func owner(of identity: Identity) -> EntityID? { owner[identity] }
+    /// How an identity is shown. A Signal account's own identifier would mean
+    /// nothing to anyone.
+    public func name(of identity: Identity) -> String { identity.kind == .signal ? names[identity] ?? identity.formatted : identity.formatted }
     public var linkedIdentities: Set<Identity> { Set(owner.keys) }
     public func areDistinct(_ a: Person, _ b: Person) -> Bool {
         a.members.contains { first in b.members.contains { distinct.contains([first, $0]) } }

@@ -140,7 +140,7 @@ public final class PeopleStore: Sendable {
     public func graph() throws -> PeopleGraph {
         let (known, generation) = cache.lock.withLock { (cache.graph, cache.generation) }
         if let known { return known }
-        let graph = PeopleGraph(records: try entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach))
+        let graph = PeopleGraph(records: try entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach), names: try history.names())
         // A change may have landed while this was being built.
         cache.lock.withLock { if cache.generation == generation { cache.graph = graph } }
         return graph
@@ -160,7 +160,7 @@ public final class PeopleStore: Sendable {
             guard identity.kind != .sender, identity.kind != .phone || identity.value.hasPrefix("+"), item.channel != .meeting,
                   item.channel != .email || answered.contains(identity),
                   !graph.exclusions.contains(identity.key) else { continue }
-            result.append(PersonSummary(id: .unnamed(identity), name: identity.formatted, initials: "?", isWork: false, isPersonal: false,
+            result.append(PersonSummary(id: .unnamed(identity), name: graph.name(of: identity), initials: "?", isWork: false, isPersonal: false,
                                         lastContact: LastContact(date: item.date, headline: phrases.headline(item), channel: item.channel)))
         }
         return result.sorted {
@@ -326,7 +326,7 @@ public final class PeopleStore: Sendable {
             let subject = hit.item.participants.first.map { identity in graph.owner(of: identity).map(PersonSummary.Subject.person) ?? .unnamed(identity) }
             let name: String = switch subject {
             case let .person(id): graph.person(id)?.name ?? ""
-            case let .unnamed(identity): identity.formatted
+            case let .unnamed(identity): graph.name(of: identity)
             case nil: hit.item.title ?? "Group"
             }
             let source = hit.item.channel == .message ? "Text" : hit.item.channel.name
@@ -364,6 +364,16 @@ public final class PeopleStore: Sendable {
 
     public func link(_ identity: Identity, to person: EntityID?) throws {
         try change { _ = try entities.edit(identity.linkID) { try $0.set(Field.person, person?.rawValue ?? "") } }
+    }
+
+    /// Moves history to an identity that turned out to be the same one, and
+    /// links it to the same person unless it already has one.
+    public func replace(_ old: Identity, with new: Identity) throws {
+        let graph = try graph()
+        try change {
+            try history.replace(old, with: new)
+            if let owner = graph.owner(of: old), graph.owner(of: new) == nil { _ = try entities.edit(new.linkID) { try $0.set(Field.person, owner) } }
+        }
     }
 
     /// Joins two people. Nothing is deleted, so `separate` undoes it.

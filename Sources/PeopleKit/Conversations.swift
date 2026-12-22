@@ -89,7 +89,7 @@ extension PeopleStore {
 
     static func participant(_ subject: PersonSummary.Subject, in graph: PeopleGraph) -> (identities: [Identity], name: String)? {
         switch subject {
-        case let .unnamed(identity): ([identity], identity.formatted)
+        case let .unnamed(identity): ([identity], graph.name(of: identity))
         case let .person(id): graph.person(id).map { ($0.identities, $0.firstName) }
         }
     }
@@ -130,7 +130,7 @@ extension PeopleStore {
             let sender = item.participants.first
             return ConversationMessage(
                 id: item.id, text: item.text ?? (item.group == nil ? item.title : nil) ?? "Attachment", isOutgoing: item.direction == .outgoing,
-                sender: item.group == nil || item.direction == .outgoing ? nil : sender.map { graph.person(graph.owner(of: $0))?.firstName ?? $0.formatted },
+                sender: item.group == nil || item.direction == .outgoing ? nil : sender.map { graph.person(graph.owner(of: $0))?.firstName ?? graph.name(of: $0) },
                 channel: item.channel, date: item.date)
         }
     }

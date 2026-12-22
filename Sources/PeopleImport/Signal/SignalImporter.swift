@@ -1,0 +1,471 @@
+import Foundation
+import PeopleKit
+
+/// Copies Signal messages into the app: new ones from signal-cli, and older
+/// ones from the file Signal Desktop can export. Both describe a message by
+/// who sent it and when, so one that comes from both is kept once.
+///
+/// Disappearing and view-once messages are never saved.
+public struct SignalImporter: Sendable {
+    public struct HistoryReport: Sendable, Equatable {
+        public var added = 0
+        /// Messages that were already here.
+        public var known = 0
+        /// Lines that couldn't be understood.
+        public var unreadable = 0
+        public init() {}
+    }
+
+    /// What was learned about an account. People can hide their number, and it
+    /// can turn up later.
+    struct Known: Codable, Equatable {
+        var number: String?
+        var name: String?
+    }
+
+    /// Where an edit's own time leads, because the next edit may refer to it.
+    struct Edit: Codable, Equatable {
+        var item: String
+        var at: Date
+    }
+
+    static let batchSize = 2000
+    /// Signal accepts edits and deletions for two days at most.
+    static let editsLast: TimeInterval = 4 * 86400
+
+    let store: PeopleStore
+    /// The folder signal-cli keeps its keys in.
+    let dataFolder: URL
+    let findTool: @Sendable () -> URL?
+
+    init(store: PeopleStore, dataFolder: URL, findTool: @escaping @Sendable () -> URL?) {
+        (self.store, self.dataFolder, self.findTool) = (store, dataFolder, findTool)
+    }
+
+    public func account() throws -> SignalAccount? { try store.setting("signal.account") }
+    public func updatedAt() throws -> Date? { try store.setting("signal.updatedAt") }
+    public func historyImportedAt() throws -> Date? { try store.setting("signal.historyAt") }
+
+    private func known() throws -> [String: Known] { try store.setting("signal.known") ?? [:] }
+
+    // MARK: What both sources share
+
+    enum Author: Equatable {
+        case me
+        case account(String)
+        /// Only in old exports, from before accounts had identifiers.
+        case number(String)
+
+        fileprivate var key: String {
+            switch self {
+            case .me: "me"
+            case let .account(id): id
+            case let .number(number): number
+            }
+        }
+    }
+
+    static func id(_ author: Author, _ sentAt: Int) -> String { StableID.make("signal", author.key, "\(sentAt)") }
+    static func date(_ milliseconds: Int) -> Date { Date(timeIntervalSince1970: Double(milliseconds) / 1000) }
+
+    private static func identity(_ account: String?, number: String?, _ known: [String: Known]) -> Identity? {
+        // The number is what Contacts has, so it goes first.
+        if let number = number ?? account.flatMap({ known[$0]?.number }), let identity = Identity(number, region: "DE"), identity.kind == .phone { return identity }
+        return account.map { Identity(.signal, $0) }
+    }
+
+    /// Signal leaves a placeholder where someone is mentioned.
+    static func fill(_ text: String, mentions: [(start: Int, length: Int, name: String)]) -> String {
+        let result = NSMutableString(string: text)
+        for mention in mentions.sorted(by: { $0.start > $1.start }) where mention.start >= 0 && mention.length >= 0 && mention.start + mention.length <= result.length {
+            result.replaceCharacters(in: NSRange(location: mention.start, length: mention.length), with: "@\(mention.name)")
+        }
+        return result as String
+    }
+
+    private static func trimmed(_ text: String?) -> String? {
+        let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
+    }
+
+    /// Remembers names and numbers. Once a number turns up for someone, their
+    /// earlier messages move to it.
+    private func learn(_ found: [String: Known], _ known: inout [String: Known]) throws {
+        var names: [Identity: String] = [:]
+        for (account, new) in found {
+            let old = known[account] ?? Known()
+            let merged = Known(number: new.number ?? old.number, name: Self.trimmed(new.name) ?? old.name)
+            guard merged != old else { continue }
+            known[account] = merged
+            guard let identity = Self.identity(account, number: nil, known) else { continue }
+            if let name = merged.name { names[identity] = name }
+            if old.number == nil, identity.kind == .phone { try store.replace(Identity(.signal, account), with: identity) }
+        }
+        try store.history.saveNames(names)
+    }
+
+    // MARK: Older messages
+
+    /// Adds what an export has and the app doesn't. Can be repeated.
+    public func importHistory(from export: SignalExportFolder, progress: (@Sendable (Int) -> Void)? = nil) throws -> HistoryReport {
+        guard let file = try? FileHandle(forReadingFrom: export.messages) else { throw SignalError.notAnExport }
+        defer {
+            try? file.close()
+            store.didChange()
+        }
+        var reader = ExportReader(known: try known(), groups: try store.setting("signal.groups") ?? [], me: try account()?.aci)
+        var report = HistoryReport(), lines = LineSplitter(), isFirst = true
+        let decoder = JSONDecoder()
+
+        func read(_ line: Data) throws {
+            let frame = try? decoder.decode(SignalFrame.self, from: line)
+            if isFirst {
+                guard frame?.version != nil else { throw SignalError.notAnExport }
+                isFirst = false
+            }
+            if let frame { reader.add(frame) } else { report.unreadable += 1 }
+            if reader.found.count >= Self.batchSize {
+                try save(&reader, &report)
+                progress?(report.added)
+            }
+        }
+        func readNext() throws -> Bool {
+            guard let data = try file.read(upToCount: 1 << 20), !data.isEmpty else { return false }
+            try lines.add(data, read)
+            return true
+        }
+        #if canImport(ObjectiveC)
+        while try autoreleasepool(invoking: readNext) {}
+        #else
+        while try readNext() {}
+        #endif
+        try lines.finish(read)
+        guard !isFirst else { throw SignalError.notAnExport }
+        try save(&reader, &report)
+        try store.setSetting("signal.historyAt", to: Date())
+        return report
+    }
+
+    private func save(_ reader: inout ExportReader, _ report: inout HistoryReport) throws {
+        try store.db.transaction {
+            var known = try known()
+            try learn(reader.learned, &known)
+            try store.setSetting("signal.known", to: known)
+            let exclusions = try store.graph().exclusions
+            for found in reader.found {
+                switch found {
+                case let .deleted(id): try store.history.delete([id])
+                case .message(var item, let chat, let wasEdited):
+                    let old = try store.history.item(item.id)
+                    // An export has no identifier for a group. One that isn't
+                    // known goes by its first message, which stays the same.
+                    if let chat { item.group = reader.name(chat, old?.group ?? "signal:\(item.id)") }
+                    if var old {
+                        report.known += 1
+                        guard wasEdited, let text = item.text, text != old.text else { continue }
+                        old.text = text
+                        try store.history.save([old])
+                    } else if !store.isExcluded(item, by: exclusions) {
+                        report.added += try store.history.save([item])
+                    }
+                }
+            }
+        }
+        reader.found = []
+        reader.learned = [:]
+    }
+
+    /// Turns the lines of an export into items.
+    private struct ExportReader {
+        enum Found {
+            /// `chat` is set in groups.
+            case message(HistoryItem, chat: Int?, wasEdited: Bool)
+            case deleted(String)
+        }
+        private enum Recipient {
+            case person(Author, Identity)
+            case group(title: String?, id: String?)
+        }
+
+        private var known: [String: Known]
+        private let groups: [KnownGroup]
+        private let me: String?
+        private var recipients: [Int: Recipient] = [:]
+        private var chats: [Int: Int] = [:]
+        private var groupNames: [Int: String] = [:]
+        var learned: [String: Known] = [:]
+        var found: [Found] = []
+
+        init(known: [String: Known], groups: [KnownGroup], me: String?) { (self.known, self.groups, self.me) = (known, groups, me) }
+
+        mutating func name(_ chat: Int, _ fallback: String) -> String {
+            if let name = groupNames[chat] { return name }
+            groupNames[chat] = fallback
+            return fallback
+        }
+
+        mutating func add(_ frame: SignalFrame) {
+            if let recipient = frame.recipient { add(recipient) }
+            if let chat = frame.chat {
+                chats[chat.id.value] = chat.recipientId.value
+                if case let .group(_, id?) = recipients[chat.recipientId.value] { groupNames[chat.id.value] = "signal:\(id)" }
+            }
+            if let item = frame.chatItem { add(item) }
+        }
+
+        private mutating func add(_ recipient: SignalFrame.Recipient) {
+            if let contact = recipient.contact {
+                let account = SignalFrame.account(contact.aci), number = contact.e164.map { "+\($0.value)" }
+                if let account {
+                    let new = Known(number: number ?? known[account]?.number, name: contact.displayName ?? known[account]?.name)
+                    known[account] = new
+                    learned[account] = new
+                }
+                guard let identity = SignalImporter.identity(account, number: number, known) else { return }
+                recipients[recipient.id.value] = .person(account.map(Author.account) ?? .number(identity.value), identity)
+            } else if let group = recipient.group {
+                let title = SignalImporter.trimmed(group.snapshot?.title?.title)
+                let members = Set((group.snapshot?.members ?? []).compactMap { SignalFrame.account($0.userId) })
+                let sameTitle = groups.filter { $0.name == title && title != nil }
+                let match = sameTitle.max { $0.members.intersection(members).count < $1.members.intersection(members).count }
+                recipients[recipient.id.value] = .group(title: title, id: match?.id)
+            }
+        }
+
+        private mutating func add(_ item: SignalFrame.Item) {
+            // Exports leave disappearing messages out already. A text message
+            // that Signal once handled on Android isn't Signal.
+            guard item.expiresInMs?.value ?? 0 == 0, item.sms != true, item.incoming != nil || item.outgoing != nil,
+                  let chat = chats[item.chatId.value], let recipient = recipients[chat], let latest = item.dateSent?.value else { return }
+            let author: Author, sender: Identity?
+            if item.outgoing != nil {
+                (author, sender) = (.me, nil)
+            } else if let id = item.authorId?.value, case let .person(who, identity) = recipients[id] {
+                (author, sender) = (who, identity)
+            } else { return }
+            // An edited message still goes by when it was first sent.
+            let sentAt = item.revisions?.first?.dateSent?.value ?? latest
+            let id = SignalImporter.id(author, sentAt)
+            if item.remoteDeletedMessage != nil || item.adminDeletedMessage != nil { return found.append(.deleted(id)) }
+            guard let (text, title) = content(item) else { return }
+            var result = HistoryItem(id: id, channel: .signal, direction: author == .me ? .outgoing : .incoming, date: SignalImporter.date(sentAt),
+                                     participants: sender.map { [$0] } ?? [], title: title, text: text)
+            switch recipient {
+            case let .person(_, identity):
+                result.participants = [identity]
+                found.append(.message(result, chat: nil, wasEdited: item.revisions?.isEmpty == false))
+            case let .group(title, _):
+                result.title = title
+                found.append(.message(result, chat: item.chatId.value, wasEdited: item.revisions?.isEmpty == false))
+            }
+        }
+
+        private func content(_ item: SignalFrame.Item) -> (text: String?, title: String?)? {
+            if let message = item.standardMessage {
+                if let text = body(message.text) { return (text, nil) }
+                guard let attachments = message.attachments, !attachments.isEmpty else { return nil }
+                return (nil, attachments.contains { $0.flag == "VOICE_MESSAGE" } ? "Voice message" : "Attachment")
+            }
+            if let reply = item.directStoryReplyMessage { return (body(reply.textReply?.text) ?? SignalImporter.trimmed(reply.emoji)).map { ($0, nil) } }
+            if let question = SignalImporter.trimmed(item.poll?.question) { return (question, nil) }
+            if item.stickerMessage != nil { return (nil, "Sticker") }
+            if item.contactMessage != nil { return (nil, "Contact") }
+            if item.paymentNotification != nil { return (nil, "Payment") }
+            // View-once messages, calls, and notices such as a changed name.
+            return nil
+        }
+
+        private func body(_ text: SignalFrame.Text?) -> String? {
+            guard let text, let body = text.body else { return nil }
+            let mentions = (text.bodyRanges ?? []).compactMap { range in
+                SignalFrame.account(range.mentionAci).map { (range.start ?? 0, range.length ?? 0, $0 == me ? "you" : known[$0]?.name ?? "someone") }
+            }
+            return SignalImporter.trimmed(SignalImporter.fill(body, mentions: mentions))
+        }
+    }
+
+    struct KnownGroup: Codable, Equatable {
+        var id: String
+        var name: String?
+        var members: Set<String>
+    }
+
+    // MARK: New messages
+
+    /// Saves one message, or carries out an edit or deletion. Returns how many
+    /// messages were added.
+    func save(_ envelope: SignalEnvelope, me: SignalAccount, now: Date) throws -> Int {
+        try store.db.transaction {
+            let source = envelope.sourceUuid?.lowercased()
+            var known = try known()
+            var found: [String: Known] = [:]
+            if let source, source != me.aci?.lowercased(), envelope.syncMessage == nil { found[source] = Known(number: envelope.sourceNumber, name: envelope.sourceName) }
+            let sent = envelope.syncMessage?.sentMessage
+            let other = sent?.destinationUuid?.lowercased()
+            if let other, other != source { found[other] = Known(number: sent?.destinationNumber) }
+            let before = known
+            try learn(found, &known)
+            if known != before { try store.setSetting("signal.known", to: known) }
+
+            if let sent {
+                // Notes to yourself aren't contact with anyone.
+                if let other, other == source { return 0 }
+                if let edit = sent.editMessage { return try apply(edit, by: .me, me: me, known, now: now) }
+                return try save(sent.content, by: .me, with: Self.identity(other, number: sent.destinationNumber, known), me: me, known)
+            }
+            guard let author = source.map(Author.account) ?? envelope.sourceNumber.map(Author.number) else { return 0 }
+            if let edit = envelope.editMessage { return try apply(edit, by: author, me: me, known, now: now) }
+            guard let content = envelope.dataMessage else { return 0 }
+            return try save(content, by: author, with: Self.identity(source, number: envelope.sourceNumber, known), me: me, known)
+        }
+    }
+
+    private func save(_ content: SignalEnvelope.Content, by author: Author, with other: Identity?, me: SignalAccount, _ known: [String: Known]) throws -> Int {
+        if let deletion = content.remoteDelete {
+            try store.history.delete([try original(author, deletion.targetTimestamp)])
+            return 0
+        }
+        if let deletion = content.adminDelete {
+            guard let target = deletion.targetAuthorUuid?.lowercased() else { return 0 }
+            try store.history.delete([try original(target == me.aci?.lowercased() ? .me : .account(target), deletion.targetTimestamp)])
+            return 0
+        }
+        // Replies to a story in a group disappear with the story.
+        guard !content.isFleeting, let sentAt = content.timestamp, content.storyContext == nil || content.groupInfo == nil,
+              let (text, title) = Self.describe(content, me: me, known) else { return 0 }
+        let item: HistoryItem
+        if let group = content.groupInfo {
+            item = HistoryItem(id: Self.id(author, sentAt), channel: .signal, direction: author == .me ? .outgoing : .incoming, date: Self.date(sentAt),
+                               participants: author == .me ? [] : other.map { [$0] } ?? [], group: "signal:\(group.groupId)", title: Self.trimmed(group.groupName), text: text)
+        } else {
+            guard let other else { return 0 }
+            item = HistoryItem(id: Self.id(author, sentAt), channel: .signal, direction: author == .me ? .outgoing : .incoming, date: Self.date(sentAt),
+                               participants: [other], title: title, text: text)
+        }
+        guard try store.history.item(item.id) == nil, !store.isExcluded(item, by: try store.graph().exclusions) else { return 0 }
+        return try store.history.save([item])
+    }
+
+    /// Changes the text of a message that is here. One that isn't was left out
+    /// for a reason, or comes with the next export.
+    private func apply(_ edit: SignalEnvelope.Edit, by author: Author, me: SignalAccount, _ known: [String: Known], now: Date) throws -> Int {
+        let id = try original(author, edit.targetSentTimestamp)
+        guard var item = try store.history.item(id), !edit.dataMessage.isFleeting, let (text, _) = Self.describe(edit.dataMessage, me: me, known) else { return 0 }
+        item.text = text
+        try store.history.save([item])
+        if let sentAt = edit.dataMessage.timestamp {
+            var edits: [String: Edit] = try store.setting("signal.edits") ?? [:]
+            edits = edits.filter { now.timeIntervalSince($0.value.at) < Self.editsLast }
+            edits[Self.id(author, sentAt)] = Edit(item: id, at: now)
+            try store.setSetting("signal.edits", to: edits)
+        }
+        return 0
+    }
+
+    /// The item for a message, or for an edit of it.
+    private func original(_ author: Author, _ sentAt: Int) throws -> String {
+        let id = Self.id(author, sentAt)
+        return try store.setting("signal.edits", as: [String: Edit].self)?[id]?.item ?? id
+    }
+
+    private static func describe(_ content: SignalEnvelope.Content, me: SignalAccount, _ known: [String: Known]) -> (text: String?, title: String?)? {
+        if let message = content.message {
+            let mentions = (content.mentions ?? []).map { mention in
+                let account = mention.uuid?.lowercased()
+                let isMe = account != nil && account == me.aci?.lowercased()
+                return (mention.start, mention.length, isMe ? "you" : account.flatMap { known[$0]?.name } ?? mention.number ?? "someone")
+            }
+            if let text = trimmed(fill(message, mentions: mentions)) { return (text, nil) }
+        }
+        if let question = trimmed(content.pollCreate?.question) { return (question, nil) }
+        if let attachments = content.attachments, !attachments.isEmpty { return (nil, attachments.contains { $0.isVoiceNote == true } ? "Voice message" : "Attachment") }
+        if content.sticker != nil { return (nil, "Sticker") }
+        if content.contacts?.isEmpty == false { return (nil, "Contact") }
+        if content.payment != nil { return (nil, "Payment") }
+        // Reactions, votes, and changes to a group or its timer.
+        return nil
+    }
+}
+
+#if os(macOS) || os(Linux)
+extension SignalImporter {
+    /// `folder` is the app's own, for signal-cli's keys.
+    public init(store: PeopleStore, folder: URL) {
+        self.init(store: store, dataFolder: folder.appendingPathComponent("signal"), findTool: { SignalCLI.find() })
+    }
+
+    private func tool() throws -> SignalCLI {
+        guard let executable = findTool() else { throw SignalError.notInstalled }
+        return SignalCLI(executable: executable, dataFolder: dataFolder)
+    }
+
+    public var isInstalled: Bool { findTool() != nil }
+
+    /// Whether signal-cli should be updated before Signal turns it away.
+    public func needsUpdate(now: Date = Date()) -> Bool {
+        guard let released = try? tool().releasedAt else { return false }
+        return now.timeIntervalSince(released) > SignalCLI.goodFor
+    }
+
+    /// Makes this Mac a linked device. `show` gets the content of the code to
+    /// scan. Returns once the phone has approved it.
+    public func link(name: String, show: @escaping @Sendable (String) -> Void) async throws -> SignalAccount {
+        let tool = try tool()
+        // Whatever is left of an earlier link no longer works.
+        try forget()
+        try await tool.link(name: name, show: show)
+        guard let account = try await tool.accounts().first else { throw SignalError.notLinked }
+        try store.setSetting("signal.account", to: account)
+        return account
+    }
+
+    /// Stops reading. Messages that are here stay.
+    public func unlink() throws { try forget() }
+
+    private func forget() throws {
+        if FileManager.default.fileExists(atPath: dataFolder.path) { try FileManager.default.removeItem(at: dataFolder) }
+        for key in ["signal.account", "signal.updatedAt", "signal.groups", "signal.peopleAt"] { try store.setSetting(key, to: nil as Date?) }
+    }
+
+    /// Reads what is new. `progress` gets the number of new messages so far.
+    @discardableResult
+    public func update(now: Date = Date(), progress: (@Sendable (Int) -> Void)? = nil) async throws -> Int {
+        let tool = try tool()
+        guard let account = try account() else { throw SignalError.notLinked }
+        defer { store.didChange() }
+        let counter = Counter()
+        try await tool.receive { received in
+            guard let envelope = received.envelope else { return }
+            // Each one is saved before the next is read, because Signal hands
+            // a message out only once.
+            let added = try save(envelope, me: account, now: now)
+            if added > 0 { progress?(counter.add(added)) }
+        }
+        let lastRead: Date? = try store.setting("signal.peopleAt")
+        if counter.total > 0 || lastRead.map({ now.timeIntervalSince($0) > 86400 }) ?? true { try await readPeople(tool, now: now) }
+        try store.setSetting("signal.updatedAt", to: now)
+        return counter.total
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var total: Int { lock.withLock { count } }
+        func add(_ more: Int) -> Int { lock.withLock { count += more; return count } }
+    }
+
+    private func readPeople(_ tool: SignalCLI, now: Date) async throws {
+        let contacts = try await tool.contacts(), groups = try await tool.groups(), me = try account()?.aci?.lowercased()
+        try store.db.transaction {
+            var known = try known()
+            let found = contacts.compactMap { contact in
+                contact.uuid.map { ($0.lowercased(), Known(number: contact.number, name: contact.displayName)) }
+            }.filter { $0.0 != me }
+            try learn(Dictionary(found) { $1 }, &known)
+            try store.setSetting("signal.known", to: known)
+            try store.setSetting("signal.groups", to: groups.map { KnownGroup(id: $0.id, name: Self.trimmed($0.name), members: Set(($0.members ?? []).compactMap { $0.uuid?.lowercased() })) })
+            if !contacts.isEmpty { try store.setSetting("signal.peopleAt", to: now) }
+        }
+    }
+}
+#endif

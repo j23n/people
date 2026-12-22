@@ -163,6 +163,20 @@ public final class HistoryStore: Sendable {
         try delete(try db.query("SELECT id FROM items WHERE grp = ?", [.text(group)]) { $0.string(0) })
     }
 
+    /// Moves history and the name from one identity to another, for when a
+    /// source tells whose number belongs to an account.
+    func replace(_ old: Identity, with new: Identity) throws {
+        try db.transaction {
+            let items = try db.query("SELECT \(Self.columns) FROM items WHERE row IN (SELECT item FROM participants WHERE identity = ?)", [.text(old.key)]) { Self.item($0) }
+            try save(items.map { item in
+                var item = item
+                item.participants = item.participants.map { $0 == old ? new : $0 }
+                return item
+            })
+            try db.execute("DELETE FROM names WHERE identity = ?", [.text(old.key)])
+        }
+    }
+
     /// Names that a source gave to an address, such as a meeting invitation's.
     public func saveNames(_ names: [Identity: String]) throws {
         try db.transaction {
@@ -206,6 +220,10 @@ public final class HistoryStore: Sendable {
     }
 
     public var count: Int { get throws { try db.query("SELECT COUNT(*) FROM items") { $0.int(0) }.first ?? 0 } }
+
+    public func item(_ id: String) throws -> HistoryItem? {
+        try db.query("SELECT \(Self.columns) FROM items WHERE id = ?", [.text(id)]) { Self.item($0) }.first
+    }
 
     func contains(_ id: String) throws -> Bool { try !db.query("SELECT 1 FROM items WHERE id = ?", [.text(id)]) { $0.int(0) }.isEmpty }
 

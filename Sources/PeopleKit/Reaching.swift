@@ -17,9 +17,8 @@ public enum Reaching {
         let phones = person.identities(.phone).filter { $0.value.hasPrefix("+") }, emails = person.identities(.email)
         if let address = phones.first ?? emails.first { options.append(.init(channel: .message, identity: address, url: nil)) }
         if let email = emails.first { options.append(.init(channel: .email, identity: email, url: nil)) }
-        if let identity = person.identities(.signal).first ?? phones.first, let url = signalURL(identity.value) {
-            options.append(.init(channel: .signal, identity: identity, url: url))
-        }
+        // Signal's link needs a number. Its accounts without one can't be opened.
+        if let phone = phones.first, let url = signalURL(phone.value) { options.append(.init(channel: .signal, identity: phone, url: url)) }
         if let profile = person.identities(.linkedin).first, let url = URL(string: "https://www.linkedin.com/in/\(profile.value)/") {
             options.append(.init(channel: .linkedin, identity: profile, url: url))
         }

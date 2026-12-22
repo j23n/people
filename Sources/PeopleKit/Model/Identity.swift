@@ -45,7 +45,12 @@ public struct Identity: Hashable, Sendable, Codable, Comparable, CustomStringCon
 
     /// How it is shown to the person.
     public var formatted: String {
-        kind == .phone ? PhoneNumbers.display(value) : value
+        switch kind {
+        case .phone: PhoneNumbers.display(value)
+        // The value is a long identifier that Signal itself never shows.
+        case .signal: "Signal contact"
+        default: value
+        }
     }
 
     public static func < (lhs: Identity, rhs: Identity) -> Bool { lhs.key < rhs.key }
