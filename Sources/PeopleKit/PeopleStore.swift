@@ -155,12 +155,12 @@ public final class PeopleStore: Sendable {
     /// Tells whether someone without a name is worth showing. Companies that
     /// text without a number, short codes and people who were only ever invited
     /// to the same meeting would swamp the lists. So would every shop that ever
-    /// sent an email.
+    /// sent an email, and every recruiter on LinkedIn.
     func knowable(_ graph: PeopleGraph) throws -> (Identity, Channel) -> Bool {
-        let answered = try history.answeredByEmail()
+        let answered = try history.answered()
         return { identity, channel in
             identity.kind != .sender && (identity.kind != .phone || identity.value.hasPrefix("+")) && channel != .meeting
-                && (channel != .email || answered.contains(identity)) && !graph.exclusions.contains(identity.key)
+                && (![.email, .linkedin].contains(channel) || answered.contains(identity)) && !graph.exclusions.contains(identity.key)
         }
     }
 

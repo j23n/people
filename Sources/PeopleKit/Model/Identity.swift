@@ -49,6 +49,8 @@ public struct Identity: Hashable, Sendable, Codable, Comparable, CustomStringCon
         case .phone: PhoneNumbers.display(value)
         // The value is a long identifier that Signal itself never shows.
         case .signal: "Signal contact"
+        // Profiles are kept the way they are written in links.
+        case .linkedin: value.removingPercentEncoding ?? value
         default: value
         }
     }

@@ -174,8 +174,10 @@ public struct PeopleGraph: Sendable {
     public func person(_ id: EntityID?) -> Person? { resolve(id).flatMap { people[$0] } }
     public func owner(of identity: Identity) -> EntityID? { owner[identity] }
     /// How an identity is shown. A Signal account's own identifier would mean
-    /// nothing to anyone.
-    public func name(of identity: Identity) -> String { identity.kind == .signal ? names[identity] ?? identity.formatted : identity.formatted }
+    /// nothing to anyone, and a LinkedIn profile's often ends in random digits.
+    public func name(of identity: Identity) -> String {
+        [.signal, .linkedin].contains(identity.kind) ? names[identity] ?? identity.formatted : identity.formatted
+    }
     public var linkedIdentities: Set<Identity> { Set(owner.keys) }
     public func areDistinct(_ a: Person, _ b: Person) -> Bool {
         a.members.contains { first in b.members.contains { distinct.contains([first, $0]) } }
@@ -210,11 +212,17 @@ public struct PeopleGraph: Sendable {
             ordered.lazy.compactMap { $0[string: field] }.first ?? ordered.lazy.compactMap { $0[string: Field.contacts(field)] }.first
         }
         let sorted = identities.sorted { $0.0 < $1.0 }
-        let organisation = first(Field.organisation)
+        var organisation = first(Field.organisation), jobTitle = first(Field.jobTitle)
+        // Both or neither, so that a job never ends up at another employer.
+        if organisation == nil, jobTitle == nil, let record = ordered.first(where: { record in
+            [Field.organisation, Field.jobTitle].contains { record[string: Field.linkedIn($0)] != nil }
+        }) {
+            (organisation, jobTitle) = (record[string: Field.linkedIn(Field.organisation)], record[string: Field.linkedIn(Field.jobTitle)])
+        }
         return Person(
             id: id, members: ordered.map(\.id),
             name: first(Field.name) ?? organisation ?? sorted.first?.0.formatted ?? "No name",
-            organisation: organisation, jobTitle: first(Field.jobTitle), address: first(Field.address),
+            organisation: organisation, jobTitle: jobTitle, address: first(Field.address),
             birthday: first(Field.birthday).flatMap(Birthday.init), howMet: first(Field.howMet),
             metThrough: ordered.lazy.compactMap { $0[entity: Field.metThrough] }.first,
             tags: Set(ordered.flatMap { record in record.fields.compactMap { $0.key.hasPrefix("tag.") && $0.value.bool == true ? String($0.key.dropFirst(4)) : nil } }).sorted(),
@@ -224,7 +232,7 @@ public struct PeopleGraph: Sendable {
             identities: sorted.map(\.0),
             labels: Dictionary(sorted.compactMap { identity, label in label.map { (identity, $0) } }, uniquingKeysWith: { a, _ in a }),
             conflicts: ordered.reduce(into: [:]) { result, record in
-                for (field, versions) in record.conflicts where !field.hasPrefix("contacts.") && !field.hasPrefix("tag.") {
+                for (field, versions) in record.conflicts where !["contacts.", "linkedin.", "tag."].contains(where: field.hasPrefix) {
                     if result[field] == nil { result[field] = versions }
                 }
             }

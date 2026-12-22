@@ -186,6 +186,10 @@ public final class HistoryStore: Sendable {
         }
     }
 
+    public func deleteNames(of kind: Identity.Kind) throws {
+        try db.execute("DELETE FROM names WHERE identity LIKE ?", [.text("\(kind.rawValue):%")])
+    }
+
     private func insert(_ item: HistoryItem, pack: String?) throws {
         try db.execute("INSERT INTO items(id, channel, direction, at, participants, grp, title, text, duration, missed, pack) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
             .text(item.id), .text(item.channel.rawValue), .text(item.direction.rawValue), SQLValue(item.date),
@@ -248,11 +252,11 @@ public final class HistoryStore: Sendable {
         return Dictionary(uniqueKeysWithValues: rows)
     }
 
-    /// Addresses that emails went to as well as came from.
-    func answeredByEmail() throws -> Set<Identity> {
+    /// Addresses and LinkedIn profiles that you wrote to and that wrote to you.
+    func answered() throws -> Set<Identity> {
         Set(try db.query("""
         SELECT p.identity FROM items i JOIN participants p ON p.item = i.row
-        WHERE i.channel = 'email' AND p.direct = 1 GROUP BY p.identity HAVING COUNT(DISTINCT i.direction) > 1
+        WHERE i.channel IN ('email', 'linkedin') AND p.direct = 1 GROUP BY p.identity HAVING COUNT(DISTINCT i.direction) > 1
         """) { Identity(key: $0.string(0)) })
     }
 
