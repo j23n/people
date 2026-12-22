@@ -8,18 +8,22 @@ struct AccountsPage: View {
     @Environment(AppModel.self) private var model
     @State private var mailbox: MailAccount?
     @State private var signal: SignalPage.Place?
+    @State private var linkedIn: LinkedInPage.Place?
 
     var body: some View {
         if let mailbox {
             MailboxPage(account: mailbox) { self.mailbox = nil }
         } else if signal != nil {
             SignalPage(place: $signal)
+        } else if linkedIn != nil {
+            LinkedInPage(place: $linkedIn)
         } else {
             overview
                 #if DEBUG
                 .onAppear {
                     if UserDefaults.standard.bool(forKey: "mailbox") { mailbox = model.mail.accounts.first }
                     signal = UserDefaults.standard.string(forKey: "signal").flatMap(SignalPage.Place.init)
+                    linkedIn = UserDefaults.standard.string(forKey: "linkedin").flatMap(LinkedInPage.Place.init)
                 }
                 #endif
         }
@@ -31,7 +35,7 @@ struct AccountsPage: View {
                 HStack(alignment: .top) {
                     PageTitle(title: "Accounts", subtitle: model.importedSoFar == nil ? model.lastUpdated(model.importedAt) : "Updating…")
                     if isImporter {
-                        Button("Update now") { Task { await model.importNow() } }.buttonStyle(.pill()).disabled(model.importedSoFar != nil)
+                        Button("Update now") { Task { await model.importNow(isAsked: true) } }.buttonStyle(.pill()).disabled(model.importedSoFar != nil)
                     }
                 }
                 if isImporter {
@@ -40,6 +44,7 @@ struct AccountsPage: View {
                         VStack(spacing: 0) {
                             EmailAccounts { mailbox = $0 }
                             SignalSection { signal = $0 }
+                            LinkedInSection { linkedIn = $0 }
                         }.frame(maxWidth: .infinity)
                     }
                 } else {
