@@ -201,6 +201,24 @@ struct FactRow: View {
     }
 }
 
+/// A row that leads to another page.
+struct LinkRow: View {
+    let title: String
+    let value: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title).fontWeight(.semibold).foregroundStyle(Theme.ink)
+                Spacer(minLength: 0)
+                Text(value).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+            }.padding(.horizontal, 16).padding(.vertical, 12).contentShape(.rect)
+        }.buttonStyle(.plain)
+    }
+}
+
 struct TwoLines: View {
     let title: String
     let detail: String

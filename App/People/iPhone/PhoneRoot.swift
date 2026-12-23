@@ -8,7 +8,7 @@ struct PhoneRoot: View {
     @State private var putsOffJoining = false
     @State private var isJoining = false
 
-    enum Tabs: String { case today, people, log, sync, settings }
+    enum Tabs: String { case today, people, log, settings }
 
     var body: some View {
         @Bindable var model = model
@@ -16,8 +16,7 @@ struct PhoneRoot: View {
             Tab("Today", systemImage: "calendar", value: Tabs.today) { Pages { TodayPage() } }
             Tab("People", systemImage: "person.2", value: Tabs.people) { Pages { PeoplePage() } }
             Tab("Log", systemImage: "list.bullet", value: Tabs.log) { Pages { LogPage() } }
-            Tab("Sync", systemImage: "lock", value: Tabs.sync) { SyncPage() }.badge(model.syncDecisions)
-            Tab("Settings", systemImage: "slider.horizontal.3", value: Tabs.settings) { SettingsPage() }
+            Tab("Settings", systemImage: "slider.horizontal.3", value: Tabs.settings) { SettingsPage() }.badge(model.syncDecisions)
         }
         .tint(Theme.accent)
         .problemAlert($model.problem)
@@ -32,11 +31,15 @@ struct PhoneRoot: View {
             }
         }
         .onChange(of: model.syncStatus, initial: true) { _, status in
-            // Offer it once, and leave it on the Sync tab after that.
+            // Offer it once, and leave it on the Sync page after that.
             if status == .found, !putsOffJoining { (isJoining, putsOffJoining) = (true, true) }
         }
         #if DEBUG
-        .onAppear { if let name = UserDefaults.standard.string(forKey: "tab"), let start = Tabs(rawValue: name) { tab = start } }
+        .onAppear {
+            let name = UserDefaults.standard.string(forKey: "tab") ?? ""
+            // Settings then opens Sync.
+            if let start = name == "sync" ? .settings : Tabs(rawValue: name) { tab = start }
+        }
         #endif
     }
 }
