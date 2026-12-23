@@ -136,6 +136,8 @@ public final class NetworkTransport: MailTransport, @unchecked Sendable {
     }
 
     private func changed(to state: NWConnection.State, _ connection: NWConnection) {
+        // One that was given up can still say that it ended.
+        guard connection === lock.withLock({ self.connection }) else { return }
         let result: Result<Void, any Error>
         switch state {
         case .ready: result = .success(())
