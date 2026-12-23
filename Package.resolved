@@ -51,7 +51,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/j23n/synckit.git",
       "state" : {
-        "revision" : "100e267518257ea1ce79b44efb9e8b6a8296ad47"
+        "revision" : "04494dac7281b1d5b22905a7eb9eae231235ac95"
       }
     }
   ],
