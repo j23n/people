@@ -107,6 +107,11 @@ public enum Field {
     /// Set for people, numbers and addresses that are or were in Apple Contacts.
     public static let fromContacts = "fromContacts"
 
+    /// Set for people whose contact has, or had, a picture.
+    static let hasPhoto = "hasPhoto"
+    /// The picture that the app put on a contact (``SavedPhoto``).
+    static let savedPhoto = "savedPhoto"
+
     public static let person = "person"
     public static let label = "label"
     public static let text = "text"

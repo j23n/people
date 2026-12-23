@@ -13,6 +13,7 @@ public struct PersonSummary: Identifiable, Sendable, Hashable {
     /// The groups this person is in.
     public let groups: [String]
     public let lastContact: LastContact?
+    public var photo: Photo?
 
     /// Which of the palette's colours belongs to this person. The same on
     /// every device, because it comes from their identifier.
@@ -50,6 +51,7 @@ public final class PeopleStore: Sendable {
     public let db: Database
     public let entities: EntityStore
     public let history: HistoryStore
+    public let photos: PhotoStore
     /// Names this installation, for as long as its database is there.
     public let device: String
     private let cache = Cache()
@@ -78,6 +80,7 @@ public final class PeopleStore: Sendable {
         }
         let history = try HistoryStore(db: db)
         self.history = history
+        photos = try PhotoStore(db: db)
         self.device = device
         entities = try EntityStore(db: db) { id, record in
             try history.setAnswer(record.map { EventAnswer($0).changes }, for: id.name)
@@ -97,6 +100,7 @@ public final class PeopleStore: Sendable {
         try change {
             try entities.makeAllAgain()
             try history.forgetPacks()
+            try photos.forgetEntities()
             try setSetting("sync.codeChanged", to: nil as Date?)
         }
     }
@@ -142,7 +146,7 @@ public final class PeopleStore: Sendable {
     public func graph() throws -> PeopleGraph {
         let (known, generation) = cache.lock.withLock { (cache.graph, cache.generation) }
         if let known { return known }
-        let graph = PeopleGraph(records: try entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach, .event), names: try history.names())
+        let graph = try PeopleGraph(records: entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach, .event), names: history.names(), photos: usesPhotos ? photos.all() : [])
         // A change may have landed while this was being built.
         cache.lock.withLock { if cache.generation == generation { cache.graph = graph } }
         return graph
@@ -169,7 +173,7 @@ public final class PeopleStore: Sendable {
             guard graph.owner(of: identity) == nil, isKnowable(identity, item.channel) || guests.contains(identity) && !graph.exclusions.contains(identity.key),
                   graph.dismissals[Self.ignored(identity)] == nil else { return nil }
             return PersonSummary(id: .unnamed(identity), name: graph.name(of: identity), initials: "?", groups: [],
-                                 lastContact: LastContact(date: item.date, headline: phrases.headline(item), channel: item.channel))
+                                 lastContact: LastContact(date: item.date, headline: phrases.headline(item), channel: item.channel), photo: graph.photo(of: identity))
         })
     }
 
@@ -193,7 +197,7 @@ public final class PeopleStore: Sendable {
     }
 
     private func summary(_ person: Person, contact: LastContact?) -> PersonSummary {
-        PersonSummary(id: .person(person.id), name: person.name, initials: person.initials, groups: person.tags, lastContact: contact)
+        PersonSummary(id: .person(person.id), name: person.name, initials: person.initials, groups: person.tags, lastContact: contact, photo: person.photo)
     }
 
     func lastContacts(_ graph: PeopleGraph, latest: [Identity: HistoryItem], phrases: Phrases) -> [EntityID: LastContact] {

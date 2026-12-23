@@ -8,18 +8,24 @@ public struct ImportedContact: Sendable, Equatable {
     public var birthday: Birthday?
     public var address: String?
     public var identities: [(identity: Identity, label: String?)]
+    public var hasPhoto: Bool
+    /// Only read for an import.
+    public var photo: Data?
 
-    public init(name: String, organisation: String? = nil, jobTitle: String? = nil, birthday: Birthday? = nil, address: String? = nil, identities: [(identity: Identity, label: String?)]) {
+    public init(name: String, organisation: String? = nil, jobTitle: String? = nil, birthday: Birthday? = nil, address: String? = nil, identities: [(identity: Identity, label: String?)],
+                hasPhoto: Bool = false, photo: Data? = nil) {
         self.name = name
         self.organisation = organisation
         self.jobTitle = jobTitle
         self.birthday = birthday
         self.address = address
         self.identities = identities
+        self.hasPhoto = hasPhoto || photo != nil
+        self.photo = photo
     }
 
     public static func == (a: Self, b: Self) -> Bool {
-        a.name == b.name && a.organisation == b.organisation && a.jobTitle == b.jobTitle && a.birthday == b.birthday && a.address == b.address
+        a.name == b.name && a.organisation == b.organisation && a.jobTitle == b.jobTitle && a.birthday == b.birthday && a.address == b.address && a.hasPhoto == b.hasPhoto && a.photo == b.photo
             && a.identities.elementsEqual(b.identities) { $0.identity == $1.identity && $0.label == $1.label }
     }
 }
@@ -40,6 +46,7 @@ extension PeopleStore {
                 if let person = link[entity: Field.person] { owners[identity] = person }
             }
             let names = Set(contacts.map { Matching.key($0.name.isEmpty ? $0.organisation ?? "" : $0.name) })
+            var photos: [EntityID: Data] = [:]
             for contact in contacts {
                 let name = contact.name.isEmpty ? contact.organisation ?? "" : contact.name
                 guard !name.isEmpty || !contact.identities.isEmpty else { continue }
@@ -60,6 +67,12 @@ extension PeopleStore {
                     $0.set(Field.contacts(Field.jobTitle), contact.jobTitle)
                     $0.set(Field.contacts(Field.birthday), contact.birthday?.text)
                     $0.set(Field.contacts(Field.address), contact.address)
+                    // Someone who takes it out later doesn't want another one.
+                    if contact.hasPhoto { $0.set(Field.contacts(Field.hasPhoto), true) }
+                }
+                if let photo = contact.photo {
+                    // Several contacts can be one person.
+                    photos[person] = [photo, photos[person]].compactMap { $0 }.min { PhotoStore.version(of: $0) < PhotoStore.version(of: $1) }
                 }
                 // Once an identity is linked, or was unlinked by hand, leave it.
                 for (identity, label) in contact.identities where linked.insert(identity).inserted {
@@ -77,7 +90,22 @@ extension PeopleStore {
                     _ = try entities.edit(identity.linkID) { $0.set(Field.fromContacts, true) }
                 }
             }
+            if try usesPhotos { try importPhotos(photos) }
         }
+    }
+
+    /// Keeps the pictures of contacts, apart from those that the app put there.
+    private func importPhotos(_ found: [EntityID: Data]) throws {
+        var kept: Set<Identity> = []
+        for (person, data) in found {
+            let identity = Identity(person: person)
+            if let saved = try graph().person(person)?.savedPhoto {
+                guard let look = PreparedPhoto(data)?.look, !Photo.isSame(look, saved.look) else { continue }
+            }
+            kept.insert(identity)
+            try photos.save(.contacts, of: identity, version: PhotoStore.version(of: data)) { data }
+        }
+        try photos.remove(.contacts, except: kept)
     }
 
     /// The same contact gets the same identifier on any Mac, so replacing the

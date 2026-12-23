@@ -13,6 +13,8 @@ import Testing
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
+    private let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+
     private func entry(_ id: String, _ name: String, _ identities: Identity...) -> AddressBookEntry {
         AddressBookEntry(id: id, contact: ImportedContact(name: name, identities: identities.map { ($0, nil) }))
     }
@@ -42,6 +44,24 @@ import Testing
         #expect(saver.undo(report.saved) == ContactSaver.Report())
         #expect(contacts.entries() == [owen])
         #expect(try items(contacts).count == 2)
+    }
+
+    @Test func savesAPhotoAndAProfile() throws {
+        let owen = entry("1", "Owen Achebe", work), contacts = PretendContacts([owen]), saver = ContactSaver(store: store, access: contacts, folder: folder)
+        let profile = Identity(.linkedin, "owen-achebe"), person = try store.addPerson(named: "Owen Achebe", identities: [work, profile])
+        try store.photos.save(.linkedin, of: profile, version: "1") { picture }
+        let content = try #require(try store.photos.data(store.photos.all()[0]))
+        let report = try saver.save(items(contacts))
+        #expect(contacts.entries()[0].contact.photo == content)
+        #expect(contacts.entries()[0].contact.identities.map(\.identity) == [work, profile])
+        // Reading it back leaves it LinkedIn's.
+        try store.importContacts(contacts.entries().map(\.contact))
+        #expect(try store.graph().person(person)?.photos.map(\.source) == [.linkedin])
+        #expect(try items(contacts).isEmpty)
+
+        #expect(saver.undo(report.saved) == ContactSaver.Report())
+        #expect(contacts.entries() == [owen])
+        #expect(try items(contacts).first?.change.details.photo != nil)
     }
 
     @Test func oneThatFailsDoesNotStopTheOthers() throws {

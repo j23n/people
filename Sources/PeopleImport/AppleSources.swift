@@ -8,7 +8,7 @@ extension Importer {
     /// Reads this Mac's own contacts, messages, calls and calendar.
     public init(store: PeopleStore, region: String = Locale.current.region?.identifier ?? "DE") {
         self.init(store: store, region: region, messagesPath: MessagesReader.defaultPath, callsPath: CallsReader.defaultPath,
-                  contacts: { try AppleContacts.read(region: region) }, meetings: { try AppleCalendar.read(from: $0, to: $1) })
+                  contacts: { try AppleContacts.read(region: region, photos: store.usesPhotos) }, meetings: { try AppleCalendar.read(from: $0, to: $1) })
     }
 
     /// Shows macOS's own questions for contacts and calendar access. Full Disk
@@ -33,16 +33,19 @@ public enum AppleContacts {
             CNContactFormatter.descriptorForRequiredKeys(for: .fullName), CNContactOrganizationNameKey as NSString, CNContactJobTitleKey as NSString,
             CNContactPhoneNumbersKey as NSString, CNContactEmailAddressesKey as NSString, CNContactBirthdayKey as NSString,
             CNContactPostalAddressesKey as NSString, CNContactSocialProfilesKey as NSString, CNContactUrlAddressesKey as NSString,
+            CNContactImageDataAvailableKey as NSString,
         ]
     }
 
-    public static func read(region: String) throws -> [ImportedContact] { try entries(region: region).map(\.contact) }
+    public static func read(region: String, photos: Bool = false) throws -> [ImportedContact] { try entries(region: region, photos: photos).map(\.contact) }
 
-    static func entries(region: String) throws -> [AddressBookEntry] {
+    static func entries(region: String, photos: Bool = false) throws -> [AddressBookEntry] {
         guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { throw ImportProblem.notAllowed }
         var result: [AddressBookEntry] = []
-        try CNContactStore().enumerateContacts(with: CNContactFetchRequest(keysToFetch: keys)) { contact, _ in
-            result.append(AddressBookEntry(id: contact.identifier, contact: convert(contact, region: region)))
+        try CNContactStore().enumerateContacts(with: CNContactFetchRequest(keysToFetch: keys + (photos ? [CNContactThumbnailImageDataKey as NSString] : []))) { contact, _ in
+            var found = convert(contact, region: region)
+            if photos { found.photo = contact.thumbnailImageData }
+            result.append(AddressBookEntry(id: contact.identifier, contact: found))
         }
         return result
     }
@@ -70,7 +73,7 @@ public enum AppleContacts {
             address: contact.postalAddresses.first.map {
                 CNPostalAddressFormatter.string(from: $0.value, style: .mailingAddress).replacingOccurrences(of: "\n", with: ", ")
             }.flatMap(filled),
-            identities: identities
+            identities: identities, hasPhoto: contact.imageDataAvailable
         )
     }
 }

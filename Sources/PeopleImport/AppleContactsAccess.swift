@@ -45,12 +45,12 @@ public struct AppleContactsAccess: ContactsAccess {
         return try CNContactVCardSerialization.data(with: contacts)
     }
 
-    public func add(_ details: ContactDetails, name: String, to contact: String?) throws -> SavedContact {
+    public func add(_ details: ContactDetails, photo: Data?, name: String, to contact: String?) throws -> SavedContact {
         try check()
         guard let contact else {
             let new = CNMutableContact()
             Self.setName(name, of: new)
-            Self.add(details, to: new)
+            Self.add(details, photo, to: new)
             try save { $0.add(new, toContainerWithIdentifier: nil) }
             return SavedContact(contact: new.identifier, isNew: true, name: name, added: details)
         }
@@ -58,7 +58,7 @@ public struct AppleContactsAccess: ContactsAccess {
         let current = try mutable(contact)
         let missing = details.missing(from: [AppleContacts.convert(current, region: region)])
         if !missing.isEmpty {
-            Self.add(missing, to: current)
+            Self.add(missing, photo, to: current)
             try save { $0.update(current) }
         }
         return SavedContact(contact: contact, isNew: false, name: name, added: missing)
@@ -71,7 +71,7 @@ public struct AppleContactsAccess: ContactsAccess {
         if saved.isNew {
             // Someone may have added to it, or Contacts may have linked it with
             // another one. Deleting it would take all of that along.
-            guard Self.hasNothingElse(current), Matching.isSame(read.name, saved.name), Set(read.identities.map(\.identity)) == Set(saved.added.identities),
+            guard Self.hasNothingElse(current, besides: saved.added), Matching.isSame(read.name, saved.name), Set(read.identities.map(\.identity)) == Set(saved.added.identities),
                   read.birthday == saved.added.birthday, read.address == address else { throw SaveProblem.changed }
             try save { $0.delete(current) }
             return
@@ -82,20 +82,27 @@ public struct AppleContactsAccess: ContactsAccess {
         current.emailAddresses.removeAll { Identity($0.value as String, region: region).map(added.contains) ?? false }
         if let birthday = saved.added.birthday, read.birthday == birthday { current.birthday = nil }
         if address != nil, read.address == address, current.postalAddresses.count == 1 { current.postalAddresses = [] }
+        current.socialProfiles.removeAll { Reaching.linkedInProfile($0.value.urlString).map { added.contains(Identity(.linkedin, $0)) } ?? false }
+        // Someone may have picked another one since.
+        if let photo = saved.added.photo, Self.hasPhoto(photo, current) { current.imageData = nil }
         try save { $0.update(current) }
     }
 
     // MARK: Details
 
-    private static func add(_ details: ContactDetails, to contact: CNMutableContact) {
+    private static func add(_ details: ContactDetails, _ photo: Data?, to contact: CNMutableContact) {
         for identity in details.identities {
             // The app doesn't know if a number is a mobile or an office.
             switch identity.kind {
             case .phone: contact.phoneNumbers.append(CNLabeledValue(label: CNLabelOther, value: CNPhoneNumber(stringValue: identity.formatted)))
             case .email: contact.emailAddresses.append(CNLabeledValue(label: CNLabelOther, value: identity.value as NSString))
+            case .linkedin:
+                let profile = CNSocialProfile(urlString: Reaching.linkedInURL(identity)?.absoluteString, username: identity.formatted, userIdentifier: nil, service: CNSocialProfileServiceLinkedIn)
+                contact.socialProfiles.append(CNLabeledValue(label: nil, value: profile))
             default: break
             }
         }
+        if details.photo != nil { contact.imageData = photo }
         if let birthday = details.birthday { contact.birthday = DateComponents(year: birthday.year, month: birthday.month, day: birthday.day) }
         if let address = details.address {
             // The app keeps an address as one text, and taking it apart could lose some of it.
@@ -123,13 +130,15 @@ public struct AppleContactsAccess: ContactsAccess {
     }
 
     private static let otherKeys = [
-        CNContactImageDataAvailableKey, CNContactInstantMessageAddressesKey, CNContactRelationsKey, CNContactDatesKey, CNContactDepartmentNameKey,
+        CNContactImageDataKey, CNContactInstantMessageAddressesKey, CNContactRelationsKey, CNContactDatesKey, CNContactDepartmentNameKey,
     ]
 
-    /// Whether there is nothing the app would never have written.
-    private static func hasNothingElse(_ contact: CNContact) -> Bool {
-        !contact.imageDataAvailable && contact.instantMessageAddresses.isEmpty && contact.contactRelations.isEmpty && contact.dates.isEmpty && contact.departmentName.isEmpty
-            && contact.organizationName.isEmpty && contact.jobTitle.isEmpty && contact.socialProfiles.isEmpty && contact.urlAddresses.isEmpty && contact.postalAddresses.count <= 1
+    private static func hasPhoto(_ photo: Photo, _ contact: CNContact) -> Bool { contact.imageData.flatMap(PreparedPhoto.init).map { photo.looksLike($0) } ?? false }
+
+    /// Whether there is nothing the app wouldn't have written.
+    private static func hasNothingElse(_ contact: CNContact, besides added: ContactDetails) -> Bool {
+        (added.photo.map { hasPhoto($0, contact) } ?? !contact.imageDataAvailable) && contact.instantMessageAddresses.isEmpty && contact.contactRelations.isEmpty && contact.dates.isEmpty && contact.departmentName.isEmpty
+            && contact.organizationName.isEmpty && contact.jobTitle.isEmpty && contact.socialProfiles.count == added.identities.count { $0.kind == .linkedin } && contact.urlAddresses.isEmpty && contact.postalAddresses.count <= 1
     }
 
     // MARK: Contacts

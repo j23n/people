@@ -86,10 +86,16 @@ public actor PeopleSync {
         try await chooseImporter(report)
         try store.applyExclusions()
         try await loadHistory(progress)
-        // A pack goes up only after the edit that names it.
-        if try await importsHistory, try await writeHistory() { report = try await exchange() }
+        try await loadPhotos()
+        var hasWritten = false
+        if try await importsHistory {
+            hasWritten = try await writeHistory()
+            hasWritten = try await writePhotos() || hasWritten
+        }
+        // A pack or a photo goes up only after the edit that names it.
+        if hasWritten { report = try await exchange() }
         else if try store.entities.waitingEdits > 0 { report = try await exchange() }
-        try await uploadHistory()
+        try await uploadFiles()
         return report
     }
 

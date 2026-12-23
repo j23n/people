@@ -15,25 +15,29 @@ public struct AddressBookEntry: Identifiable, Sendable, Equatable {
 
 /// What the app can save to Apple Contacts, besides a name.
 public struct ContactDetails: Sendable, Equatable {
-    /// Only phone numbers and email addresses.
+    /// Only phone numbers, email addresses and a LinkedIn profile.
     public var identities: [Identity]
     public var birthday: Birthday?
     public var address: String?
-    public var isEmpty: Bool { identities.isEmpty && birthday == nil && address == nil }
+    public var photo: Photo?
+    public var isEmpty: Bool { identities.isEmpty && birthday == nil && address == nil && photo == nil }
+    /// Whether it has what makes a contact of its own worth having.
+    var reachesSomeone: Bool { identities.contains { [.phone, .email].contains($0.kind) } }
 
-    public init(identities: [Identity] = [], birthday: Birthday? = nil, address: String? = nil) {
+    public init(identities: [Identity] = [], birthday: Birthday? = nil, address: String? = nil, photo: Photo? = nil) {
         self.identities = identities
         self.birthday = birthday
         self.address = address
+        self.photo = photo
     }
 
-    /// What a contact lacks. A birthday or an address that is already there
-    /// stays, even when it is a different one.
+    /// What a contact lacks. A birthday, an address, a LinkedIn profile or a
+    /// photo that is already there stays, even when it is a different one.
     public func missing(from contacts: [ImportedContact]) -> ContactDetails {
-        let there = Set(contacts.flatMap { $0.identities.map(\.identity) })
+        let there = Set(contacts.flatMap { $0.identities.map(\.identity) }), hasProfile = there.contains { $0.kind == .linkedin }
         return ContactDetails(
-            identities: identities.filter { !there.contains($0) }, birthday: contacts.contains { $0.birthday != nil } ? nil : birthday,
-            address: contacts.contains { $0.address != nil } ? nil : address
+            identities: identities.filter { !there.contains($0) && !(hasProfile && $0.kind == .linkedin) }, birthday: contacts.contains { $0.birthday != nil } ? nil : birthday,
+            address: contacts.contains { $0.address != nil } ? nil : address, photo: contacts.contains(where: \.hasPhoto) ? nil : photo
         )
     }
 }
@@ -66,7 +70,8 @@ public struct ContactChange: Identifiable, Sendable, Equatable {
         guard case .existing = target else { return self }
         var change = self
         change.details = ContactDetails(
-            identities: details.identities.filter(added.identities.contains), birthday: added.birthday == nil ? nil : details.birthday, address: added.address == nil ? nil : details.address
+            identities: details.identities.filter(added.identities.contains), birthday: added.birthday == nil ? nil : details.birthday, address: added.address == nil ? nil : details.address,
+            photo: added.photo == nil ? nil : details.photo
         )
         return change.details.isEmpty ? nil : change
     }
@@ -98,9 +103,10 @@ public struct AddressBook: Sendable {
     /// What Contacts lacks about one person, or nil when it has everything.
     public func change(for person: Person, in graph: PeopleGraph) -> ContactChange? {
         // What was in Contacts once and is gone was taken out there.
+        let kept = person.identities.filter { !person.contactIdentities.contains($0) }
         let details = ContactDetails(
-            identities: person.identities.filter { [.phone, .email].contains($0.kind) && !person.contactIdentities.contains($0) },
-            birthday: person.birthday, address: person.address
+            identities: kept.filter { [.phone, .email].contains($0.kind) } + kept.filter { $0.kind == .linkedin }.prefix(1),
+            birthday: person.birthday, address: person.address, photo: person.hasContactPhoto ? nil : person.accountPhoto
         )
         func change(_ details: ContactDetails, _ target: ContactChange.Target) -> ContactChange? {
             details.isEmpty ? nil : ContactChange(person: person.id, name: person.name, details: details, target: target)
@@ -128,17 +134,32 @@ public struct AddressBook: Sendable {
         // Someone who was in Contacts and isn't any more was deleted there. A
         // contact without a name, number or address would help nobody, and the
         // next import couldn't tell whose it is.
-        guard person.contactNames.isEmpty, !details.identities.isEmpty, !Matching.key(person.name).isEmpty,
+        guard person.contactNames.isEmpty, details.reachesSomeone, !Matching.key(person.name).isEmpty,
               !person.identities.contains(where: { $0.formatted == person.name }) else { return nil }
         return change(details, .new)
     }
 }
 
 extension PeopleStore {
+    /// Notes which picture the app put on someone's contact.
+    public func rememberContactPhoto(_ photo: Photo, of person: EntityID) throws {
+        try change {
+            _ = try entities.edit(person) {
+                $0.set(Field.contacts(Field.hasPhoto), true)
+                $0.set(Field.contacts(Field.savedPhoto), SavedPhoto(photo).text)
+            }
+        }
+    }
+
     /// Forgets that something was in Contacts, after the app took it out again.
     /// Otherwise it would count as deleted by the user.
-    public func forgetContact(of person: EntityID, identities: [Identity], wasNew: Bool) throws {
+    public func forgetContact(of person: EntityID, identities: [Identity], photo: Bool = false, wasNew: Bool) throws {
         try change {
+            if photo {
+                for member in try graph().person(person)?.members ?? [person] where try entities.record(member) != nil {
+                    _ = try entities.edit(member) { draft in for field in [Field.hasPhoto, Field.savedPhoto] { draft.set(Field.contacts(field), to: nil) } }
+                }
+            }
             for identity in identities where try entities.record(identity.linkID)?[flag: Field.fromContacts] == true {
                 _ = try entities.edit(identity.linkID) { $0.set(Field.fromContacts, to: nil) }
             }

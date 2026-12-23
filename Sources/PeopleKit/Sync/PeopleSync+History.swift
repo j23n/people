@@ -99,15 +99,17 @@ extension PeopleSync {
         try packs.open(pack.name)
     }
 
-    /// Sends the packs. One whose file is damaged is written again next time.
-    func uploadHistory() async throws {
+    /// Sends the packs and the photos. One whose file is damaged is written
+    /// again next time.
+    func uploadFiles() async throws {
         while true {
             do {
                 try await engine.uploadBlobs()
                 return
             } catch let SyncKit.SyncError.contentLost(reference) {
-                guard let pack = try packs.pack(reference: reference.description) else { return }
-                try await drop(pack)
+                if let pack = try packs.pack(reference: reference.description) { try await drop(pack) } else {
+                    guard try await rewritePhoto(reference) else { return }
+                }
             }
         }
     }
