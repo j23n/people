@@ -35,6 +35,7 @@ screens=(
   "sync-different|-tab sync -sync different"
   "settings|-tab settings"
   "settings-not-in-contacts|-tab settings -missing YES"
+  "settings-acknowledgments|-tab settings -acknowledgments YES"
   "today-dark|-tab today"
   "person-dark|-tab people -person owen-10"
   "log-dark|-tab log"

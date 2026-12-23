@@ -6,7 +6,7 @@ struct SettingsPage: View {
     @Environment(AppModel.self) private var model
     @State private var place = Place.overview
 
-    private enum Place { case overview, missing, sync }
+    private enum Place { case overview, missing, sync, acknowledgments }
 
     var body: some View {
         switch place {
@@ -15,11 +15,13 @@ struct SettingsPage: View {
                 #if DEBUG
                 .onAppear {
                     if UserDefaults.standard.bool(forKey: "missing") { place = .missing }
+                    if UserDefaults.standard.bool(forKey: "acknowledgments") { place = .acknowledgments }
                     if !AppModel.isMac, UserDefaults.standard.string(forKey: "tab") == "sync" { place = .sync }
                 }
                 #endif
         case .missing: MissingContactsPage { place = .overview }
         case .sync: SyncPage { place = .overview }
+        case .acknowledgments: AcknowledgmentsPage { place = .overview }
         }
     }
 
@@ -30,6 +32,8 @@ struct SettingsPage: View {
                 // The Mac has Sync in the sidebar.
                 if !AppModel.isMac { Card { LinkRow(title: "Sync", value: model.syncSummary) { place = .sync } }.padding(.top, 14) }
                 ContactsSection { place = .missing }
+                SectionTitle("About")
+                Card { LinkRow(title: "Acknowledgments", value: "") { place = .acknowledgments } }
             }
             .frame(maxWidth: 640)
             .padding(AppModel.isMac ? 32 : 16)
