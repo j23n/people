@@ -38,7 +38,9 @@ struct SyncPage: View {
                 }
                 if model.syncStatus.isJoined { joined } else { notJoined.frame(maxWidth: 560) }
             }
+            .frame(maxWidth: AppModel.isMac ? .infinity : 640, alignment: .leading)
             .padding(AppModel.isMac ? 32 : 16)
+            .frame(maxWidth: .infinity)
         }
         .background(Theme.page)
         .refreshable { await model.sync() }
@@ -380,7 +382,7 @@ private struct SettledPage: View {
                 BackButton("Sync", action: back)
                 PageTitle(title: "Merged this week", subtitle: "Edited on two devices at once")
                 if model.settled.isEmpty { Text("Nothing this week").foregroundStyle(Theme.muted).padding(4) } else { SettledCard(changes: model.settled) }
-            }.padding(16)
+            }.frame(maxWidth: AppModel.isMac ? .infinity : 640, alignment: .leading).padding(16).frame(maxWidth: .infinity)
         }.background(Theme.page)
     }
 }
