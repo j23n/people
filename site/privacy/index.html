@@ -25,7 +25,14 @@
     <p>The waitlist isn’t open yet, so this site doesn’t collect email addresses. We plan to run it with <a href="https://www.keila.io">Keila</a>, a newsletter service. This page will say what happens to your address before you can sign up.</p>
 
     <h2>The app</h2>
-    <p>What the app reads stays on your devices. If you turn on sync, it goes through your own iCloud, encrypted so that neither Apple nor we can read it. We don’t run a server that holds your data. The app’s <a href="https://github.com/j23n/people/blob/main/docs/sync.md">description of sync</a> says how that works, and that nobody from outside has reviewed it yet.</p>
+    <p>What the app gathers stays on your devices, in an encrypted database. We don’t run a server that holds your data, and the app doesn’t report anything to us.</p>
+    <p>If you turn on sync, your data goes through your own iCloud, encrypted so that neither Apple nor we can read it. The <a href="https://github.com/j23n/people/blob/main/docs/sync.md">description of sync</a> says how that works, and that nobody from outside has reviewed it yet.</p>
+    <p>The app connects to your mail server, Signal and LinkedIn only if you set them up, and only reads there. It spots plans and sums up conversations with Apple’s model on your device.</p>
+    <p>Apart from files you export yourself, two things are stored without the app’s encryption:</p>
+    <ul>
+      <li>If you save someone to Apple Contacts, they’re stored like your other contacts, and in iCloud if you keep your contacts there. Before the first time, the app writes a backup of your contacts to a file on that device.</li>
+      <li>If you connect Signal, signal-cli keeps the keys to your account in a file on your Mac. Unlinking Signal deletes them.</li>
+    </ul>
 
     <h2>Your rights</h2>
     <p>You can ask us what data we have about you, and ask us to correct or erase it. You can object to its use, and you can complain to a data protection authority.</p>
