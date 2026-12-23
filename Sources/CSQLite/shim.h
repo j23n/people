@@ -4,10 +4,13 @@
 // and no full-text search. So this doesn't link SQLite. It loads the system's,
 // keeps its names to itself, and passes each call on.
 #pragma once
-#define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+// GNU's flag, spelled out. With _GNU_SOURCE, the system's headers would differ
+// from the ones other modules saw, which the compiler refuses.
+#define PEOPLE_RTLD_DEEPBIND 8
 
 // The header's own declarations get other names, which nothing uses.
 #define sqlite3_open_v2 declared_sqlite3_open_v2
@@ -34,7 +37,10 @@
 #define sqlite3_column_double declared_sqlite3_column_double
 #define sqlite3_column_text declared_sqlite3_column_text
 #define sqlite3_column_blob declared_sqlite3_column_blob
+// SQLCipher's header has another version of this one.
+#define Fts5ExtensionApi declared_Fts5ExtensionApi
 #include <sqlite3.h>
+#undef Fts5ExtensionApi
 #undef sqlite3_open_v2
 #undef sqlite3_close_v2
 #undef sqlite3_busy_timeout
@@ -62,7 +68,7 @@
 
 static inline void *people_sqlite(const char *name) {
     // DEEPBIND lets the library find its own functions before SQLCipher's.
-    void *library = dlopen("libsqlite3.so.0", RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND);
+    void *library = dlopen("libsqlite3.so.0", RTLD_NOW | RTLD_LOCAL | PEOPLE_RTLD_DEEPBIND);
     void *function = library ? dlsym(library, name) : NULL;
     if (!function) { fprintf(stderr, "SQLite is missing: %s\n", dlerror()); abort(); }
     return function;
