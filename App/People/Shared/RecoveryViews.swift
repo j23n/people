@@ -131,7 +131,7 @@ struct RecoveryCodePage: View {
                 Button("Set up sync again") { step = .startOver }.buttonStyle(.pill(.plain, fills: true))
                 if model.overview.questions.contains(where: { $0.id == SyncQuestion.removedEachOther(stopsSync: true).id }) {
                     Text("Did you do that on another device already?").foregroundStyle(Theme.muted).padding(.horizontal, 4)
-                    Button("Add this \(AppModel.isMac ? "Mac" : "iPhone") to it", action: join).buttonStyle(.pill(.plain, fills: true))
+                    Button("Add this \(AppModel.device) to it", action: join).buttonStyle(.pill(.plain, fills: true))
                 }
             }
             .frame(maxWidth: 560)

@@ -16,7 +16,7 @@ struct JoinFlow: View {
         self.onDone = onDone
     }
 
-    private var device: String { AppModel.isMac ? "Mac" : "iPhone" }
+    private var device: String { AppModel.device }
 
     var body: some View {
         Group {
@@ -46,7 +46,7 @@ struct JoinFlow: View {
     }
 
     private var start: some View {
-        ColourPage(hue: .plum, symbol: AppModel.isMac ? "laptopcomputer" : "iphone") {
+        ColourPage(hue: .plum, symbol: AppModel.symbol(of: device)) {
             Text("Add this \(device)").font(.system(size: 34, weight: .bold)).tracking(-0.3)
             Text("On your other device, open Sync and choose Add a device.").font(.system(size: 17))
         } actions: {
@@ -67,7 +67,7 @@ struct JoinFlow: View {
     private func keep(_ code: PairingCode) -> some View {
         let people = model.people.count, notes = model.graph.notes.values.reduce(0) { $0 + $1.count }
         let what = [people > 0 ? "\(people) \(people == 1 ? "person" : "people")" : nil, notes > 0 ? "\(notes) note\(notes == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: " and ")
-        return ColourPage(hue: .plum, symbol: AppModel.isMac ? "laptopcomputer" : "iphone") {
+        return ColourPage(hue: .plum, symbol: AppModel.symbol(of: device)) {
             Text("Keep what’s on this \(device)?").font(.system(size: 34, weight: .bold)).tracking(-0.3)
             Text("It has \(what). Add them to the ones on your other device, or start with only what’s there.").font(.system(size: 17))
         } actions: {
@@ -310,10 +310,10 @@ struct RecoverFlow: View {
                 ForEach(side.devices) { device in
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(device.isThisDevice ? "This \(device.isMac ? "Mac" : "iPhone")" : device.name).fontWeight(.semibold)
+                            Text(device.isThisDevice ? "This \(device.noun)" : device.name).fontWeight(.semibold)
                             if !device.isThisDevice, !side.onEverySide.contains(device.id) { Text("Add it again afterwards").font(.system(size: 14)).foregroundStyle(Theme.muted) }
                         }
-                    } icon: { Image(systemName: device.isMac ? "laptopcomputer" : "iphone").foregroundStyle(Hue.plum.ink) }
+                    } icon: { Image(systemName: AppModel.symbol(of: device.noun)).foregroundStyle(Hue.plum.ink) }
                 }
                 Text("Changed \(model.phrases.moment(side.changedAt))").font(.system(size: 14)).foregroundStyle(Theme.muted)
             }

@@ -129,7 +129,7 @@ final class AppModel {
         let store = try PeopleStore(path: folder.appending(path: "people.db").path, key: secrets.databaseKey())
         let syncFolder = folder.appending(path: "sync"), cloud = cloudObjects(folder: syncFolder, secrets: secrets)
         let sync = try (cloud.map { $0 as any ObjectStore } ?? testObjects).map { objects in
-            try PeopleSync(store: store, folder: syncFolder, objects: objects, secrets: secrets, deviceName: deviceName, deviceKind: isMac ? "mac" : "iphone")
+            try PeopleSync(store: store, folder: syncFolder, objects: objects, secrets: secrets, deviceName: deviceName, deviceKind: device.lowercased())
         }
         return AppModel(store: store, sync: sync, cloud: cloud, mail: try MailImporter(store: store, secrets: secrets), linkedIn: try LinkedInImporter(store: store, secrets: secrets), folder: folder)
     }
@@ -167,12 +167,26 @@ final class AppModel {
         #endif
     }
 
-    static var isMac: Bool {
+    nonisolated static var isMac: Bool {
         #if os(macOS)
         true
         #else
         false
         #endif
+    }
+
+    /// "Mac", "iPhone" or "iPad"
+    static var device: String {
+        #if os(macOS)
+        "Mac"
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #endif
+    }
+
+    /// The SF Symbol for a kind of device.
+    static func symbol(of device: String) -> String {
+        switch device { case "Mac": "laptopcomputer"; case "iPad": "ipad"; default: "iphone" }
     }
 
     static var deviceName: String {
@@ -322,8 +336,8 @@ final class AppModel {
     /// "This Mac", "your iPhone" or the device's own name.
     func deviceName(_ id: String) -> String {
         guard let device = overview.names[id] else { return "another device" }
-        if device.isThisDevice { return Self.isMac ? "this Mac" : "this iPhone" }
-        return device.name == "iPhone" || device.name == "Mac" ? "your \(device.name)" : device.name
+        if device.isThisDevice { return "this \(Self.device)" }
+        return ["Mac", "iPhone", "iPad"].contains(device.name) ? "your \(device.name)" : device.name
     }
 
     // MARK: Changing

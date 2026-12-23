@@ -213,9 +213,9 @@ struct LinkRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Text(title).fontWeight(.semibold).foregroundStyle(Theme.ink)
+                Text(title).fontWeight(.semibold).foregroundStyle(Theme.ink).fixedSize()
                 Spacer(minLength: 0)
-                Text(value).foregroundStyle(Theme.muted)
+                Text(value).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }.padding(.horizontal, 16).padding(.vertical, 12).contentShape(.rect)
         }.buttonStyle(.plain)

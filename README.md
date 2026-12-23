@@ -1,8 +1,8 @@
 # People
 
-A local-first app for Mac and iPhone that keeps track of the people in your life: who they are, when you were last in touch, and when to be again.
+A local-first app for Mac, iPhone and iPad that keeps track of the people in your life: who they are, when you were last in touch, and when to be again.
 
-The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal and LinkedIn messages. The iPhone app gets everything through encrypted sync, because iOS doesn't let apps read messages. Both have the same three tabs:
+The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal and LinkedIn messages. The iPhone and the iPad get everything through encrypted sync, because Apple doesn't let apps read messages there. All have the same three tabs:
 
 - **Today**: events, birthdays and reminders for the days ahead. Reminders clear themselves once you have been in touch. Click an event to say who is there.
 - **People**: everyone from A to Z, with when you were last in contact and an icon for every app that reaches them. Each person has a contact card and a searchable history, and you can put people in groups.
@@ -26,7 +26,9 @@ xcodegen --spec App/project.yml
 open App/People.xcodeproj
 ```
 
-Generate it again after pulling changes. Then, under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or an iPhone simulator.
+Generate it again after pulling changes. Then, under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or a simulator.
+
+Or run `Scripts/try-demo.sh`, which builds the app as People Test and opens it on the Mac, an iPhone and an iPad. Add `Mac`, `iPhone` or `iPad` to open only those.
 
 ## Check your own Mac
 
@@ -55,9 +57,9 @@ With iCloud on, let Xcode create the container under Signing & Capabilities the 
 
 1. Run the app on the Mac, allow Contacts and Calendar, then turn on Full Disk Access for it and reopen it.
 2. Open Sync, save the recovery code on paper, and start syncing.
-3. On the Mac, choose Add a device. Run the app on the iPhone, choose Scan a code, and check that both show the same number.
+3. On the Mac, choose Add a device. Run the app on the iPhone or iPad, choose Scan a code, and check that both show the same number.
 
-To try sync without a paid account and without touching your own data, run `Scripts/try-sync.sh`. It opens a test version of the Mac app and one in an iPhone simulator, which exchange encrypted files through `/Users/Shared/PeopleSyncTest`.
+To try sync without a paid account and without touching your own data, run `Scripts/try-sync.sh`. It opens a test version of the Mac app and one in an iPhone simulator, which exchange encrypted files through `/Users/Shared/PeopleSyncTest`. With `--ipad` it opens an iPad instead of the iPhone.
 
 ### Apple Contacts
 
@@ -132,7 +134,7 @@ LinkedIn can take a few hours to hand out anything the first time. After that th
 | `Sources/PeopleKit` | People, nudges, search, the encrypted database, and what [SyncKit](https://github.com/j23n/synckit) syncs of it |
 | `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar, email, Signal and LinkedIn, and saving to Contacts |
 | `Sources/people-scan` | The command line check above |
-| `App` | The Mac and iPhone app |
+| `App` | The app for Mac, iPhone and iPad |
 | `site` | The website at [j23n.github.io/people](https://j23n.github.io/people/), plain HTML and CSS |
 
 Spotting questions and plans, and saying what conversations were about, uses Apple's model on the device. Without Apple Intelligence both are off.

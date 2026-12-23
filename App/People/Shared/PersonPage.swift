@@ -19,7 +19,7 @@ struct PersonPage: View {
                         ForEach(model.decisions.filter { $0.contact != nil && $0.addition.flatMap { model.graph.resolve($0.person) } == person.id }) { AnsweredCard(decision: $0) }
                         ForEach(nudges) { NudgeCard(nudge: $0, sheet: $sheet) }
                     }
-                    .padding(.horizontal, 16).padding(.top, 16)
+                    .padding(.horizontal, 16).padding(.top, 16).frame(maxWidth: 640)
                     VStack(spacing: 0) {
                         SectionTitle("Contact")
                         DetailsCard(person: person, sheet: $sheet)
@@ -30,8 +30,9 @@ struct PersonPage: View {
                         KeepInTouchCard(person: person)
                         PersonActions(person: person, sheet: $sheet)
                     }
-                    .padding(.horizontal, 16).padding(.bottom, 32)
+                    .padding(.horizontal, 16).padding(.bottom, 32).frame(maxWidth: 640)
                 }
+                .frame(maxWidth: .infinity)
             }
             .background(Theme.page)
             .colouredTop()
@@ -198,7 +199,8 @@ extension View {
     /// The top of a page about one person, in their colour up to the edges.
     func pageHeader(_ hue: Hue) -> some View {
         self.foregroundStyle(hue.ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity)
             .padding(.bottom, 20).padding(.top, AppModel.isMac ? 28 : 124)
             .background(hue.tint, in: .rect(bottomLeadingRadius: AppModel.isMac ? 28 : 36, bottomTrailingRadius: AppModel.isMac ? 28 : 36))
     }
@@ -335,19 +337,19 @@ private struct KeepInTouchCard: View {
 
     var body: some View {
         Card {
-            Picker("Remind me", selection: interval) {
+            choice("Remind me", interval) {
                 Text("Never").tag(0)
                 ForEach(Self.intervals, id: \.1) { Text($0.0).tag($0.1) }
                 if let days = person.intervalDays, !Self.intervals.contains(where: { $0.1 == days }) { Text("Every \(days) days").tag(days) }
-            }.padding(.horizontal, 16).padding(.vertical, 8)
+            }
             if person.birthday != nil {
-                Picker("Before their birthday", selection: lead) {
+                choice("Before their birthday", lead) {
                     Text("On the day").tag(0)
                     Text("1 day").tag(1)
                     Text("3 days").tag(3)
                     Text("1 week").tag(7)
                     Text("2 weeks").tag(14)
-                }.padding(.horizontal, 16).padding(.vertical, 8)
+                }
             }
             Toggle(isOn: reads) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -361,6 +363,15 @@ private struct KeepInTouchCard: View {
         #if os(macOS)
         .toggleStyle(.switch)
         #endif
+    }
+
+    /// The iPhone shows a picker's label only inside a form.
+    private func choice(_ title: String, _ selection: Binding<Int>, @ViewBuilder options: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            Text(title).accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Picker(title, selection: selection, content: options).labelsHidden().fixedSize()
+        }.padding(.horizontal, 16).padding(.vertical, 8)
     }
 
     private func set(_ body: @escaping (EntityStore.Draft) throws -> Void) { model.perform { try model.store.edit(person.id, body) } }

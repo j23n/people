@@ -6,9 +6,9 @@ struct PeoplePage: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @State private var query = ""
-    @State private var results = SearchResults()
+    @State private var results: SearchResults?
     @State private var group: String?
-    /// Whether a row fits on one line, which it only does on the Mac.
+    /// Whether a row fits on one line, which it does on the Mac and on a wide iPad.
     @State private var isWide = false
     @State private var isAdding = false
     @State private var newName = ""
@@ -30,13 +30,14 @@ struct PeoplePage: View {
                     if query.trimmingCharacters(in: .whitespaces).isEmpty {
                         filters
                         list
-                    } else { SearchResultList(query: query, results: results, isWide: isWide) }
+                    } else if let results { SearchResultList(query: query, results: results, isWide: isWide) }
                 }
                 .padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
                 .foregroundStyle(Theme.ink)
             }
+            // The icons are larger where fingers tap them.
+            .onGeometryChange(for: Bool.self) { $0.size.width >= (AppModel.isMac ? 740 : 900) } action: { isWide = $0 }
             #if os(macOS)
-            .onGeometryChange(for: Bool.self) { $0.size.width >= 740 } action: { isWide = $0 }
             .focusable().focused($isListFocused).focusEffectDisabled()
             .onMoveCommand { direction in move(direction, proxy) }
             #else
@@ -134,13 +135,7 @@ struct PeoplePage: View {
         }
     }
 
-    private func isBeside(_ person: Person) -> Bool {
-        #if os(macOS)
-        navigator.selected == .person(person.id)
-        #else
-        false
-        #endif
-    }
+    private func isBeside(_ person: Person) -> Bool { navigator.selected == .person(person.id) }
 
     private var sections: [LetterSection] {
         guard let group else { return model.letters }
@@ -170,13 +165,7 @@ struct PeoplePage: View {
         #endif
     }
 
-    private func isSelected(_ person: PersonSummary) -> Bool {
-        #if os(macOS)
-        person.id == navigator.selected
-        #else
-        false
-        #endif
-    }
+    private func isSelected(_ person: PersonSummary) -> Bool { person.id == navigator.selected }
 
     #if os(macOS)
     private func move(_ direction: MoveCommandDirection, _ proxy: ScrollViewProxy) {

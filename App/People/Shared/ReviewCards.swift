@@ -24,12 +24,17 @@ struct ReviewCard: View {
     private func explain(_ text: String) -> some View { Text(text).font(.system(size: 15)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
 
     private func name(_ identity: Identity) -> String { model.graph.name(of: identity) }
+    /// Keeps a phone number on one line.
+    private func unbroken(_ identity: Identity) -> String {
+        let name = name(identity)
+        return identity.kind == .phone ? name.replacingOccurrences(of: " ", with: "\u{A0}").replacingOccurrences(of: "-", with: "\u{2011}") : name
+    }
     private func noun(_ identity: Identity) -> String {
         switch identity.kind { case .email: "address"; case .signal: "Signal account"; case .linkedin: "LinkedIn profile"; default: "number" }
     }
 
     @ViewBuilder private func identityCard(_ identity: Identity, _ choices: [ReviewItem.Choice]) -> some View {
-        title("Whose \(noun(identity)) is \(name(identity))?")
+        title("Whose \(noun(identity)) is \(unbroken(identity))?")
         explain("Linked to a different person on each device")
         ForEach(choices, id: \.self) { choice in
             Button {
@@ -89,7 +94,7 @@ struct ReviewCard: View {
     }
 
     @ViewBuilder private func knownNameCard(_ identity: Identity, _ name: String, _ person: Person) -> some View {
-        title([.signal, .linkedin].contains(identity.kind) ? "Is this \(person.name)?" : "Does \(self.name(identity)) belong to \(person.name)?")
+        title([.signal, .linkedin].contains(identity.kind) ? "Is this \(person.name)?" : "Does \(unbroken(identity)) belong to \(person.name)?")
         explain(identity.kind == .email ? "Called \(name) in a calendar invitation" : "Called \(name) on \(identity.kind == .linkedin ? "LinkedIn" : "Signal")")
         // The same name can be someone else, and the profile usually tells.
         if identity.kind == .linkedin, let url = Reaching.linkedInURL(identity) {
@@ -333,7 +338,7 @@ struct UnnamedPage: View {
                     NamingForm(identity: identity) { navigator.replace(with: $0) } onIgnored: { navigator.leave() }
                         .padding(16).onCard()
                     BetweenYou(subject: .unnamed(identity), last: last)
-                }.padding(.horizontal, 16).padding(.bottom, 32)
+                }.padding(.horizontal, 16).padding(.bottom, 32).frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
         }
         .background(Theme.page)

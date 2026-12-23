@@ -19,19 +19,20 @@ struct SearchField: View {
 }
 
 extension View {
-    /// Searches shortly after typing stops.
-    func searchTask(_ query: String, results: Binding<SearchResults>) -> some View { modifier(SearchTask(query: query, results: results)) }
+    /// Searches shortly after typing stops. The results are nil until the first ones are in.
+    func searchTask(_ query: String, results: Binding<SearchResults?>) -> some View { modifier(SearchTask(query: query, results: results)) }
 }
 
 private struct SearchTask: ViewModifier {
     let query: String
-    @Binding var results: SearchResults
+    @Binding var results: SearchResults?
     @Environment(AppModel.self) private var model
 
     private struct Key: Equatable { var query: String; var revision: Int }
 
     func body(content: Content) -> some View {
         content.task(id: Key(query: query, revision: model.revision)) {
+            guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return results = nil }
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
             let found = await model.search(query)

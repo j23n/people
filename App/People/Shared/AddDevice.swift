@@ -27,17 +27,20 @@ struct AddDevicePage: View {
         .onDisappear(perform: cancel)
     }
 
+    /// Small enough on the iPhone that the steps below fit as well.
+    private static let codeSize: CGFloat = AppModel.isMac ? 220 : 190
+
     private var offer: some View {
-        let layout = AppModel.isMac ? AnyLayout(HStackLayout(alignment: .center, spacing: 44)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
+        let layout = AppModel.isMac ? AnyLayout(HStackLayout(alignment: .center, spacing: 44)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
         return layout {
             VStack(spacing: 10) {
-                QRCode(content: code.qrContent).frame(width: 220, height: 220).opacity(isExpired ? 0.1 : 1)
+                QRCode(content: code.qrContent).frame(width: Self.codeSize, height: Self.codeSize).opacity(isExpired ? 0.1 : 1)
                 Text("Or type this code").font(.system(size: 14))
                 Text(code.text).font(.system(size: 20, weight: .bold, design: .monospaced)).fontDesign(.monospaced).textSelection(.enabled)
             }
             .foregroundStyle(Theme.onWhite)
-            .padding(24).background(.white, in: .rect(cornerRadius: 20))
-            .padding(AppModel.isMac ? 40 : 20)
+            .padding(AppModel.isMac ? 24 : 18).background(.white, in: .rect(cornerRadius: 20))
+            .padding(AppModel.isMac ? 40 : 14)
             .frame(maxWidth: AppModel.isMac ? 400 : .infinity)
             .background(Hue.plum.tint, in: .rect(cornerRadius: 30))
             VStack(alignment: .leading, spacing: 16) {
@@ -62,14 +65,14 @@ struct AddDevicePage: View {
 
     private var approval: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: request?.isMac == true ? "laptopcomputer" : "iphone").font(.system(size: 34, weight: .medium))
+            Image(systemName: AppModel.symbol(of: request?.noun ?? "iPhone")).font(.system(size: 34, weight: .medium))
                 .frame(width: 84, height: 84).background(Theme.raised, in: .rect(cornerRadius: 26)).accessibilityHidden(true)
             if let addedName {
                 Text("\(addedName) added").font(.system(size: 30, weight: .bold)).tracking(-0.3)
                 Button("Done", action: onDone).buttonStyle(.pill(.filled(.plum)))
             } else if let request {
                 Text("Add “\(request.name)”?").font(.system(size: 30, weight: .bold)).tracking(-0.3)
-                Text("Check that the \(request.isMac ? "Mac" : "iPhone") shows this number:")
+                Text("Check that the \(request.noun) shows this number:")
                 ComparisonNumber(number: request.confirmation)
                 Text("It will be able to read all your people, notes and messages.")
                 HStack(spacing: 8) {

@@ -5,7 +5,7 @@ import SwiftUI
 /// that reaches them.
 struct PersonRow: View {
     let person: PersonSummary
-    /// Whether everything fits on one line, which it only does on the Mac.
+    /// Whether everything fits on one line, which it does on the Mac and on a wide iPad.
     var isWide = false
     var isSelected = false
     let open: () -> Void
