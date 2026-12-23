@@ -26,7 +26,7 @@ for device in "$@"; do
     target=$(start_simulator "$device")
     xcrun simctl install "$target" "$mobile"
     xcrun simctl launch --terminate-running-process "$target" $id -demo YES > /dev/null
-    open -a Simulator
+    show_simulators
   fi
 done
 echo "Open with made-up people: $*"

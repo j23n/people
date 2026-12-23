@@ -33,3 +33,8 @@ start_simulator() {
   xcrun simctl bootstatus "$device" -b > /dev/null
   echo "$device"
 }
+
+# Shows the simulators' windows. From Xcode 27.3, DeviceHub does that instead of Simulator.
+show_simulators() {
+  open -a Simulator 2> /dev/null || open -a DeviceHub 2> /dev/null || echo "Open the simulator from Xcode to see it."
+}

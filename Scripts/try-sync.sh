@@ -32,7 +32,7 @@ if [ $fresh = yes ]; then
 fi
 xcrun simctl install "$target" "$mobile"
 xcrun simctl launch --terminate-running-process "$target" $id > /dev/null
-open -a Simulator
+show_simulators
 open -n "$PWD/$mac"
 echo "Both are open. Turn sync on in the Mac app under Sync, then choose Add a device there."
 echo "The simulator has no camera, so type the code on the $device."
