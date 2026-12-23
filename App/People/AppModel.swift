@@ -167,7 +167,7 @@ final class AppModel {
         #endif
     }
 
-    static var isMac: Bool {
+    nonisolated static var isMac: Bool {
         #if os(macOS)
         true
         #else
