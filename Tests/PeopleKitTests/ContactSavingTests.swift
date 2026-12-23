@@ -35,9 +35,9 @@ import Testing
         let mara = try #require(try store.graph().owner(of: mobile))
         try store.link(email, to: mara)
         try store.edit(mara) {
-            try $0.set(Field.birthday, "1990-01-30")
-            try $0.set(Field.address, "14 Garden Row")
-            try $0.set(Field.name, "Mara")
+            $0.set(Field.birthday, "1990-01-30")
+            $0.set(Field.address, "14 Garden Row")
+            $0.set(Field.name, "Mara")
         }
         #expect(try changes(store, contact) == [ContactChange(
             person: mara, name: "Mara", details: ContactDetails(identities: [email], birthday: Birthday(year: 1990, month: 1, day: 30), address: "14 Garden Row"), target: .existing(contact)
@@ -59,8 +59,8 @@ import Testing
         let store = try makeStore()
         let mara = try store.addPerson(named: "Mara Lind", identities: [mobile])
         try store.edit(mara) {
-            try $0.set(Field.birthday, "1990-01-30")
-            try $0.set(Field.address, "14 Garden Row")
+            $0.set(Field.birthday, "1990-01-30")
+            $0.set(Field.address, "14 Garden Row")
         }
         #expect(try changes(store, entry("1", "Mara Lind", [mobile], birthday: Birthday(month: 2, day: 1), address: "3 Harbour Street")).isEmpty)
     }
