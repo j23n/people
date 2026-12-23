@@ -230,6 +230,7 @@ struct PageTitle: View {
 struct FactRow: View {
     let label: String
     let value: String
+    var url: URL?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -237,7 +238,9 @@ struct FactRow: View {
             // can be selected.
             Text(label).foregroundStyle(Theme.muted).fixedSize()
             Spacer(minLength: 16)
-            Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing).textSelection(.enabled)
+            if let url { Link(value, destination: url).foregroundStyle(Theme.accent).multilineTextAlignment(.trailing) } else {
+                Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing).textSelection(.enabled)
+            }
         }
         .font(.system(size: 15))
         .padding(.horizontal, 16).padding(.vertical, 10)
