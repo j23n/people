@@ -139,7 +139,7 @@ Spotting questions and plans, and saying what conversations were about, uses App
 
 `Scripts/build.sh` generates the project and builds both apps without signing. It keeps the full output in `logs/`.
 
-`swift test` runs the tests on a Mac. On Linux, run `Scripts/setup-linux.sh` once first; it needs Rust, and SQLCipher's and zlib's headers (`apt install libsqlcipher-dev zlib1g-dev`).
+`swift test` runs the tests on a Mac. On Linux, run `Scripts/setup-linux.sh` once first; it needs Rust, and the headers of SQLCipher, SQLite and zlib (`apt install libsqlcipher-dev libsqlite3-dev zlib1g-dev`).
 
 To see the website while you change it, run `python3 -m http.server -d site` and open http://localhost:8000. A push to `main` publishes it.
 
