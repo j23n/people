@@ -173,6 +173,15 @@ footer.bar { max-width: 1240px; margin: 0 auto; padding: 28px var(--gutter) 36px
 .panel.green { background: #ddf4e8; }
 .note { margin-top: 18px; font-size: 15px; color: var(--muted); }
 
+/* iPad. Its picture runs into the end of the section. */
+
+.week { background: #dbf1f8; color: #115468; overflow: hidden; }
+.week .wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 40px clamp(32px, 4vw, 56px); align-items: center; padding-bottom: 0; }
+.week .wrap > :first-child { padding-bottom: clamp(0px, 4vw, 56px); }
+.week h2 { font-size: clamp(34px, 3.7vw, 48px); }
+.tablet { min-width: 0; padding: 10px 10px 0; border-radius: 32px 32px 0 0; background: #fff; box-shadow: var(--device-shadow); }
+.tablet img { width: 100%; border-radius: 22px 22px 0 0; }
+
 /* Reminders */
 
 .reminders { background: #ebe5ff; color: #4d3897; }
