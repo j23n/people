@@ -1,3 +1,4 @@
+import PeopleKit
 import SwiftUI
 
 @main
@@ -42,16 +43,18 @@ struct PeopleApp: App {
 final class Launch {
     private(set) var model: AppModel?
     private(set) var problem: String?
+    /// Only what sync keeps on this device can't be read. The rest is there.
+    private(set) var lacksSyncCopy = false
 
     init() { open() }
 
-    func open() {
+    func open(withoutSyncCopy: Bool = false) {
         do {
-            model = try AppModel.make()
-            problem = nil
+            model = try AppModel.make(withoutSyncCopy: withoutSyncCopy)
+            (problem, lacksSyncCopy) = (nil, false)
             model?.begin()
         } catch {
-            problem = "\(error)"
+            (problem, lacksSyncCopy) = ("\(error)", error as? SyncError == .unreadableCopy)
         }
     }
 }
@@ -63,6 +66,15 @@ struct LaunchView<Content: View>: View {
     var body: some View {
         if let model = launch.model {
             content(model)
+        } else if launch.lacksSyncCopy {
+            ContentUnavailableView {
+                Label("Sync can’t read its data", systemImage: "arrow.triangle.2.circlepath")
+            } description: {
+                Text("Your people, notes and chats are still on this \(AppModel.device). If it was syncing, add it to your other devices again under Sync.")
+            } actions: {
+                Button("Open People") { launch.open(withoutSyncCopy: true) }
+                Button("Try again") { launch.open() }
+            }
         } else {
             ContentUnavailableView {
                 Label("Couldn’t open People", systemImage: "lock.trianglebadge.exclamationmark")

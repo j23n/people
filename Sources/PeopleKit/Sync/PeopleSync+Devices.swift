@@ -125,6 +125,22 @@ extension PeopleSync {
         return overview
     }
 
+    // MARK: A copy that can't be read
+
+    /// Lets the app open again after SyncKit threw `unreadableCopy`: its copy
+    /// on this device is damaged, lacks its key, or is from a format that it no
+    /// longer reads. What the person sees is in the store and becomes new edits
+    /// for a new copy. The old one is kept beside it. This device is then
+    /// outside of sync, and can be added again.
+    ///
+    /// It can stop anywhere and run again.
+    public static func setCopyAside(_ store: PeopleStore, folder: URL, now: Date = Date()) throws {
+        try store.prepareNewCopy()
+        let files = FileManager.default, stamp = now.formatted(Date.ISO8601FormatStyle(dateSeparator: .omitted, timeSeparator: .omitted, timeZone: .gmt))
+        try files.moveItem(at: folder, to: folder.deletingLastPathComponent().appending(path: "\(folder.lastPathComponent)-unreadable-\(stamp)"))
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
     // MARK: Questions
 
     private func questions(_ devices: [SyncDevice]) async throws -> [SyncQuestion] {

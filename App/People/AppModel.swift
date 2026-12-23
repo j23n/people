@@ -115,7 +115,9 @@ final class AppModel {
         self.isDemo = isDemo
     }
 
-    static func make() throws -> AppModel {
+    /// - Parameter withoutSyncCopy: goes on after SyncKit's copy couldn't be
+    ///   read (``PeopleSync/setCopyAside(_:folder:now:)``).
+    static func make(withoutSyncCopy: Bool = false) throws -> AppModel {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-demo") { return try DemoData.model() }
         #endif
@@ -129,7 +131,9 @@ final class AppModel {
         try folder.setResourceValues(values)
         try keepCopy(in: folder)
         let store = try PeopleStore(path: folder.appending(path: "people.db").path, key: secrets.databaseKey())
-        let syncFolder = folder.appending(path: "sync"), cloud = cloudObjects(folder: syncFolder, secrets: secrets)
+        let syncFolder = folder.appending(path: "sync")
+        if withoutSyncCopy { try PeopleSync.setCopyAside(store, folder: syncFolder) }
+        let cloud = cloudObjects(folder: syncFolder, secrets: secrets)
         let sync = try (cloud.map { $0 as any ObjectStore } ?? testObjects).map { objects in
             try PeopleSync(store: store, folder: syncFolder, objects: objects, secrets: secrets, deviceName: deviceName, deviceKind: device.lowercased())
         }
@@ -689,6 +693,10 @@ final class AppModel {
         case SyncError.incomplete, SyncError.keyringIncomplete: "iCloud doesn’t show everything yet. Try again in a few minutes."
         case SyncError.needsNewerApp: "Another device has a newer version of People. Update this one."
         case SyncError.keyringStalemate: "Your devices disagree. Enter your recovery code under Sync."
+        case SyncError.notOnEverySide: "Your devices changed meanwhile. Enter the code again."
+        case SyncError.unreadableCopy: "The copy that sync keeps on this device can’t be read."
+        case is CloudDataCleared: "People’s data was deleted in iCloud’s settings."
+        case is CloudAccountChanged: "Another iCloud account is signed in on this device."
         default: "\(error)"
         }
     }
