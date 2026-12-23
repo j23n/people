@@ -35,13 +35,13 @@ struct LinkedInSection: View {
     @ViewBuilder private func connected(_ title: String, _ summary: LinkedInSummary) -> some View {
         switch model.linkedIn.status {
         case .idle where summary.isPreparing:
-            AccountRow(symbol: Self.symbol, title: title, detail: "LinkedIn is preparing your data") {}
+            AccountRow(symbol: Self.symbol, title: title, detail: "LinkedIn is preparing your data", opens: true) {}
         case .idle:
-            AccountRow(symbol: Self.symbol, title: title, detail: "\(summary.messages.formatted()) message\(summary.messages == 1 ? "" : "s")") { Connected() }
+            AccountRow(symbol: Self.symbol, title: title, detail: "\(summary.messages.formatted()) message\(summary.messages == 1 ? "" : "s")", opens: true) { Connected() }
         case let .reading(new):
-            AccountRow(symbol: Self.symbol, title: title, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…") {}
+            AccountRow(symbol: Self.symbol, title: title, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…", opens: true) {}
         case let .problem(text):
-            AccountRow(symbol: Self.symbol, title: title, detail: "\(text). \(model.lastUpdated(summary.updatedAt))") {}
+            AccountRow(symbol: Self.symbol, title: title, detail: "\(text). \(model.lastUpdated(summary.updatedAt))", opens: true) {}
         }
     }
 
@@ -94,7 +94,7 @@ private struct LinkedInDetails: View {
             }
             HStack(spacing: 10) {
                 Button("Change token") { place = .renew }.buttonStyle(.pill(.plain))
-                Button(isDisconnecting ? "Disconnecting…" : "Disconnect LinkedIn") { confirmsDisconnecting = true }.buttonStyle(.pill(.danger))
+                Button(isDisconnecting ? "Disconnecting…" : "Disconnect LinkedIn") { confirmsDisconnecting = true }.buttonStyle(.pill(.plainDanger))
             }.disabled(isDisconnecting)
         }
         .frame(maxWidth: 600).frame(maxWidth: .infinity)

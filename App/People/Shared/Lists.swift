@@ -8,7 +8,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted).accessibilityHidden(true)
-            TextField(prompt, text: $text).textFieldStyle(.plain).autocorrectionDisabled()
+            TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(Theme.muted)).textFieldStyle(.plain).autocorrectionDisabled()
             if !text.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.muted)
             }
@@ -40,7 +40,7 @@ private struct SearchTask: ViewModifier {
     }
 }
 
-/// People, notes and messages that match, with the match marked.
+/// People, notes, events and messages that match, with the match marked.
 struct SearchResultList: View {
     let query: String
     let results: SearchResults
@@ -48,7 +48,7 @@ struct SearchResultList: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        let count = results.people.count + results.notes.count + results.messages.count
+        let count = results.people.count + results.notes.count + results.events.count + results.messages.count
         Text(count == 0 ? "No results" : "\(count) result\(count == 1 ? "" : "s")").font(.system(size: 15)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 14)
         if !results.people.isEmpty {
             SectionTitle("People")
@@ -59,15 +59,17 @@ struct SearchResultList: View {
             }
         }
         section("Notes", results.notes)
+        section("Events", results.events) { navigator.event = OpenedEvent(id: $0.id) }
         section("Messages", results.messages)
     }
 
-    @ViewBuilder private func section(_ title: String, _ hits: [SearchResults.Message]) -> some View {
+    @ViewBuilder private func section(_ title: String, _ hits: [SearchResults.Message], open: ((SearchResults.Message) -> Void)? = nil) -> some View {
         if !hits.isEmpty {
             SectionTitle(title)
             LazyVStack(spacing: 0) {
                 ForEach(hits) { hit in
-                    if let person = hit.person { Button { navigator.open(.subject(person)) } label: { row(hit) }.buttonStyle(.plain) } else { row(hit) }
+                    if let open { Button { open(hit) } label: { row(hit) }.buttonStyle(.plain) }
+                    else if let person = hit.person { Button { navigator.open(.subject(person)) } label: { row(hit) }.buttonStyle(.plain) } else { row(hit) }
                 }
             }.padding(.vertical, 6).onCard(hasShadow: false)
         }
@@ -76,11 +78,11 @@ struct SearchResultList: View {
     private func row(_ hit: SearchResults.Message) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(hit.name).fontWeight(.semibold).foregroundStyle(Theme.ink)
+                Text(marked(hit.name, query)).fontWeight(.semibold).foregroundStyle(Theme.ink)
                 Spacer()
                 Text(hit.detail).font(.system(size: 14)).foregroundStyle(Theme.muted)
             }
-            Text(marked(excerpt(hit.text), query)).foregroundStyle(Theme.ink).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+            if !hit.text.isEmpty { Text(marked(excerpt(hit.text), query)).foregroundStyle(Theme.ink).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading) }
         }.padding(.horizontal, 16).padding(.vertical, 11).contentShape(.rect)
     }
 

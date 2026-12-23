@@ -55,6 +55,8 @@ enum Theme {
     /// A box inside a card.
     static let quiet = Color(light: 0xF4F1F8, dark: 0x2F2939)
     static let accent = Color(light: 0x5F4A8C, dark: 0xCDBDF2)
+    /// Behind the sidebar's selected row, whose text macOS makes white.
+    static let selection = Color(light: 0x5F4A8C, dark: 0x7560AB)
     static let danger = Color(light: 0xB5382F, dark: 0xFF9D90)
     /// Text on the accent, a hue's ink or the danger colour, which are dark in
     /// light mode and light in dark mode.
@@ -96,6 +98,8 @@ extension Avatar {
 struct PillStyle: ButtonStyle {
     enum Weight {
         case primary, plain, quiet, danger
+        /// Beside another button on a page, before a question that asks again.
+        case plainDanger
         /// On a card in this hue: the main button, the one beside it, and one that is on.
         case filled(Hue), raised(Hue), marked(Hue)
     }
@@ -109,6 +113,7 @@ struct PillStyle: ButtonStyle {
         case .plain: (Theme.card, Theme.ink)
         case .quiet: (Hue.plum.tint, Hue.plum.ink)
         case .danger: (Theme.danger, Theme.onInk)
+        case .plainDanger: (Theme.card, Theme.danger)
         case let .filled(hue): (hue.ink, Theme.onInk)
         case let .raised(hue): (Theme.raised, hue.ink)
         case let .marked(hue): (hue.mid, hue.ink)
@@ -187,13 +192,33 @@ struct FactRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(label).foregroundStyle(Theme.muted)
+            // Otherwise the row cuts a value that would fit, because its text
+            // can be selected.
+            Text(label).foregroundStyle(Theme.muted).fixedSize()
             Spacer(minLength: 16)
             Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing).textSelection(.enabled)
         }
         .font(.system(size: 15))
         .padding(.horizontal, 16).padding(.vertical, 10)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A row that leads to another page.
+struct LinkRow: View {
+    let title: String
+    let value: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title).fontWeight(.semibold).foregroundStyle(Theme.ink)
+                Spacer(minLength: 0)
+                Text(value).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+            }.padding(.horizontal, 16).padding(.vertical, 12).contentShape(.rect)
+        }.buttonStyle(.plain)
     }
 }
 

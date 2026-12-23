@@ -69,9 +69,11 @@ struct PeoplePage: View {
     @ViewBuilder private var header: some View {
         #if os(macOS)
         HStack(alignment: .top, spacing: 12) {
-            PageTitle(title: "People", subtitle: updated)
-            Button("New person", systemImage: "plus") { isAdding = true }.labelStyle(.iconOnly).keyboardShortcut("n").help("New person")
-            SearchField(prompt: "Search", text: $query).frame(width: 220)
+            PageTitle(title: "People", subtitle: updated).fixedSize()
+            Spacer(minLength: 0)
+            // Gives way to the title in a narrow window.
+            SearchField(prompt: "Search", text: $query).frame(minWidth: 110, maxWidth: 220).layoutPriority(1)
+            RoundButton("New person", symbol: "plus") { isAdding = true }.keyboardShortcut("n").help("New person")
         }
         ImportProblems()
         #else

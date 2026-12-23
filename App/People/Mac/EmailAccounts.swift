@@ -31,15 +31,15 @@ struct EmailAccounts: View {
         let count = model.mail.summaries[account.id]?.count ?? 0
         switch model.mail.status[account.id] ?? .idle {
         case .idle:
-            AccountRow(symbol: "envelope", title: account.address, detail: "\(count.formatted()) email\(count == 1 ? "" : "s")") { Connected() }
+            AccountRow(symbol: "envelope", title: account.address, detail: "\(count.formatted()) email\(count == 1 ? "" : "s")", opens: true) { Connected() }
         case let .reading(new):
-            AccountRow(symbol: "envelope", title: account.address, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…") {}
+            AccountRow(symbol: "envelope", title: account.address, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…", opens: true) {}
         case let .needsSignIn(reason):
-            AccountRow(symbol: "envelope", title: account.address, detail: reason, needsYou: true) {
+            AccountRow(symbol: "envelope", title: account.address, detail: reason, needsYou: true, opens: true) {
                 Button("Sign in") { form = .init(account) }.buttonStyle(.pill())
             }
         case let .problem(text):
-            AccountRow(symbol: "envelope", title: account.address, detail: "\(text). \(model.lastUpdated(model.mail.summaries[account.id]?.updatedAt))") {}
+            AccountRow(symbol: "envelope", title: account.address, detail: "\(text). \(model.lastUpdated(model.mail.summaries[account.id]?.updatedAt))", opens: true) {}
         }
     }
 }
@@ -56,22 +56,24 @@ struct MailboxPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 BackButton("Accounts", action: back)
-                let summary = model.mail.summaries[account.id] ?? MailSummary()
-                PageTitle(title: account.address, subtitle: model.lastUpdated(summary.updatedAt))
-                Card {
-                    FactRow(label: "Emails", value: summary.count.formatted())
-                    if let oldest = summary.oldest { FactRow(label: "Oldest", value: oldest.formatted(date: .long, time: .omitted)) }
-                    FactRow(label: "Server", value: account.server)
-                    FactRow(label: "Reads", value: "Names, dates and subjects")
+                VStack(alignment: .leading, spacing: 14) {
+                    let summary = model.mail.summaries[account.id] ?? MailSummary()
+                    PageTitle(title: account.address, subtitle: model.lastUpdated(summary.updatedAt))
+                    Card {
+                        FactRow(label: "Emails", value: summary.count.formatted())
+                        if let oldest = summary.oldest { FactRow(label: "Oldest", value: oldest.formatted(date: .long, time: .omitted)) }
+                        FactRow(label: "Server", value: account.server)
+                        FactRow(label: "Reads", value: "Names, dates and subjects")
+                    }
+                    HStack(spacing: 10) {
+                        Button("Change password") { form = .init(account) }.buttonStyle(.pill(.plain))
+                        Button(isRemoving ? "Removing…" : "Remove account") { confirmsRemoval = true }.buttonStyle(.pill(.plainDanger))
+                    }.disabled(isRemoving)
                 }
-                HStack(spacing: 10) {
-                    Button("Change password") { form = .init(account) }.buttonStyle(.pill(.plain))
-                    Button(isRemoving ? "Removing…" : "Remove account") { confirmsRemoval = true }.buttonStyle(.pill(.danger))
-                }.disabled(isRemoving)
+                .frame(maxWidth: 600).frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 600)
             .padding(32)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.page)
         .sheet(item: $form) { MailForm(start: $0) }
@@ -128,6 +130,8 @@ struct MailForm: View {
             if let added { arriving(added) } else { form }
         }
         .frame(width: 460)
+        .foregroundStyle(Theme.ink)
+        .background(Theme.page)
         .onAppear {
             (address, server, port, encryption, username) = (start.address, start.server, start.port, start.encryption, start.username)
             if server.isEmpty { server = MailProvider.server(for: address) ?? "" }
@@ -137,21 +141,25 @@ struct MailForm: View {
     @ViewBuilder private var form: some View {
         Text(start.isKnown ? "Sign in again" : "Add email").font(.system(size: 23, weight: .bold)).tracking(-0.2).padding([.horizontal, .top], 20)
         if let problem { Text(problem).fontWeight(.semibold).colourCard(.yellow, padding: 12).padding([.horizontal, .top], 20) }
-        Form {
-            Section {
-                TextField("Email", text: $address, prompt: Text("you@example.com")).disabled(start.isKnown)
-                SecureField("Password", text: $password)
-            } footer: { hint }
-            Section {
-                TextField("IMAP server", text: $server).disabled(start.isKnown)
-                TextField("Port", value: $port, format: .number.grouping(.never))
-                Picker("Encryption", selection: $encryption) {
-                    ForEach([nil] + MailEncryption.allCases, id: \.self) { Text(MailModel.name($0)).tag($0) }
+        VStack(alignment: .leading, spacing: 0) {
+            Card {
+                field("Email") { TextField("Email", text: $address, prompt: prompt("you@example.com")).disabled(start.isKnown) }
+                field("Password") { SecureField("Password", text: $password, prompt: Text("")) }
+            }
+            hint.font(.system(size: 14)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.vertical, 12)
+            Card {
+                field("IMAP server") { TextField("IMAP server", text: $server, prompt: Text("")).disabled(start.isKnown) }
+                field("Port") { TextField("Port", value: $port, format: .number.grouping(.never), prompt: Text("")) }
+                field("Encryption") {
+                    Picker("Encryption", selection: $encryption) {
+                        ForEach([nil] + MailEncryption.allCases, id: \.self) { Text(MailModel.name($0)).tag($0) }
+                    }.labelsHidden().fixedSize()
                 }
-                TextField("Username", text: $username, prompt: Text("Same as email"))
+                field("Username") { TextField("Username", text: $username, prompt: prompt("Same as email")) }
             }
         }
-        .formStyle(.grouped)
+        .textFieldStyle(.plain)
+        .padding(20)
         .autocorrectionDisabled()
         .disabled(isWorking)
         .onChange(of: address) { old, new in
@@ -160,10 +168,19 @@ struct MailForm: View {
         }
         HStack(spacing: 10) {
             Spacer()
-            Button("Cancel") { dismiss() }.buttonStyle(.pill(.quiet)).keyboardShortcut(.cancelAction)
+            Button("Cancel") { dismiss() }.buttonStyle(.pill(.plain)).keyboardShortcut(.cancelAction)
             Button(isWorking ? "Signing in…" : "Sign in", action: signIn).buttonStyle(.pill()).keyboardShortcut(.defaultAction)
                 .disabled(isWorking || trimmed(address).isEmpty || password.isEmpty || trimmed(server).isEmpty)
         }.padding([.horizontal, .bottom], 20)
+    }
+
+    private func prompt(_ text: String) -> Text { Text(text).foregroundStyle(Theme.muted) }
+
+    private func field(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            Text(label).fontWeight(.semibold).frame(width: 100, alignment: .leading).accessibilityHidden(true)
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.horizontal, 16).frame(minHeight: 40)
     }
 
     @ViewBuilder private var hint: some View {
@@ -173,7 +190,7 @@ struct MailForm: View {
         case let .appPassword(page):
             HStack(spacing: 6) {
                 Text("\(provider?.name ?? "This provider") needs an app password")
-                if let page { Link("Create one", destination: page) }
+                if let page { Link("Create one", destination: page).fontWeight(.semibold).foregroundStyle(Theme.accent) }
             }
         case nil where MailServer(host: trimmed(server), port: port).isOnThisComputer: Text("Use the password shown in the app that runs this server")
         case .normal, nil: Text("Only names, dates and subjects are read")

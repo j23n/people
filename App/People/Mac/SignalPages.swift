@@ -47,11 +47,11 @@ struct SignalSection: View {
     @ViewBuilder private func connected(_ title: String) -> some View {
         switch signal.status {
         case .idle:
-            AccountRow(symbol: Self.symbol, title: title, detail: "\(signal.summary.count.formatted()) message\(signal.summary.count == 1 ? "" : "s")") { Connected() }
+            AccountRow(symbol: Self.symbol, title: title, detail: "\(signal.summary.count.formatted()) message\(signal.summary.count == 1 ? "" : "s")", opens: true) { Connected() }
         case let .reading(new):
-            AccountRow(symbol: Self.symbol, title: title, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…") {}
+            AccountRow(symbol: Self.symbol, title: title, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…", opens: true) {}
         case let .problem(text):
-            AccountRow(symbol: Self.symbol, title: title, detail: "\(text). \(model.lastUpdated(signal.summary.updatedAt))") {}
+            AccountRow(symbol: Self.symbol, title: title, detail: "\(text). \(model.lastUpdated(signal.summary.updatedAt))", opens: true) {}
         }
     }
 
@@ -106,7 +106,7 @@ private struct SignalDetails: View {
             }
             HStack(spacing: 10) {
                 Button("Add older messages") { place = .history }.buttonStyle(.pill(.plain))
-                Button(isUnlinking ? "Unlinking…" : "Unlink Signal") { confirmsUnlinking = true }.buttonStyle(.pill(.danger))
+                Button(isUnlinking ? "Unlinking…" : "Unlink Signal") { confirmsUnlinking = true }.buttonStyle(.pill(.plainDanger))
             }.disabled(isUnlinking)
         }
         .frame(maxWidth: 600).frame(maxWidth: .infinity)

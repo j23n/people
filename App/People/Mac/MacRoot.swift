@@ -18,12 +18,13 @@ struct MacRoot: View {
                     Label("Log", systemImage: "list.bullet").tag(Navigator.Place.log)
                 }
                 Section {
-                    Text("To review").badge(model.toReview).tag(Navigator.Place.review)
-                    Text("Accounts").badge(model.accountsNeedingYou).tag(Navigator.Place.accounts)
-                    Text("Sync").badge(model.syncDecisions).tag(Navigator.Place.sync)
-                    Text("Settings").tag(Navigator.Place.settings)
+                    Label("To review", systemImage: "exclamationmark.circle").badge(model.toReview).tag(Navigator.Place.review)
+                    Label("Accounts", systemImage: "envelope").badge(model.accountsNeedingYou).tag(Navigator.Place.accounts)
+                    Label("Sync", systemImage: "arrow.triangle.2.circlepath").badge(model.syncDecisions).tag(Navigator.Place.sync)
+                    Label("Settings", systemImage: "slider.horizontal.3").tag(Navigator.Place.settings)
                 }
             }
+            .tint(Theme.selection)
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
             switch navigator.place {
