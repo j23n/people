@@ -12,6 +12,8 @@ private let now = Date(timeIntervalSince1970: 1_798_000_000)
 /// When the made-up messages were sent, in milliseconds.
 private let start = 1_797_900_000_000
 
+private let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+
 /// The app, with a shell script in place of signal-cli.
 private final class SignalSetup {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("signal-\(UUID().uuidString)")
@@ -435,6 +437,26 @@ struct SignalToolTests {
         #expect(try signal.importer.summary() == SignalSummary(count: 2, oldest: SignalImporter.date(start), linkedAt: now, updatedAt: now))
         #expect(!signal.log.contains("send"))
         #expect(signal.log.contains("--ignore-attachments"))
+    }
+
+    @Test func readsThePhotosOfPeopleYouKnow() async throws {
+        try await link()
+        let stranger = "0a1b2c3d-0000-4000-8000-0000000000cc", avatars = signal.dataFolder.appendingPathComponent("avatars")
+        try FileManager.default.createDirectory(at: avatars, withIntermediateDirectories: true)
+        for name in ["contact-+12025550101", "profile-+12025550101", "profile-\(stranger)"] { try picture.write(to: avatars.appendingPathComponent(name)) }
+        let line = message(fromMara, 0, "Hi")
+        try signal.install([
+            "receive": try signal.printing("{\"envelope\":{\(line)}}\n"), "listGroups": "echo '[]'",
+            "listContacts": try signal.printing(#"[{"number":"+12025550101","uuid":"\#(maraAccount)","name":"Mara"},{"number":null,"uuid":"\#(stranger)","name":"Someone"}]"#),
+        ])
+        try await signal.importer.update(now: now)
+        #expect(try signal.store.photos.all().map(\.identity) == [mara])
+        // signal-cli not having it says nothing.
+        try FileManager.default.removeItem(at: avatars)
+        try await signal.importer.update(now: now)
+        #expect(try signal.store.photos.all().count == 1)
+        try signal.importer.unlink(deletingMessages: true)
+        #expect(try signal.store.photos.all().isEmpty)
     }
 
     @Test func remembersBeingUnlinked() async throws {
