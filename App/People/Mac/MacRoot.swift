@@ -7,6 +7,7 @@ struct MacRoot: View {
     @Environment(AppModel.self) private var model
     @State private var navigator = Navigator()
     @State private var columns = NavigationSplitViewVisibility.automatic
+    @State private var isColoured = false
 
     var body: some View {
         @Bindable var model = model
@@ -43,7 +44,10 @@ struct MacRoot: View {
             // the window's top. Without the sidebar, the window's buttons are
             // there.
             .ignoresSafeArea(edges: columns == .detailOnly ? [] : .top)
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            // There, it also needs its background, or a scrolled page would run
+            // under the buttons. On a coloured page it would be a white strip.
+            .toolbarBackgroundVisibility(columns == .detailOnly && !isColoured ? .automatic : .hidden, for: .windowToolbar)
+            .onPreferenceChange(IsColouredPage.self) { [$isColoured] in $isColoured.wrappedValue = $0 }
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
         .environment(navigator)

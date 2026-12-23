@@ -108,7 +108,14 @@ struct ColourPage<Content: View, Actions: View>: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(hue.tint)
+        .preference(key: IsColouredPage.self, value: true)
     }
+}
+
+/// Whether a `ColourPage` is showing, for the Mac's toolbar above it.
+nonisolated enum IsColouredPage: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 struct CodeEntry: View {
