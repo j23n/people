@@ -11,6 +11,8 @@ private let now = Date(timeIntervalSince1970: 1_797_930_000)
 private let start = 1_797_800_000
 private let mara = Identity(.linkedin, "mara-lindqvist"), noa = Identity(.linkedin, "noa-berg-51b")
 
+private let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+
 /// Answers the way LinkedIn does, from what is put into it.
 private final class FakeLinkedIn: @unchecked Sendable {
     private let lock = NSLock()
@@ -22,9 +24,11 @@ private final class FakeLinkedIn: @unchecked Sendable {
     var isReady = true
     /// What to answer instead, by path or kind of data.
     var statuses: [String: Int] = [:]
+    var files: [String: Data] = [:]
 
     var requests: [String] { lock.withLock { log.map { "\($0.httpMethod ?? "GET") \($0.url?.path.replacingOccurrences(of: "/rest/", with: "") ?? "")\(Self.query($0)["domain"].map { " \($0)" } ?? "")" } } }
     var last: URLRequest? { lock.withLock { log.last } }
+    func sent(_ path: String) -> URLRequest? { lock.withLock { log.last { $0.url?.path == path } } }
     func forget() { lock.withLock { log = [] } }
 
     private static func query(_ request: URLRequest) -> [String: String] {
@@ -35,6 +39,7 @@ private final class FakeLinkedIn: @unchecked Sendable {
     func answer(_ request: URLRequest) throws -> (data: Data, status: Int) {
         lock.withLock { log.append(request) }
         let path = request.url?.lastPathComponent ?? "", query = Self.query(request)
+        if let file = files[request.url?.path ?? ""] { return (file, 200) }
         func reply(_ text: String, _ status: Int = 200) -> (data: Data, status: Int) { (Data(text.utf8), status) }
         if let status = statuses[query["domain"] ?? path] ?? statuses[path] { return reply(#"{"code":"","message":"No","status":\#(status)}"#, status) }
         if !isReady { return reply(#"{"message":"com.linkedin.restli.server.RestLiServiceException [HTTP Status:404]","status":404}"#, 404) }
@@ -376,6 +381,30 @@ struct LinkedInChangeTests {
         linkedIn.server.domains["INBOX"]?[0] += [row(100, "Friday?", from: "mara-lindqvist", to: ["me-myself"]), row(200, "Never mind", from: "mara-lindqvist", to: ["me-myself"])]
         #expect(try await update(24) == 0)
         #expect(try linkedIn.items.map(\.text) == ["Hello", "Friday?"])
+    }
+
+    @Test func loadsThePhotoOfWhoeverWrote() async throws {
+        func photo(_ host: String, _ asset: String) -> String {
+            let sizes = [100, 400, 800].map { #"{"data":{"com.linkedin.digitalmedia.mediaartifact.StillImage":{"storageSize":{"width":\#($0)}}},"identifiers":[{"identifier":"https://\#(host)/\#(asset)/\#($0)?e=1"}]}"# }
+            return #","profilePicture":{"displayImage":"urn:li:digitalmediaAsset:\#(asset)","displayImage~":{"elements":[\#(sizes.joined(separator: ","))]}}}}"#
+        }
+        func members(_ photo: String) -> [String] { [everyone[0], String(everyone[1].dropLast(2)) + photo] }
+        linkedIn.server.files = ["/A/400": picture, "/B/400": picture]
+        linkedIn.server.changes = [change("m1", 100, "Hi", members: members(photo("media.licdn.com", "A")))]
+        try await linkedIn.read([])
+        #expect(try linkedIn.store.photos.all().map(\.identity) == [mara])
+        let request = try #require(linkedIn.server.sent("/A/400"))
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+
+        // The same one isn't loaded again, and nothing from anywhere else.
+        linkedIn.server.forget()
+        linkedIn.server.changes.append(change("m2", 200, "There?", members: members(photo("media.licdn.com", "A"))))
+        linkedIn.server.changes.append(change("m3", 300, "Hello?", members: members(photo("example.com", "B"))))
+        _ = try await update(1)
+        #expect(linkedIn.server.sent("/A/400") == nil && linkedIn.server.sent("/B/400") == nil)
+
+        try linkedIn.importer.disconnect(deletingMessages: true)
+        #expect(try linkedIn.store.photos.all().isEmpty)
     }
 
     @Test func waitsForTheInboxWhenPeopleAreUnknown() async throws {

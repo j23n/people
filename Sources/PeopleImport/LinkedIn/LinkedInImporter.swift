@@ -114,6 +114,7 @@ public struct LinkedInImporter: Sendable {
         try store.db.transaction {
             try store.history.delete(try store.db.query("SELECT id FROM items WHERE channel = ?", [.text(Channel.linkedin.rawValue)]) { $0.string(0) })
             try store.history.deleteNames(of: .linkedin)
+            try store.photos.remove(.linkedin)
             for table in ["connections", "conversations", "messages"] { try store.db.execute("DELETE FROM linkedin_\(table)") }
         }
         try store.forgetProfiles()
@@ -326,16 +327,37 @@ public struct LinkedInImporter: Sendable {
             if latest != nil { new.changesFrom = next }
             // The position is saved with the messages, so stopping halfway
             // neither skips nor repeats any.
+            let found = changes.compactMap(LinkedInChange.init)
             added += try store.db.transaction {
-                let count = try changes.compactMap(LinkedInChange.init).reduce(0) { try $0 + save($1) }
+                let count = try found.reduce(0) { try $0 + save($1) }
                 try save(new)
                 return count
             }
+            try await savePhotos(found, client)
             state = new
             progress?(added)
             if isLast { return }
             start = next
         }
+    }
+
+    /// Keeps the pictures of those who a message was with. LinkedIn has them
+    /// nowhere else, and their addresses don't last. One that can't be loaded
+    /// comes with a later message.
+    private func savePhotos(_ changes: [LinkedInChange], _ client: LinkedInClient) async throws {
+        guard try store.usesPhotos else { return }
+        let people = Dictionary(changes.flatMap { change in (change.others ?? []) + [change.isOutgoing ? nil : change.author].compactMap { $0 } }.compactMap { member in
+            member.photo.map { (Identity(.linkedin, member.profile), $0) }
+        }) { $1 }
+        guard !people.isEmpty else { return }
+        let wants = try store.wantsPhoto(), here = Dictionary(uniqueKeysWithValues: try store.photos.all().filter { $0.source == .linkedin }.map { ($0.identity, $0.version) })
+        for (identity, picture) in people where wants(identity) && here[identity] != picture.id {
+            do {
+                let data = try await client.picture(picture.url)
+                try store.photos.save(.linkedin, of: identity, version: picture.id) { data }
+            } catch is LinkedInError {}
+        }
+        store.didChange()
     }
 
     /// Returns how many messages were added.
