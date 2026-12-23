@@ -47,6 +47,8 @@ struct MacRoot: View {
             // There, it also needs its background, or a scrolled page would run
             // under the buttons. On a coloured page it would be a white strip.
             .toolbarBackgroundVisibility(columns == .detailOnly && !isColoured ? .automatic : .hidden, for: .windowToolbar)
+            // Beside a person, it would be white.
+            .toolbarBackground(Theme.page, for: .windowToolbar)
             .onPreferenceChange(IsColouredPage.self) { [$isColoured] in $isColoured.wrappedValue = $0 }
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
