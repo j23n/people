@@ -39,9 +39,11 @@ extension PeopleStore {
             var owners: [Identity: EntityID] = [:]
             var linked: Set<Identity> = []
             var known: Set<Identity> = []
+            var unlinked: [Identity: [EntityID]] = [:]
             for link in try entities.records(.link) {
                 let identity = Identity(key: link.id.name)
                 linked.insert(identity)
+                unlinked[identity] = link.unlinkedFrom
                 if link[flag: Field.fromContacts] { known.insert(identity) }
                 if let person = link[entity: Field.person] { owners[identity] = person }
             }
@@ -57,7 +59,9 @@ extension PeopleStore {
                 func contactName(_ id: EntityID) throws -> String { try Matching.key(entities.record(id)?[string: Field.contacts(Field.name)] ?? "") }
                 let sameName = try candidates.first { try contactName($0) == Matching.key(name) }
                 let renamed = try candidates.first { try !names.contains(contactName($0)) }
-                let person = sameName ?? renamed ?? newPerson(for: contact, name: name)
+                // A number that was taken off someone here is still on their contact.
+                let taken = try contact.identities.flatMap { unlinked[$0.identity] ?? [] }.first { try contactName($0) == Matching.key(name) }
+                let person = sameName ?? taken ?? renamed ?? newPerson(for: contact, name: name)
                 // Someone deleted here stays deleted, even while still in Contacts.
                 if try entities.isDeleted(person) { continue }
                 try entities.edit(person) {

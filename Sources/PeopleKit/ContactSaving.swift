@@ -113,7 +113,11 @@ public struct AddressBook: Sendable {
         }
 
         let names = Set((person.contactNames + [person.name]).map(Matching.key))
-        let sharing = Set(person.identities.flatMap { byIdentity[$0] ?? [] }).sorted().map { entries[$0] }
+        let sharing = Set(person.identities.flatMap { identity in
+            // One that was taken off someone else can still be on their contact.
+            let others = Set((graph.unlinked[identity] ?? []).compactMap(graph.person).filter { $0.id != person.id }.flatMap { $0.contactNames + [$0.name] }.map(Matching.key))
+            return (byIdentity[identity] ?? []).filter { !others.contains(Matching.key(entries[$0].name)) }
+        }).sorted().map { entries[$0] }
         // A number can be on the contacts of a whole family.
         let named = sharing.filter { names.contains(Matching.key($0.name)) }
         let linked = named.isEmpty ? sharing : named

@@ -395,7 +395,10 @@ final class AppModel {
     private var reopened: [ReviewItem] = []
 
     /// `adding` is what this gives a person, to save to Contacts as well.
-    func decide(_ item: ReviewItem?, _ text: String, adding addition: Addition? = nil, answer: ContactAnswer? = nil, _ action: () throws -> Void, undo: (() throws -> Void)? = nil) {
+    /// Returns the decision's identifier, unless there is nothing to take back.
+    @discardableResult
+    func decide(_ item: ReviewItem?, _ text: String, adding addition: Addition? = nil, answer: ContactAnswer? = nil, _ action: () throws -> Void, undo: (() throws -> Void)? = nil) -> UUID? {
+        var made: UUID?
         perform {
             try action()
             reopened.removeAll { $0.id == item?.id }
@@ -404,7 +407,21 @@ final class AppModel {
             if saves { decision.contact = answer == .onlyHere ? .onlyHere : .looking }
             if !saves, decision.isOnlyForContacts { return }
             decisions.insert(decision, at: 0)
+            made = decision.id
             if saves, answer != .onlyHere, let addition { Task { await offer(addition, for: decision.id, answer: answer) } }
+        }
+        return made
+    }
+
+    /// Takes an account off someone it was linked to by mistake. `other` is
+    /// whose it is, if that is known. Returns the decision's identifier.
+    func unlink(_ identity: Identity, from person: Person, movingTo other: Person? = nil) -> UUID? {
+        let name = graph.name(of: identity), store = store
+        var unlinked: Unlinked?
+        return decide(nil, other.map { "\(name) is \($0.name)" } ?? "\(name) isn’t \(person.name)", adding: other.map { Addition(person: $0.id, details: identity.contactDetails(in: graph)) }) {
+            unlinked = try store.unlink(identity, movingTo: other?.id)
+        } undo: {
+            if let unlinked { try store.undo(unlinked) }
         }
     }
 

@@ -138,6 +138,9 @@ public enum Field {
     /// devices can add different people at the same time.
     static func guest(_ identity: Identity) -> String { "guest." + identity.key }
     static func identity(ofGuest field: String) -> Identity? { field.hasPrefix("guest.") ? Identity(key: String(field.dropFirst(6))) : nil }
+    /// Set on a link for someone it was taken off, because it isn't theirs.
+    static func isNot(_ person: EntityID) -> String { "not." + person.rawValue }
+    static func person(ofIsNot field: String) -> EntityID? { field.hasPrefix("not.") ? EntityID(rawValue: String(field.dropFirst(4))) : nil }
     /// Set to when something was deleted, once you chose to keep it.
     static let keptAfter = "keptAfter"
     /// The device whose imports the others get.

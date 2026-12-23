@@ -128,6 +128,8 @@ public struct PeopleGraph: Sendable {
     public private(set) var distinct: Set<Set<EntityID>> = []
     public private(set) var exclusions: Set<String> = []
     private(set) var events: [String: EventAnswer] = [:]
+    /// The people that numbers, addresses and accounts were taken off.
+    private(set) var unlinked: [Identity: Set<EntityID>] = [:]
     private var root: [EntityID: EntityID] = [:]
     private var owner: [Identity: EntityID] = [:]
     private var names: [Identity: String] = [:]
@@ -147,6 +149,8 @@ public struct PeopleGraph: Sendable {
         var identities: [EntityID: [(Identity, String?)]] = [:]
         var inContacts: Set<Identity> = []
         for link in byKind[.link] ?? [] {
+            let others = link.unlinkedFrom
+            if !others.isEmpty { unlinked[Identity(key: link.id.name)] = Set(others) }
             guard let person = link[entity: Field.person], let owner = root[person] else { continue }
             let identity = Identity(key: link.id.name)
             self.owner[identity] = owner
@@ -197,6 +201,8 @@ public struct PeopleGraph: Sendable {
     public func resolve(_ id: EntityID?) -> EntityID? { id.flatMap { root[$0] } }
     public func person(_ id: EntityID?) -> Person? { resolve(id).flatMap { people[$0] } }
     public func owner(of identity: Identity) -> EntityID? { owner[identity] }
+    /// Whether it was linked to this person by mistake, and taken off them.
+    func isUnlinked(_ identity: Identity, from person: Person) -> Bool { unlinked[identity].map { !$0.isDisjoint(with: person.members) } ?? false }
     /// How an identity is shown. A Signal account's own identifier would mean
     /// nothing to anyone, and a LinkedIn profile's often ends in random digits.
     public func name(of identity: Identity) -> String {
@@ -269,4 +275,9 @@ public struct PeopleGraph: Sendable {
             }
         )
     }
+}
+
+extension EntityRecord {
+    /// The people that a link was taken off.
+    var unlinkedFrom: [EntityID] { fields.compactMap { $0.value.bool == true ? Field.person(ofIsNot: $0.key) : nil }.sorted() }
 }

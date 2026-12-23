@@ -169,22 +169,28 @@ public final class PeopleStore: Sendable {
         let graph = try graph()
         let phrases = Phrases(now: now)
         let isKnowable = try knowable(graph), guests = try recentGuests(now: now)
-        return Self.sorted(try history.latestDirect(until: now).compactMap { identity, item in
-            guard graph.owner(of: identity) == nil, isKnowable(identity, item.channel) || guests.contains(identity) && !graph.exclusions.contains(identity.key),
-                  graph.dismissals[Self.ignored(identity)] == nil else { return nil }
+        let latest = try history.latestDirect(until: now)
+        // What was taken off someone is here even without any history, or
+        // nobody could link it again.
+        return Self.sorted(Set(latest.keys).union(graph.unlinked.keys).compactMap { identity in
+            guard graph.owner(of: identity) == nil, !graph.exclusions.contains(identity.key), graph.dismissals[Self.ignored(identity)] == nil else { return nil }
+            let item = latest[identity]
+            guard graph.unlinked[identity] != nil || guests.contains(identity) || item.map({ isKnowable(identity, $0.channel) }) ?? false else { return nil }
             return PersonSummary(id: .unnamed(identity), name: graph.name(of: identity), initials: "?", groups: [],
-                                 lastContact: LastContact(date: item.date, headline: phrases.headline(item), channel: item.channel), photo: graph.photo(of: identity))
+                                 lastContact: item.map { LastContact(date: $0.date, headline: phrases.headline($0), channel: $0.channel) }, photo: graph.photo(of: identity))
         })
     }
 
     /// Tells whether someone without a name is worth showing. Companies that
     /// text without a number, short codes and people who were only ever invited
     /// to the same meeting would swamp the lists. So would every shop that ever
-    /// sent an email, and every recruiter on LinkedIn.
+    /// sent an email, and every recruiter on LinkedIn. What was taken off
+    /// someone stays in sight.
     func knowable(_ graph: PeopleGraph) throws -> (Identity, Channel) -> Bool {
         let answered = try history.answered()
         return { identity, channel in
-            identity.kind != .sender && (identity.kind != .phone || identity.value.hasPrefix("+")) && channel != .meeting
+            if graph.unlinked[identity] != nil { return channel != .meeting && !graph.exclusions.contains(identity.key) }
+            return identity.kind != .sender && (identity.kind != .phone || identity.value.hasPrefix("+")) && channel != .meeting
                 && (![.email, .linkedin].contains(channel) || answered.contains(identity)) && !graph.exclusions.contains(identity.key)
         }
     }
@@ -385,16 +391,30 @@ public final class PeopleStore: Sendable {
     }
 
     public func link(_ identity: Identity, to person: EntityID?) throws {
-        try change { _ = try entities.edit(identity.linkID) { $0.set(Field.person, person?.rawValue ?? "") } }
+        let members = try graph().person(person)?.members ?? []
+        try change {
+            _ = try entities.edit(identity.linkID) { draft in
+                draft.set(Field.person, person?.rawValue ?? "")
+                // It was unlinked from them before, and is theirs after all.
+                for member in members { draft.set(Field.isNot(member), to: nil) }
+            }
+        }
     }
 
     /// Moves history to an identity that turned out to be the same one, and
-    /// links it to the same person unless it already has one.
+    /// links it to the same person unless it already has one or was taken off
+    /// them.
     public func replace(_ old: Identity, with new: Identity) throws {
         let graph = try graph()
         try change {
             try history.replace(old, with: new)
-            if let owner = graph.owner(of: old), graph.owner(of: new) == nil { _ = try entities.edit(new.linkID) { $0.set(Field.person, owner) } }
+            guard graph.owner(of: new) == nil else { return }
+            if let owner = graph.person(graph.owner(of: old)), !graph.isUnlinked(new, from: owner) { _ = try entities.edit(new.linkID) { $0.set(Field.person, owner.id) } }
+            // The old one is nobody's any more, so the new one says who it isn't.
+            if let others = graph.unlinked[old] {
+                _ = try entities.edit(new.linkID) { draft in for other in others.sorted() { draft.set(Field.isNot(other), true) } }
+                try entities.delete(old.linkID)
+            }
         }
     }
 
@@ -505,7 +525,7 @@ public final class PeopleStore: Sendable {
 
     public func undismissName(_ identity: Identity) throws { try delete(EntityID(.dismissal, "name:\(identity.key)")) }
 
-    private static func ignored(_ identity: Identity) -> String { "unnamed:\(identity.key)" }
+    static func ignored(_ identity: Identity) -> String { "unnamed:\(identity.key)" }
 
     /// Stops asking whose number this is.
     public func ignore(_ identity: Identity) throws {
