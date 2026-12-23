@@ -1,8 +1,7 @@
 name: Build and test
-on:
-  push:
-    branches: [main]
-  pull_request:
+# Only by hand. Builds, tests and pictures are made on a Mac with Xcode, where
+# the same scripts run.
+on: workflow_dispatch
 
 permissions:
   contents: read

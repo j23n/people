@@ -1,12 +1,7 @@
 name: Build signal-cli
-# Only when the script or its patch changes. It needs a Mac, because that's
-# where it gets used.
-on:
-  push:
-    branches: [main]
-    paths: [Scripts/signal-cli/**, .github/workflows/signal-cli.yml]
-  pull_request:
-    paths: [Scripts/signal-cli/**, .github/workflows/signal-cli.yml]
+# Only by hand, after a change to the script or its patch. It needs a Mac,
+# because that's where it gets used.
+on: workflow_dispatch
 
 permissions:
   contents: read
