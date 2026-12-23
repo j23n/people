@@ -182,7 +182,7 @@ struct EventSheet: View {
         #if os(macOS)
         .frame(width: 460, height: 560)
         #else
-        .presentationDetents([.medium, .large]).presentationSizing(FormSizing())
+        .formSheet(.medium)
         #endif
         .task {
             guard event == nil, let found = await model.event(id) else { return }
