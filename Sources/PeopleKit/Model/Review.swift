@@ -35,7 +35,9 @@ public enum ReviewItem: Identifiable, Sendable, Hashable {
     }
 }
 
-enum Matching {
+public enum Matching {
+    public static func isSame(_ a: String, _ b: String) -> Bool { key(a) == key(b) }
+
     /// Makes "Nováková, Clara" and "clara novakova" compare equal.
     static func key(_ name: String) -> String {
         name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en"))

@@ -1,0 +1,131 @@
+import PeopleKit
+import SwiftUI
+
+/// Something that was added to a person, and whether it goes to Contacts too.
+struct AnsweredCard: View {
+    let decision: AppModel.Decision
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let addition = decision.addition, let person = model.graph.person(addition.person), let step = decision.contact {
+            if step.isSettled { settled(person, step) } else { ContactOffer(decision: decision, addition: addition, person: person) }
+        }
+    }
+
+    private func settled(_ person: Person, _ step: AppModel.ContactStep) -> some View {
+        HStack(spacing: 12) {
+            Avatar(person)
+            TwoLines(title: person.name, detail: { if case .saved = step { "Saved to Contacts" } else { "Only in this app" } }())
+            Spacer(minLength: 0)
+            Button("Undo") { model.undo(decision) }.buttonStyle(.pill(.quiet))
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .onCard()
+    }
+}
+
+/// Asks whether something that was just added goes to Contacts too.
+private struct ContactOffer: View {
+    let decision: AppModel.Decision
+    let addition: AppModel.Addition
+    let person: Person
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let hue = Theme.hue(person.id)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Avatar(person)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(person.name).fontWeight(.semibold)
+                    Text(model.phrases.details(addition.details, isPlain: true)).font(.system(size: 14))
+                }
+                Spacer(minLength: 0)
+                if decision.undo != nil { Button("Undo") { model.undo(decision) }.buttonStyle(.plain).fontWeight(.semibold).frame(minHeight: 44) }
+            }
+            switch decision.contact {
+            case let .offered(change): offer(change, hue)
+            case .saving: waiting("Saving to Contacts…")
+            case .looking: waiting("Looking in Contacts…")
+            default: EmptyView()
+            }
+        }
+        .colourCard(hue, padding: 16)
+    }
+
+    private func waiting(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(text)
+        }
+    }
+
+    @ViewBuilder private func offer(_ change: ContactChange?, _ hue: Hue) -> some View {
+        if let change, case let .unclear(contacts) = change.target {
+            title("Which contact?")
+            ForEach(contacts) { contact in
+                Button { model.saveToContacts(decision, contact: contact.id) } label: { box("person.text.rectangle", contact.name, model.phrases.summary(contact), hue) }.buttonStyle(.plain)
+            }
+            Button { model.saveToContacts(decision, asNew: true) } label: { box("plus", "New contact", model.phrases.details(change.details, isPlain: true), hue) }.buttonStyle(.plain)
+            Button("Not now") { model.keepOnlyHere(decision) }.buttonStyle(.pill(.raised(hue), fills: true))
+        } else {
+            title("Also save to Contacts?")
+            if let change {
+                switch change.target {
+                case let .existing(contact):
+                    box("person.text.rectangle", "\(Matching.isSame(contact.name, person.name) ? person.firstName : contact.name)’s contact", "Adds \(what(change.details))", hue)
+                default: box("person.text.rectangle", "New contact", "\(person.name), \(model.phrases.details(change.details, isPlain: true))", hue)
+                }
+            }
+            HStack(spacing: 8) {
+                Button("Save to Contacts") { model.saveToContacts(decision) }.buttonStyle(.pill(.filled(hue), fills: true))
+                Button("Not now") { model.keepOnlyHere(decision) }.buttonStyle(.pill(.raised(hue), fills: true))
+            }
+        }
+    }
+
+    private func title(_ text: String) -> some View { Text(text).font(.system(size: 19, weight: .bold)) }
+
+    private func box(_ symbol: String, _ title: String, _ detail: String, _ hue: Hue) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(width: 24).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.semibold)
+                Text(detail).font(.system(size: 14)).multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12).background(Theme.raised, in: .rect(cornerRadius: 16)).contentShape(.rect)
+    }
+
+    private func what(_ details: ContactDetails) -> String {
+        if details.birthday == nil, details.address == nil, details.identities.count == 1 { return details.identities[0].kind == .email ? "this email" : "this number" }
+        let text = model.phrases.details(details)
+        return text.prefix(1).lowercased() + text.dropFirst()
+    }
+}
+
+/// Takes the place of "Someone new" when nobody has the name.
+struct NewContactBox: View {
+    let name: String
+    let identity: Identity
+    let answer: (AppModel.ContactAnswer) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "person.text.rectangle").font(.system(size: 17, weight: .medium)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Save as a new contact?").fontWeight(.semibold)
+                    Text("\(name), \(identity.formatted)").font(.system(size: 14))
+                }
+            }
+            HStack(spacing: 8) {
+                Button("Save to Contacts") { answer(.save) }.buttonStyle(.pill(.filled(.plum), fills: true))
+                Button("Only here") { answer(.onlyHere) }.buttonStyle(.pill(.raised(.plum), fills: true))
+            }
+        }
+        .foregroundStyle(Hue.plum.ink).padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Hue.plum.tint, in: .rect(cornerRadius: 16))
+    }
+}

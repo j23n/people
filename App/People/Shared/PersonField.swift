@@ -2,6 +2,7 @@ import PeopleKit
 import SwiftUI
 
 /// A name field that finds people as you type and offers to add someone new.
+/// `ignore` puts a button for that beside the field.
 struct PersonField<Nobody: View>: View {
     let prompt: String
     let excluding: Set<EntityID>
@@ -9,6 +10,7 @@ struct PersonField<Nobody: View>: View {
     let pick: (EntityID) -> Void
     /// Called with the name of someone new.
     let add: (String) -> Void
+    let ignore: (() -> Void)?
     /// Shown instead of "Someone new" when nobody matches the name.
     let nobody: ((String) -> Nobody)?
     @Environment(AppModel.self) private var model
@@ -16,8 +18,8 @@ struct PersonField<Nobody: View>: View {
 
     /// `text` is what the field starts with.
     init(prompt: String = "Search or add a name", text: String = "", excluding: Set<EntityID> = [], pick: @escaping (EntityID) -> Void, add: @escaping (String) -> Void,
-         @ViewBuilder nobody: @escaping (String) -> Nobody) {
-        (self.prompt, self.excluding, self.pick, self.add, self.nobody) = (prompt, excluding, pick, add, nobody)
+         ignore: (() -> Void)? = nil, @ViewBuilder nobody: @escaping (String) -> Nobody) {
+        (self.prompt, self.excluding, self.pick, self.add, self.ignore, self.nobody) = (prompt, excluding, pick, add, ignore, nobody)
         _text = State(initialValue: text)
     }
 
@@ -28,18 +30,9 @@ struct PersonField<Nobody: View>: View {
         let name = name, matches = model.graph.people(named: name, excluding: excluding, limit: Self.most)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted).accessibilityHidden(true)
-                TextField(prompt, text: $text).textFieldStyle(.plain).foregroundStyle(Theme.ink).autocorrectionDisabled()
-                    .onSubmit { if matches.isEmpty, !name.isEmpty, nobody == nil { add(name) } }
-                    #if os(iOS)
-                    .textInputAutocapitalization(.words)
-                    #endif
-                if !text.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.muted)
-                }
+                field(name, hasMatches: !matches.isEmpty)
+                if let ignore { Button("Ignore", action: ignore).buttonStyle(.pill(.quiet)).fixedSize() }
             }
-            .padding(.horizontal, 14).frame(minHeight: AppModel.isMac ? 34 : 44)
-            .overlay { Capsule().strokeBorder(Theme.muted, lineWidth: 1) }
             if !name.isEmpty {
                 if matches.isEmpty, let nobody { nobody(name) } else {
                     VStack(spacing: 0) {
@@ -52,6 +45,22 @@ struct PersonField<Nobody: View>: View {
                 }
             }
         }
+    }
+
+    private func field(_ name: String, hasMatches: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted).accessibilityHidden(true)
+            TextField(prompt, text: $text).textFieldStyle(.plain).foregroundStyle(Theme.ink).autocorrectionDisabled()
+                .onSubmit { if !hasMatches, !name.isEmpty, nobody == nil { add(name) } }
+                #if os(iOS)
+                .textInputAutocapitalization(.words)
+                #endif
+            if !text.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(.horizontal, 14).frame(minHeight: AppModel.isMac ? 34 : 44)
+        .overlay { Capsule().strokeBorder(Theme.muted, lineWidth: 1) }
     }
 
     private func row(_ person: Person) -> some View {
@@ -78,8 +87,9 @@ struct PersonField<Nobody: View>: View {
 }
 
 extension PersonField where Nobody == EmptyView {
-    init(prompt: String = "Search or add a name", text: String = "", excluding: Set<EntityID> = [], pick: @escaping (EntityID) -> Void, add: @escaping (String) -> Void) {
-        (self.prompt, self.excluding, self.pick, self.add, nobody) = (prompt, excluding, pick, add, nil)
+    init(prompt: String = "Search or add a name", text: String = "", excluding: Set<EntityID> = [], pick: @escaping (EntityID) -> Void, add: @escaping (String) -> Void,
+         ignore: (() -> Void)? = nil) {
+        (self.prompt, self.excluding, self.pick, self.add, self.ignore, nobody) = (prompt, excluding, pick, add, ignore, nil)
         _text = State(initialValue: text)
     }
 }

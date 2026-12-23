@@ -21,6 +21,7 @@ struct MacRoot: View {
                     Text("To review").badge(model.toReview).tag(Navigator.Place.review)
                     Text("Accounts").badge(model.accountsNeedingYou).tag(Navigator.Place.accounts)
                     Text("Sync").badge(model.conflicts.count).tag(Navigator.Place.sync)
+                    Text("Settings").tag(Navigator.Place.settings)
                 }
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
@@ -32,6 +33,7 @@ struct MacRoot: View {
             case .review: beside { ReviewPage() }
             case .accounts: AccountsPage()
             case .sync: SyncPage()
+            case .settings: SettingsPage()
             }
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
@@ -67,6 +69,7 @@ struct MacRoot: View {
         case "review": navigator.place = .review
         case "accounts": navigator.place = .accounts
         case "sync": navigator.place = .sync
+        case "settings": navigator.place = .settings
         default: break
         }
         navigator.event = UserDefaults.standard.string(forKey: "event").map(OpenedEvent.init)

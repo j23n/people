@@ -16,6 +16,7 @@ struct PersonPage: View {
                     PersonHeader(person: person, subtitle: subtitle, sheet: $sheet)
                     VStack(spacing: 14) {
                         ReachOutcome(person: person)
+                        ForEach(model.decisions.filter { $0.contact != nil && $0.addition.flatMap { model.graph.resolve($0.person) } == person.id }) { AnsweredCard(decision: $0) }
                         ForEach(nudges) { NudgeCard(nudge: $0, sheet: $sheet) }
                     }
                     .padding(.horizontal, 16).padding(.top, 16)

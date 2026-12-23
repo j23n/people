@@ -15,7 +15,7 @@ enum Route: Hashable {
 /// Where the window is.
 @Observable
 final class Navigator {
-    enum Place: Hashable { case today, people, log, review, accounts, sync }
+    enum Place: Hashable { case today, people, log, review, accounts, sync, settings }
 
     var place: Place? = .today { didSet { if place != oldValue { history = nil } } }
     /// Shown beside the list of people, or beside the ones to review.

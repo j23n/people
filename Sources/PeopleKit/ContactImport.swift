@@ -32,22 +32,24 @@ extension PeopleStore {
         try change {
             var owners: [Identity: EntityID] = [:]
             var linked: Set<Identity> = []
+            var known: Set<Identity> = []
             for link in try entities.records(.link) {
                 let identity = Identity(key: link.id.name)
                 linked.insert(identity)
+                if link[flag: Field.fromContacts] { known.insert(identity) }
                 if let person = link[entity: Field.person] { owners[identity] = person }
             }
             let names = Set(contacts.map { Matching.key($0.name.isEmpty ? $0.organisation ?? "" : $0.name) })
             for contact in contacts {
                 let name = contact.name.isEmpty ? contact.organisation ?? "" : contact.name
                 guard !name.isEmpty || !contact.identities.isEmpty else { continue }
-                let known = contact.identities.compactMap { owners[$0.identity] }
+                let candidates = contact.identities.compactMap { owners[$0.identity] }
                 // A number shared by a family is on several contacts. Prefer the
                 // person who already goes by this name, then one whose name no
                 // contact has any more, which means the contact was renamed.
                 func contactName(_ id: EntityID) throws -> String { try Matching.key(entities.record(id)?[string: Field.contacts(Field.name)] ?? "") }
-                let sameName = try known.first { try contactName($0) == Matching.key(name) }
-                let renamed = try known.first { try !names.contains(contactName($0)) }
+                let sameName = try candidates.first { try contactName($0) == Matching.key(name) }
+                let renamed = try candidates.first { try !names.contains(contactName($0)) }
                 let person = sameName ?? renamed ?? newPerson(for: contact, name: name)
                 // Someone deleted here stays deleted, even while still in Contacts.
                 if try entities.isDeleted(person) { continue }
@@ -62,10 +64,17 @@ extension PeopleStore {
                 // Once an identity is linked, or was unlinked by hand, leave it.
                 for (identity, label) in contact.identities where linked.insert(identity).inserted {
                     owners[identity] = person
+                    known.insert(identity)
                     try entities.edit(identity.linkID) {
                         try $0.set(Field.person, person)
                         try $0.set(Field.label, label)
+                        try $0.set(Field.fromContacts, true)
                     }
+                }
+                // Someone who takes a number out of Contacts later doesn't want
+                // to be asked to put it back.
+                for (identity, _) in contact.identities where known.insert(identity).inserted {
+                    _ = try entities.edit(identity.linkID) { try $0.set(Field.fromContacts, true) }
                 }
             }
         }

@@ -26,6 +26,8 @@ screens=(
   "accounts-linkedin|-tab accounts -linkedin details"
   "accounts-linkedin-connect|-tab accounts -linkedin connect"
   "sync|-tab sync"
+  "settings|-tab settings"
+  "settings-not-in-contacts|-tab settings -missing YES"
   "today-dark|-tab today"
   "person-dark|-tab people -person owen-10"
   "log-dark|-tab log"

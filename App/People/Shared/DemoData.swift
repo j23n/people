@@ -32,7 +32,7 @@ enum DemoData {
         try exchange(other, here, number: 1)
         _ = try here.entities.takeOutbox(number: 2)
 
-        let model = AppModel(store: here, engine: nil, isDemo: true)
+        let model = AppModel(store: here, engine: nil, pretendContacts: contacts(), isDemo: true)
         let synced = date(2026, 12, 22, 10, 2), isMac = AppModel.isMac
         var history = HistoryProgress()
         history.months = [.init(id: "2026-12", loaded: 2, total: 2), .init(id: "2026-11", loaded: 1, total: 1), .init(id: "2026-10", loaded: 1, total: 3), .init(id: "2026-09", loaded: 0, total: 1)]
@@ -45,6 +45,22 @@ enum DemoData {
         model.linkedIn.showDemo(LinkedInSummary(name: "Alex Example", messages: 312, connections: 187, oldest: date(2019, 9, 2), connectedAt: date(2026, 12, 21), updatedAt: synced))
         #endif
         return model
+    }
+
+    /// Most of these people, so that a few are missing in Contacts.
+    private static func contacts() -> PretendContacts {
+        func entry(_ name: String, _ number: Int, birthday: Birthday? = nil, address: String? = nil, more: [Identity] = []) -> AddressBookEntry {
+            AddressBookEntry(id: "\(name) \(number)", contact: ImportedContact(name: name, birthday: birthday, address: address, identities: ([phone(number)] + more).map { ($0, nil) }))
+        }
+        return PretendContacts([
+            entry("Owen Achebe", 116, birthday: Birthday(month: 2, day: 14), address: "3 Harbour Street"),
+            entry("Mara Lindqvist", 101, birthday: Birthday(year: 1990, month: 12, day: 27), more: [Identity(.email, "mara@example.com")]),
+            entry("Tobias Renner", 102),
+            entry("Ines Cardoso", 103, birthday: Birthday(month: 1, day: 3)),
+            entry("Priya Raman", 104),
+            entry("Hanna Virtanen", 105, birthday: Birthday(year: 1988, month: 11, day: 9)),
+            entry("Samir Haddad", 161), entry("Samir Haddad", 162),
+        ])
     }
 
     private static func addPeople(to store: PeopleStore) throws {
