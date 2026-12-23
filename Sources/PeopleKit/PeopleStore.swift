@@ -92,6 +92,14 @@ public final class PeopleStore: Sendable {
         """)
     }
 
+    /// Has everything handed over to SyncKit again, whose copy is gone.
+    func prepareNewCopy() throws {
+        try change {
+            try entities.makeAllAgain()
+            try history.forgetPacks()
+            try setSetting("sync.codeChanged", to: nil as Date?)
+        }
+    }
 
     public func setting<T: Decodable>(_ key: String, as type: T.Type = T.self) throws -> T? {
         try db.query("SELECT value FROM settings WHERE key = ?", [.text(key)]) { try Wire.decode([T].self, from: $0.data(0)).first }.first ?? nil

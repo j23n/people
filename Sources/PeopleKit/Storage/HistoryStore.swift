@@ -184,6 +184,11 @@ public final class HistoryStore: Sendable {
         try db.transaction { try db.executeScript("DELETE FROM items; DELETE FROM names; DELETE FROM history_packs;") }
     }
 
+    /// Forgets which packs the items are in, for when SyncKit's copy is gone.
+    func forgetPacks() throws {
+        try db.transaction { try db.executeScript("UPDATE items SET pack = NULL WHERE pack IS NOT NULL; DELETE FROM history_packs;") }
+    }
+
     public func deleteAll(inGroup group: String) throws {
         try delete(try db.query("SELECT id FROM items WHERE grp = ?", [.text(group)]) { $0.string(0) })
     }

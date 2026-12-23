@@ -64,15 +64,32 @@ public final class EntityStore: Sendable {
     private func moveOldEntities() throws {
         guard try !db.columns(of: "entities").isEmpty else { return }
         try db.transaction {
-            for record in try db.query("SELECT record FROM entities WHERE live = 1 ORDER BY id", [], { try Wire.decode(EntityRecord.self, from: $0.data(0)) }) {
-                try edit(record.id) { draft in
-                    for (key, value) in record.fields.sorted(by: { $0.key < $1.key }) where !key.hasPrefix("acknowledged.") {
-                        if key == Field.text, let text = value.string { draft.setText(key, text) } else { draft.set(key, to: value) }
-                    }
-                }
-            }
+            try makeAgain(db.query("SELECT record FROM entities WHERE live = 1 ORDER BY id", [], { try Wire.decode(EntityRecord.self, from: $0.data(0)) }))
             for table in ["entities", "tombstones", "outbox", "erased", "settled"] { try db.execute("DROP TABLE IF EXISTS \(table)") }
             try db.executeScript("CREATE TABLE settled(id INTEGER PRIMARY KEY, entity TEXT NOT NULL, field TEXT, outcome TEXT NOT NULL, device TEXT NOT NULL, at REAL NOT NULL)")
+        }
+    }
+
+    /// Makes everything that shows here again as new edits, for when SyncKit's
+    /// copy is gone. Edits that it never had are part of that. Where devices
+    /// disagreed, what shows here counts.
+    func makeAllAgain() throws {
+        try db.transaction {
+            // Which Mac imports is up to the devices that sync from now on.
+            let shown = try db.query("SELECT record FROM records WHERE live = 1 ORDER BY id", [], { try Wire.decode(EntityRecord.self, from: $0.data(0)) }).filter { $0.id != .importer }
+            for table in ["edits", "batch"] { try db.execute("DELETE FROM \(table)") }
+            try db.execute("DELETE FROM records WHERE live = 1")
+            try makeAgain(shown)
+        }
+    }
+
+    private func makeAgain(_ records: [EntityRecord]) throws {
+        for record in records {
+            try edit(record.id) { draft in
+                for (key, value) in record.fields.sorted(by: { $0.key < $1.key }) where key != Field.keptAfter && !key.hasPrefix("acknowledged.") {
+                    if key == Field.text, let text = value.string { draft.setText(key, text) } else { draft.set(key, to: value) }
+                }
+            }
         }
     }
 

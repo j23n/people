@@ -51,7 +51,20 @@ A message disappears here when you delete or unsend it, but not when macOS clean
 
 ## What the app asks
 
-SyncKit reports what it can't decide, and `SyncOverview.questions` turns that into questions on the sync page: a removed device that is still there, devices that removed each other, two devices that set up sync at once, one that hasn't synced for 90 days, and a recovery code that changed.
+SyncKit reports what it can't decide, and `SyncOverview.questions` turns that into questions on the sync page: a removed device that is still there, devices that disagree, two devices that set up sync at once, one that hasn't synced for 90 days, and a recovery code that changed.
+
+Devices disagree when two of them removed each other, or when the recovery code was changed on two at once. SyncKit doesn't tell which it is, so the app asks:
+
+- *They removed each other.* The recovery code settles which devices stay.
+- *Both changed the code.* The person picks the code of one device, adds the devices with the other code there again, and removes their old entries. "Keep this code" gives up what is left of the other side (`PeopleSync.keepThisCode()`).
+
+## Another iCloud account
+
+When someone signs in to another iCloud account on the device, sync stops and nothing goes into that account. Sync goes on by itself once the old account is back. "Use this account" puts everything into the new one instead. The other devices then need that account too. A device that isn't in sync has nothing in the old account, so it uses the new one without asking.
+
+## A copy that can't be read
+
+SyncKit's database can be damaged, lack its key, or be from a format that it no longer reads. The app then says so when it opens, and offers to go on without that copy. What the screens show is in the app's own database. It becomes new edits, and the history gets new packs. The device is out of sync afterwards and can be added again. The old copy stays next to the new one, in a folder named `sync-unreadable-` and the time.
 
 ## A lost recovery code
 

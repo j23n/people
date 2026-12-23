@@ -150,7 +150,7 @@ struct SyncDevicesTests {
         let vault = try await TestVault()
         try await removeEachOther(vault)
         try await vault.mac.sync.sync()
-        #expect(try await vault.mac.sync.overview().questions == [.removedEachOther(stopsSync: false)])
+        #expect(try await vault.mac.sync.overview().questions == [.disagreement(stopsSync: false)])
 
         let new = try TestDevice("Mac", vault.objects, clock: vault.clock), mac = await vault.mac.id
         let sides = try await new.sync.sides(with: vault.code)
@@ -160,6 +160,67 @@ struct SyncDevicesTests {
         try await vault.exchange([new])
         #expect(try await new.sync.overview().questions.isEmpty)
         await #expect(throws: SyncError.removed) { try await vault.iphone.sync.sync() }
+    }
+
+    /// Has both devices change the recovery code, before either sees that the
+    /// other did. Returns the new codes.
+    private func changeBothCodes(_ vault: TestVault, removing: Bool = false) async throws -> (mac: RecoveryCode, iphone: RecoveryCode) {
+        let codes = (mac: RecoveryCode(), iphone: RecoveryCode()), before = await vault.objects.all, mac = await vault.mac.id, iphone = await vault.iphone.id
+        if removing { try await vault.mac.sync.remove(iphone) }
+        try await vault.mac.sync.changeRecoveryCode(from: vault.code, to: codes.mac)
+        let after = await vault.objects.all
+        await vault.objects.replace(with: before)
+        if removing { try await vault.iphone.sync.remove(mac) }
+        try await vault.iphone.sync.changeRecoveryCode(from: vault.code, to: codes.iphone)
+        await vault.objects.add(after)
+        return codes
+    }
+
+    @Test func addingADeviceAgainSettlesTwoCodes() async throws {
+        let vault = try await TestVault(), codes = try await changeBothCodes(vault), old = await vault.iphone.id
+        try vault.mac.store.addPerson(named: "Owen Achebe")
+        try vault.iphone.store.addPerson(named: "Hanna Virtanen")
+        for device in [vault.mac, vault.iphone] {
+            try await device.sync.sync()
+            #expect(try await device.sync.overview().questions == [.disagreement(stopsSync: false)])
+        }
+        // The iPhone is still listed with its old code.
+        await #expect(throws: SyncError.notReady) { try await vault.mac.sync.keepThisCode() }
+
+        try await join(vault.iphone, to: vault.mac, clock: vault.clock, keeping: true)
+        try await vault.mac.sync.remove(old)
+        try await vault.exchange(rounds: 3)
+        for device in [vault.mac, vault.iphone] {
+            #expect(try await device.sync.overview().questions.isEmpty)
+            #expect(try await device.sync.overview().devices.count == 2)
+            #expect(try device.store.people(now: vault.clock.now).count == 2)
+        }
+        try vault.expectSame()
+        let new = try TestDevice("iPad", vault.objects, clock: vault.clock)
+        #expect(try await new.sync.sides(with: codes.mac).count == 1)
+    }
+
+    /// The iPhone is lost, or stays as it is.
+    @Test func keepingOneOfTwoCodesSettlesThem() async throws {
+        let vault = try await TestVault()
+        _ = try await changeBothCodes(vault, removing: true)
+        try vault.mac.store.addPerson(named: "Owen Achebe")
+        try await vault.mac.sync.sync()
+        #expect(try await vault.mac.sync.overview().questions == [.disagreement(stopsSync: false)])
+        try await vault.mac.sync.keepThisCode()
+        #expect(try await vault.mac.sync.overview().questions.isEmpty)
+        try await vault.exchange([vault.mac])
+        #expect(try await vault.mac.sync.overview().questions.isEmpty)
+        #expect(try await vault.mac.sync.overview().devices.count == 1)
+    }
+
+    /// The recovery code settles it then, and nothing else.
+    @Test func keepingTheCodeSettlesNoRemovals() async throws {
+        let vault = try await TestVault()
+        try await removeEachOther(vault)
+        try await vault.mac.sync.sync()
+        await #expect(throws: SyncError.notReady) { try await vault.mac.sync.keepThisCode() }
+        #expect(try await vault.mac.sync.overview().questions == [.disagreement(stopsSync: false)])
     }
 
     /// The devices that are still there stay.
