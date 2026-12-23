@@ -38,13 +38,18 @@ jobs:
           xcrun simctl io "$(simulator iPhone)" screenshot screenshots/test-iphone.png
           screencapture -x screenshots/test-mac.png
           pkill -x People || true
+      # Before the Release build, which takes the longest.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
+          if-no-files-found: ignore
       # Release checks more, and is what gets installed.
       - run: Scripts/build.sh "Mac iPhone" Release
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: logs and screenshots
-          path: |
-            logs
-            screenshots
+          name: logs
+          path: logs
           if-no-files-found: ignore

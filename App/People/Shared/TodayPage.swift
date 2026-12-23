@@ -123,28 +123,53 @@ struct TodayPage: View {
     @ViewBuilder private var week: some View {
         let start = Calendar.current.startOfDay(for: model.now)
         let days = (0..<PeopleStore.agendaDays).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: start) }
+        let planned = days.filter { !birthdays(on: $0).isEmpty || !events(on: $0).isEmpty }
         SectionTitle("Next 7 days")
-        HStack(alignment: .top, spacing: 0) {
-            ForEach(days, id: \.self) { day in
-                VStack(alignment: .leading, spacing: 5) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(model.phrases.weekday(day)).font(.system(size: 13)).foregroundStyle(Theme.muted)
-                        Text("\(Calendar.current.component(.day, from: day))").font(.system(size: 19, weight: .bold))
-                    }.padding(.horizontal, 6).padding(.bottom, 4).accessibilityElement(children: .combine)
-                    ForEach(model.agenda.birthdays.filter { Calendar.current.isDate($0.date, inSameDayAs: day) }) { birthday in
-                        chip("Birthday", firstName(birthday) + (birthday.age.map { " \($0)" } ?? ""), Theme.hue(birthday.person)) { navigator.open(.person(birthday.person)) }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(days, id: \.self) { day in
+                    VStack(alignment: .leading, spacing: 5) {
+                        weekday(day).padding(.horizontal, 6).padding(.bottom, 4)
+                        chips(on: day)
                     }
-                    ForEach(model.agenda.events.filter { Calendar.current.isDate($0.date, inSameDayAs: day) }) { event in
-                        chip((event.isAllDay ? "" : model.phrases.time(event.date) + " ") + event.title, who(event), hue(event), isOpen: event.isOpen) { open(event) }
+                    .padding(5).padding(.vertical, 6)
+                    // A time such as "12:30 PM" needs this much.
+                    .frame(minWidth: 82, idealWidth: 82, maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
+                }
+            }
+            // One day below the other, without the days that have nothing.
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(planned, id: \.self) { day in
+                    HStack(alignment: .top, spacing: 6) {
+                        weekday(day).frame(width: 44, alignment: .leading)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 6, alignment: .top)], spacing: 6) { chips(on: day) }
                     }
                 }
-                .padding(5).padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
-            }
+                if planned.isEmpty { Text("Nothing planned").foregroundStyle(Theme.muted) }
+            }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(Theme.ink)
         .fixedSize(horizontal: false, vertical: true)
         .onCard()
+    }
+
+    private func birthdays(on day: Date) -> [UpcomingBirthday] { model.agenda.birthdays.filter { Calendar.current.isDate($0.date, inSameDayAs: day) } }
+    private func events(on day: Date) -> [Event] { model.agenda.events.filter { Calendar.current.isDate($0.date, inSameDayAs: day) } }
+
+    private func weekday(_ day: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(model.phrases.weekday(day)).font(.system(size: 13)).foregroundStyle(Theme.muted)
+            Text("\(Calendar.current.component(.day, from: day))").font(.system(size: 19, weight: .bold))
+        }.accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func chips(on day: Date) -> some View {
+        ForEach(birthdays(on: day)) { birthday in
+            chip("Birthday", firstName(birthday) + (birthday.age.map { " \($0)" } ?? ""), Theme.hue(birthday.person)) { navigator.open(.person(birthday.person)) }
+        }
+        ForEach(events(on: day)) { event in
+            chip((event.isAllDay ? "" : model.phrases.time(event.date) + " ") + event.title, who(event), hue(event), isOpen: event.isOpen) { open(event) }
+        }
     }
 
     private func chip(_ title: String, _ detail: String, _ hue: Hue?, isOpen: Bool = false, action: @escaping () -> Void) -> some View {
@@ -166,7 +191,7 @@ struct TodayPage: View {
         let nudges = model.digest.nudges.filter { $0.kind == .keepInTouch }
         if !nudges.isEmpty {
             SectionTitle("Time to catch up")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10)], spacing: 10) {
                 ForEach(nudges.prefix(9)) { nudge in
                     if let person = model.graph.person(nudge.person) {
                         Button { navigator.open(.person(person.id)) } label: {

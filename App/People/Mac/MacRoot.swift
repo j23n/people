@@ -13,20 +13,18 @@ struct MacRoot: View {
         NavigationSplitView {
             List(selection: $navigator.place) {
                 Section {
-                    Label("Today", systemImage: "calendar").tag(Navigator.Place.today)
-                    Label("People", systemImage: "person.2").tag(Navigator.Place.people)
-                    Label("Log", systemImage: "list.bullet").tag(Navigator.Place.log)
+                    SidebarLabel(title: "Today", symbol: "calendar", isSelected: navigator.place == .today).tag(Navigator.Place.today)
+                    SidebarLabel(title: "People", symbol: "person.2", isSelected: navigator.place == .people).tag(Navigator.Place.people)
+                    SidebarLabel(title: "Log", symbol: "list.bullet", isSelected: navigator.place == .log).tag(Navigator.Place.log)
                 }
                 Section {
-                    Label("To review", systemImage: "exclamationmark.circle").badge(model.toReview).tag(Navigator.Place.review)
-                    Label("Accounts", systemImage: "envelope").badge(model.accountsNeedingYou).tag(Navigator.Place.accounts)
-                    Label("Sync", systemImage: "arrow.triangle.2.circlepath").badge(model.syncDecisions).tag(Navigator.Place.sync)
-                    Label("Settings", systemImage: "slider.horizontal.3").tag(Navigator.Place.settings)
+                    SidebarLabel(title: "To review", symbol: "exclamationmark.circle", isSelected: navigator.place == .review).badge(model.toReview).tag(Navigator.Place.review)
+                    SidebarLabel(title: "Accounts", symbol: "envelope", isSelected: navigator.place == .accounts).badge(model.accountsNeedingYou).tag(Navigator.Place.accounts)
+                    SidebarLabel(title: "Sync", symbol: "arrow.triangle.2.circlepath", isSelected: navigator.place == .sync).badge(model.syncDecisions).tag(Navigator.Place.sync)
+                    SidebarLabel(title: "Settings", symbol: "slider.horizontal.3", isSelected: navigator.place == .settings).tag(Navigator.Place.settings)
                 }
             }
             .tint(Theme.selection)
-            // The selection's color would be too dark for icons in dark mode.
-            .listItemTint(Theme.accent)
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
             switch navigator.place {
@@ -85,6 +83,23 @@ struct MacRoot: View {
         }
     }
     #endif
+}
+
+/// Colors the icon itself, because the list's tint is the selection's color,
+/// which is too dark for icons in dark mode. On the selected row, macOS picks a
+/// color that stands out.
+private struct SidebarLabel: View {
+    let title: String
+    let symbol: String
+    let isSelected: Bool
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            if isSelected { Image(systemName: symbol) } else { Image(systemName: symbol).foregroundStyle(Theme.accent) }
+        }
+    }
 }
 
 /// What couldn't be read, and where to allow it.

@@ -49,8 +49,6 @@ screens=(
   "sync|-tab sync"
   "sync-number|-tab sync -sync number"
   "settings|-tab settings"
-  "today-landscape|-tab today -landscape YES"
-  "person-landscape|-tab people -person owen-10 -landscape YES"
   "today-dark|-tab today"
 )
 
