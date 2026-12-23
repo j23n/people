@@ -1,6 +1,6 @@
 #!/bin/bash
 # Opens each screen of the app with made-up people and takes a picture of it.
-# Usage: Scripts/screenshots.sh <Mac|iPhone> <path to People.app> <folder>
+# Usage: Scripts/screenshots.sh <Mac|iPhone|iPad> <path to People.app> <folder>
 set -euo pipefail
 platform=$1 app=$2 out=$3
 mkdir -p "$out"
@@ -37,6 +37,22 @@ screens=(
   "person-dark|-tab people -person owen-10"
   "log-dark|-tab log"
 )
+# What differs on the iPad.
+[ "$platform" != iPad ] || screens=(
+  "today|-tab today"
+  "event|-tab today -event coffee"
+  "people|-tab people"
+  "person|-tab people -person owen-10"
+  "everything|-tab people -person owen-10 -history YES"
+  "log|-tab log"
+  "log-interaction|-tab log -adding YES"
+  "sync|-tab sync"
+  "sync-number|-tab sync -sync number"
+  "settings|-tab settings"
+  "today-landscape|-tab today -landscape YES"
+  "person-landscape|-tab people -person owen-10 -landscape YES"
+  "today-dark|-tab today"
+)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -52,9 +68,11 @@ wait_for_app() {
   sleep 2
 }
 
-if [ "$platform" = iPhone ]; then
-  phone=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
-  xcrun simctl bootstatus "$phone" -b > /dev/null
+if [ "$platform" != Mac ]; then
+  [ "$platform" = iPad ] && prefix=ipad || prefix=iphone
+  # shellcheck source=Scripts/test-apps.sh
+  source "$(dirname "$0")/test-apps.sh"
+  phone=$(start_simulator "$platform")
   xcrun simctl status_bar "$phone" override --time 10:06 --batteryLevel 100 --batteryState charged
   xcrun simctl install "$phone" "$app"
   id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
@@ -65,8 +83,9 @@ if [ "$platform" = iPhone ]; then
     # shellcheck disable=SC2086 # the arguments are meant to be split
     xcrun simctl launch --terminate-running-process "$phone" "$id" -demo YES -ready "$work/ready" ${screen#*|} > /dev/null
     wait_for_app "${screen%%|*}"
-    xcrun simctl io "$phone" screenshot "$out/iphone-${screen%%|*}.png"
+    xcrun simctl io "$phone" screenshot "$out/$prefix-${screen%%|*}.png"
   done
+  xcrun simctl ui "$phone" appearance light
 else
   # Prints the number of an app's largest window, for screencapture.
   cat > "$work/window.swift" << 'SWIFT'
