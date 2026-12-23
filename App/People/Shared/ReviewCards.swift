@@ -96,7 +96,7 @@ struct ReviewCard: View {
         }
         HStack(spacing: 8) {
             Button("Yes") {
-                model.decide(item, "\(self.name(identity)) is \(person.name)") { try model.store.link(identity, to: person.id) } undo: { try model.store.link(identity, to: nil) }
+                model.decide(item, "\(self.name(identity)) is \(person.name)", adding: .init(person: person.id, details: identity.contactDetails)) { try model.store.link(identity, to: person.id) } undo: { try model.store.link(identity, to: nil) }
             }.buttonStyle(.pill(.primary, fills: true))
             Button("No") {
                 model.decide(item, "\(self.name(identity)) isn’t \(person.name)") { try model.store.dismissName(identity) } undo: { try model.store.undismissName(identity) }
@@ -105,15 +105,21 @@ struct ReviewCard: View {
     }
 }
 
-/// The answers given since the app opened.
+extension Identity {
+    /// What of this can be saved to Contacts.
+    var contactDetails: ContactDetails { ContactDetails(identities: [.phone, .email].contains(kind) ? [self] : []) }
+}
+
+/// The answers given since the app opened, apart from those about Contacts.
 struct DecisionList: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if !model.decisions.isEmpty {
+        let decisions = model.decisions.filter { $0.contact == nil }
+        if !decisions.isEmpty {
             SectionTitle("Recent")
             Card {
-                ForEach(model.decisions) { decision in
+                ForEach(decisions) { decision in
                     HStack {
                         Text(decision.text).font(.system(size: 15)).foregroundStyle(Theme.ink)
                         Spacer()
@@ -155,7 +161,7 @@ struct ReviewPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageTitle(title: model.toReview == 0 ? "To review" : "\(model.toReview) to review")
-                if model.toReview == 0 { Text("You’re all done!").foregroundStyle(Theme.muted).padding(4).padding(.top, 10) }
+                if model.toReview == 0, answered.isEmpty, entries.isEmpty { Text("You’re all done!").foregroundStyle(Theme.muted).padding(4).padding(.top, 10) }
                 if !model.openEvents.isEmpty { EventQuestions(events: model.openEvents) }
                 matches
                 unnamed
@@ -168,20 +174,56 @@ struct ReviewPage: View {
         .background(Theme.page)
     }
 
+    /// The answers about matches that Contacts may want to know about too.
+    private var answered: [AppModel.Decision] { model.decisions.filter { $0.contact != nil && $0.item != nil } }
+
     @ViewBuilder private var matches: some View {
-        if !model.matches.isEmpty {
+        if !model.matches.isEmpty || !answered.isEmpty {
             SectionTitle("Same person?")
-            LazyVStack(spacing: 12) { ForEach(model.matches) { ReviewCard(item: $0) } }
+            LazyVStack(spacing: 12) {
+                ForEach(answered) { AnsweredCard(decision: $0) }
+                ForEach(model.matches) { ReviewCard(item: $0) }
+            }
         }
     }
 
+    /// Someone without a name, or the answer that took their place.
+    private enum Entry: Identifiable {
+        case open(PersonSummary, Identity)
+        case answered(AppModel.Decision, Identity)
+
+        var id: String {
+            switch self { case let .open(_, identity), let .answered(_, identity): identity.key }
+        }
+        var lastContact: Date {
+            switch self {
+            case let .open(person, _): person.lastContact?.date ?? .distantPast
+            case let .answered(decision, _): decision.addition?.lastContact ?? .distantPast
+            }
+        }
+    }
+
+    private var entries: [Entry] {
+        let answered = model.decisions.compactMap { decision in decision.contact == nil ? nil : decision.addition?.identity.map { Entry.answered(decision, $0) } }
+        let done = Set(answered.map(\.id))
+        let open = model.unnamed.compactMap { person -> Entry? in
+            guard case let .unnamed(identity) = person.id, !done.contains(identity.key) else { return nil }
+            return .open(person, identity)
+        }
+        // They come newest first, and an answer stays where the question was.
+        return answered.isEmpty ? open : (open + answered).sorted { $0.lastContact > $1.lastContact }
+    }
+
     @ViewBuilder private var unnamed: some View {
-        let unnamed = model.unnamed
-        if !unnamed.isEmpty {
+        let entries = entries
+        if !entries.isEmpty {
             SectionTitle("Who is this?")
             LazyVStack(spacing: 12) {
-                ForEach(unnamed) { person in
-                    if case let .unnamed(identity) = person.id { UnnamedCard(person: person, identity: identity) }
+                ForEach(entries) { entry in
+                    switch entry {
+                    case let .open(person, identity): UnnamedCard(person: person, identity: identity)
+                    case let .answered(decision, _): AnsweredCard(decision: decision)
+                    }
                 }
             }
         }
@@ -226,22 +268,30 @@ private struct NamingForm: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // LinkedIn and invitations have full names.
-            PersonField(text: [.linkedin, .email].contains(identity.kind) ? model.graph.givenName(of: identity) ?? "" : "", pick: link, add: add)
-            Button("Ignore", action: ignore).buttonStyle(.pill(.quiet, fills: true))
+        // LinkedIn and invitations have full names.
+        let start = [.linkedin, .email].contains(identity.kind) ? model.graph.givenName(of: identity) ?? "" : ""
+        if !identity.contactDetails.isEmpty, model.contacts.saving == .ask, model.contacts.permission != .denied {
+            PersonField(text: start, pick: link) { add($0) } ignore: { ignore() } nobody: { name in
+                NewContactBox(name: name, identity: identity) { add(name, $0) }
+            }
+        } else {
+            PersonField(text: start, pick: link) { add($0) } ignore: { ignore() }
         }
     }
 
     private var label: String { model.graph.name(of: identity) }
 
-    private func add(_ name: String) {
+    private func addition(to person: EntityID) -> AppModel.Addition {
+        AppModel.Addition(person: person, details: identity.contactDetails, identity: identity, lastContact: model.unnamed.first { $0.id == .unnamed(identity) }?.lastContact?.date)
+    }
+
+    private func add(_ name: String, _ answer: AppModel.ContactAnswer? = nil) {
         let store = model.store, identity = identity
         // Undo needs to know who was added.
         var added: EntityID?
         model.perform { added = try store.addPerson(named: name, identities: [identity]) }
         guard let added else { return }
-        model.decide(nil, "\(label) is \(name)") {} undo: {
+        model.decide(nil, "\(label) is \(name)", adding: addition(to: added), answer: answer) {} undo: {
             try store.link(identity, to: nil)
             try store.delete(added)
         }
@@ -250,7 +300,7 @@ private struct NamingForm: View {
 
     private func link(_ person: EntityID) {
         let store = model.store, identity = identity
-        model.decide(nil, "\(label) is \(model.graph.person(person)?.name ?? "")") { try store.link(identity, to: person) } undo: { try store.link(identity, to: nil) }
+        model.decide(nil, "\(label) is \(model.graph.person(person)?.name ?? "")", adding: addition(to: person)) { try store.link(identity, to: person) } undo: { try store.link(identity, to: nil) }
         onLinked(person)
     }
 

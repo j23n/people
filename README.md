@@ -59,6 +59,18 @@ With iCloud on, let Xcode create the container under Signing & Capabilities the 
 
 Without a paid account you can still try sync: debug builds of the Mac app and an iPhone simulator on the same Mac exchange encrypted files through `/Users/Shared/PeopleSyncTest`.
 
+### Apple Contacts
+
+When you say whose number something is under To review, or add a birthday or an address to someone, the app asks whether to save it to Contacts too. Settings can make it always or never do that. Not in Contacts, on the same page, lists everything Contacts lacks, so you can save it in one go.
+
+- It only adds: new contacts, phone numbers, email addresses, home addresses and birthdays. If a contact has another birthday or address, that one stays.
+- Undo takes out only what the app added. It won't delete a contact that has changed since.
+- A number or email address you take out of Contacts yourself isn't offered again.
+- Merging people never changes Contacts.
+- Before the first save, the app writes all your contacts to a vCard file, which isn't encrypted. Settings shows where it is. If that fails, nothing is saved. The file may lack notes. For a complete backup, choose File › Export › Contacts Archive in Contacts on the Mac first.
+- macOS doesn't let an app change a contact that has a note, unless Apple allowed that app to read notes. The app says so for each contact this affects. Running from Xcode can hide this. New contacts work either way.
+- The iPhone asks for access the first time you save. It needs full access, because with only some contacts the others would look missing.
+
 ### Email
 
 Under Accounts, choose Add email and sign in with the IMAP server and a password. Gmail and iCloud need an app password. The server has to offer encrypted IMAP, usually on port 993. Encryption can stay on Automatic, or be set to SSL/TLS or STARTTLS.
@@ -118,7 +130,7 @@ LinkedIn can take a few hours to hand out anything the first time. After that th
 | Folder | What is in it |
 | --- | --- |
 | `Sources/PeopleKit` | People, nudges, search, the encrypted database and sync |
-| `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar, email, Signal and LinkedIn |
+| `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar, email, Signal and LinkedIn, and saving to Contacts |
 | `Sources/people-scan` | The command line check above |
 | `App` | The Mac and iPhone app |
 | `site` | The website at [j23n.github.io/people](https://j23n.github.io/people/), plain HTML and CSS |
@@ -135,4 +147,4 @@ To see the website while you change it, run `python3 -m http.server -d site` and
 
 ## Not here yet
 
-A settings page, reminders for a whole group, replying to emails in the app, Outlook accounts, and writing changes back to Apple Contacts.
+More settings, reminders for a whole group, replying to emails in the app, and Outlook accounts.

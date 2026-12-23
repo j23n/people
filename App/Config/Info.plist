@@ -7,7 +7,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scans the code that adds this device.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Shows the names, numbers and birthdays from your contacts.</string>
+	<string>Shows the names, numbers and birthdays from your contacts, and saves people there when you ask.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlocks People.</string>
 	<key>PeopleCloud</key>

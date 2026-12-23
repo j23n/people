@@ -243,7 +243,7 @@ struct DetailsEditor: View {
                 TextField("Company", text: $organisation)
                 TextField("Job title", text: $jobTitle)
                 TextField("Home address", text: $address, axis: .vertical)
-            } footer: { Text("Apple Contacts won’t change") }
+            } footer: { Text("What is already in Apple Contacts won’t change") }
             Section {
                 Toggle("Birthday", isOn: $hasBirthday)
                 if hasBirthday {
@@ -291,6 +291,8 @@ struct DetailsEditor: View {
                 if newBirthday != person.birthday { try draft.set(Field.birthday, newBirthday?.text ?? "") }
             }
         }
+        let added = ContactDetails(birthday: newBirthday == person.birthday ? nil : newBirthday, address: address == person.address ?? "" || address.isEmpty ? nil : address)
+        if !added.isEmpty { model.decide(nil, person.name, adding: .init(person: person.id, details: added)) {} }
     }
 }
 

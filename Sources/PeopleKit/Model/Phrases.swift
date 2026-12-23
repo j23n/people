@@ -50,6 +50,11 @@ public struct Phrases: Sendable {
 
     /// "12 January"
     public func long(_ date: Date) -> String { format(.dateTime.day().month(.wide), date) }
+    /// "30 January"
+    public func birthday(_ birthday: Birthday) -> String {
+        // A leap year, so 29 February exists.
+        calendar.date(from: DateComponents(year: 2000, month: birthday.month, day: birthday.day)).map(long) ?? birthday.text
+    }
     /// "Tuesday 22 December"
     public func full(_ date: Date) -> String { format(.dateTime.weekday(.wide).day().month(.wide), date).replacingOccurrences(of: ",", with: "") }
     /// "Today", "Yesterday", "Tuesday 1 December", with the year when it isn't this one.
@@ -100,6 +105,24 @@ public struct Phrases: Sendable {
         case .message, .signal, .linkedin: "Wrote"
         }
         return "\(verb) \(ago(last.date).lowercased())"
+    }
+
+    /// "Email priya@example.com, birthday 30 January". `isPlain` leaves out what
+    /// numbers and addresses are, for a new contact.
+    public func details(_ details: ContactDetails, isPlain: Bool = false) -> String {
+        let parts = details.identities.map { identity in
+            isPlain ? identity.formatted : (identity.kind == .email ? "email " : "phone ") + identity.formatted
+        } + [details.address.map { "address \($0)" }, details.birthday.map { "birthday \(birthday($0))" }].compactMap { $0 }
+        let text = parts.joined(separator: ", ")
+        // An email address keeps its case.
+        return isPlain && !details.identities.isEmpty ? text : text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// What tells a contact from another one with the same name.
+    public func summary(_ entry: AddressBookEntry) -> String {
+        let identities = entry.contact.identities.map(\.identity).filter { [.phone, .email].contains($0.kind) }
+        if !identities.isEmpty { return identities.prefix(2).map(\.formatted).joined(separator: ", ") }
+        return entry.contact.organisation ?? entry.contact.address ?? "No number or email"
     }
 
     /// The main line for an item, such as its text, its subject or "Phone call".

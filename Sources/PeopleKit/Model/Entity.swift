@@ -101,7 +101,7 @@ public enum Field {
     public static let birthdayLeadDays = "birthdayLeadDays"
     public static let readsMessages = "readsMessages"
     public static let mergedInto = "mergedInto"
-    /// Set for people who came from Apple Contacts.
+    /// Set for people, numbers and addresses that are or were in Apple Contacts.
     public static let fromContacts = "fromContacts"
 
     public static let person = "person"
