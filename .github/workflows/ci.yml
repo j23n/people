@@ -1,0 +1,32 @@
+# The shared Linux and macOS jobs (j23n/apple-ci), which run `make ci-linux` and
+# `make ci-macos`, and one that takes pictures of the screens.
+#
+# Only by hand: Actions › CI › Run workflow. Builds and tests run on the owner's
+# Mac with the same `make` commands, so don't add a trigger here.
+name: CI
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    uses: j23n/apple-ci/.github/workflows/linux.yml@main
+    with:
+      apt-packages: libsqlcipher-dev libsqlite3-dev zlib1g-dev
+
+  macos:
+    uses: j23n/apple-ci/.github/workflows/macos.yml@main
+
+  screenshots:
+    uses: j23n/apple-ci/.github/workflows/macos.yml@main
+    with:
+      name: Screenshots
+      run: make screenshots
+      artifact-name: screenshots
+      artifact-path: screenshots

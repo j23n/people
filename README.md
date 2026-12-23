@@ -21,12 +21,11 @@ The icons open Messages, Signal, Phone, FaceTime, email or LinkedIn. A phone num
 The Xcode project is generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen). You need Xcode 26 or later.
 
 ```sh
-brew install xcodegen
-xcodegen --spec App/project.yml
+make bootstrap
 open App/People.xcodeproj
 ```
 
-Generate it again after pulling changes. Then, under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or a simulator.
+Run `make project` after pulling changes. Then, under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or a simulator.
 
 Or run `Scripts/try-demo.sh`, which builds the app as People Test and opens it on the Mac, an iPhone and an iPad. Add `Mac`, `iPhone` or `iPad` to open only those.
 
@@ -50,7 +49,7 @@ PEOPLE_BUNDLE_ID = com.example.people
 PEOPLE_CLOUD = YES
 ```
 
-- `DEVELOPMENT_TEAM` is the ten characters under Membership on developer.apple.com.
+- `DEVELOPMENT_TEAM` is the ten characters under Membership on developer.apple.com. `make signing TEAM=ABCDE12345` sets it too, and wins over this file.
 - `PEOPLE_CLOUD = YES` turns on sync through your own iCloud. It needs a paid developer account. Leave it out and everything else works on one device.
 
 With iCloud on, let Xcode create the container under Signing & Capabilities the first time.
@@ -139,9 +138,9 @@ LinkedIn can take a few hours to hand out anything the first time. After that th
 
 Spotting questions and plans, and saying what conversations were about, uses Apple's model on the device. Without Apple Intelligence both are off.
 
-`Scripts/build.sh` generates the project and builds both apps without signing. It keeps the full output in `logs/`.
+`make build` generates the project and builds the apps without signing. `Scripts/build.sh` does too, and keeps the full output in `logs/`. A build's number is the number of commits. `make` alone lists the other commands. The rules behind them are shared by all j23n apps and come from [apple-ci](https://github.com/j23n/apple-ci).
 
-`swift test` runs the tests on a Mac. On Linux, run `Scripts/setup-linux.sh` once first; it needs Rust, and the headers of SQLCipher, SQLite and zlib (`apt install libsqlcipher-dev libsqlite3-dev zlib1g-dev`).
+`make test` runs the tests, on a Mac or on Linux. On Linux it needs Swift, Rust, and the headers of SQLCipher, SQLite and zlib (`apt install libsqlcipher-dev libsqlite3-dev zlib1g-dev`).
 
 To see the website while you change it, run `python3 -m http.server -d site` and open http://localhost:8000. A push to `main` publishes it.
 
