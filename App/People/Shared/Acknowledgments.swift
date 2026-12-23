@@ -22,7 +22,7 @@ struct AcknowledgmentsPage: View {
         Package(name: "Swift Crypto", detail: "Used by SyncKit", id: "swift-crypto"),
         Package(name: "SwiftASN1", detail: "Used by Swift Crypto", id: "swift-asn1"),
         Package(name: "PhoneNumberKit", detail: "Reads phone numbers", id: "phonenumberkit"),
-        Package(name: "libphonenumber", detail: "Used by PhoneNumberKit", id: "libphonenumber"),
+        Package(name: "libphonenumber", detail: "Phone number rules", id: "libphonenumber"),
     ]
 
     var body: some View {
