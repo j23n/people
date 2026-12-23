@@ -117,8 +117,9 @@ struct NudgeEngine {
                                 person: person.id, title: "Catch up with \(name)", detail: detail, action: .call, date: due))
         }
 
+        // A note has a day, but its time is only when it was written.
         if let meeting = recentMeetings[person.id], phrases.days(from: meeting.date, to: now) <= Self.meetingDays, end(of: meeting) <= now,
-           !(graph.notes[person.id] ?? []).contains(where: { $0.date >= meeting.date }) {
+           !(graph.notes[person.id] ?? []).contains(where: { phrases.days(from: meeting.date, to: $0.date) >= 0 }) {
             result.append(Nudge(id: "meeting:\(meeting.id):\(person.id.name)", kind: .afterMeeting, person: person.id,
                                 title: "Add a note about \(name)", detail: "\(meeting.title ?? "Meeting"), \(lowercasedFirst(phrases.ago(meeting.date)))",
                                 action: .addNote, date: meeting.date))

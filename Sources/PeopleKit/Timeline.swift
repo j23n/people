@@ -15,6 +15,11 @@ public struct Conversation: Identifiable, Hashable, Sendable {
     }
 }
 
+extension Note {
+    /// What it is in the history.
+    public var kind: TimelineEntry.Kind { channel.map(TimelineEntry.Kind.init) ?? .note }
+}
+
 extension PersonSummary.Subject {
     var key: String {
         switch self {
@@ -30,7 +35,7 @@ public struct TimelineEntry: Identifiable, Sendable, Hashable {
     public enum Kind: Sendable, Hashable, CaseIterable {
         case messages, met, call, email, note
 
-        init(_ channel: Channel) {
+        public init(_ channel: Channel) {
             self = switch channel {
             case .message, .signal, .linkedin: .messages
             case .email: .email
@@ -40,6 +45,17 @@ public struct TimelineEntry: Identifiable, Sendable, Hashable {
         }
 
         var channels: Set<Channel> { Set(Channel.allCases.filter { Self($0) == self }) }
+
+        /// One of them, such as "Call" or "Met".
+        public var name: String {
+            switch self {
+            case .messages: "Message"
+            case .met: "Met"
+            case .call: "Call"
+            case .email: "Email"
+            case .note: "Note"
+            }
+        }
     }
 
     public let id: String
@@ -108,8 +124,7 @@ extension PeopleStore {
             guard item.channel != .meeting, let identity = item.participants.first, isKnowable(identity, item.channel) else { return nil }
             return (.unnamed(identity), graph.name(of: identity))
         }
-        // A note without contact belongs to the person, not in here.
-        timeline.entries.removeAll { $0.kind == .note || $0.date < since ?? .distantPast }
+        timeline.entries.removeAll { $0.date < since ?? .distantPast }
         return timeline
     }
 
@@ -136,15 +151,16 @@ extension PeopleStore {
 
         let start = isComplete ? Date.distantPast : items.last.map { calendar.startOfDay(for: $0.date) } ?? now
         func isWanted(_ date: Date, _ channel: Channel?, _ text: String) -> Bool {
-            date >= start && date <= now && (kind == nil || kind == channel.map(TimelineEntry.Kind.init) ?? .note)
+            // What was written about a call or a meeting is a note as well.
+            date >= start && date <= now && (kind == nil || kind == channel.map(TimelineEntry.Kind.init) ?? .note || kind == .note && !text.isEmpty)
                 && (query.isEmpty || text.localizedStandardContains(query))
         }
         let sent = Dictionary(grouping: items.filter { $0.direction == .outgoing }, by: \.channel)
         for id in people {
             guard let person = graph.people[id] else { continue }
             for note in graph.notes[id] ?? [] where isWanted(note.date, note.channel, note.text) {
-                entries.append(TimelineEntry(id: note.id.rawValue, subject: .person(id), name: person.name, kind: note.channel.map(TimelineEntry.Kind.init) ?? .note,
-                                             amount: Self.amount(note.channel), detail: note.text, date: note.date, entity: note.id))
+                entries.append(TimelineEntry(id: note.id.rawValue, subject: .person(id), name: person.name, kind: note.kind,
+                                             amount: note.kind.name, detail: note.text, date: note.date, entity: note.id))
             }
             for outreach in graph.outreach[id] ?? [] where isWanted(outreach.date, outreach.channel, "") {
                 // Once the Mac has imported the real thing, this has done its job.
@@ -159,17 +175,6 @@ extension PeopleStore {
         timeline.entries = Array(entries.sorted { ($0.date, $0.id) > ($1.date, $1.id) }.prefix(limit))
         timeline.hasMore = !isComplete || entries.count > limit
         return timeline
-    }
-
-    private static func amount(_ channel: Channel?) -> String {
-        guard let channel else { return "Note" }
-        return switch TimelineEntry.Kind(channel) {
-        case .messages: "Message"
-        case .met: "Met"
-        case .call: "Call"
-        case .email: "Email"
-        case .note: "Note"
-        }
     }
 
     static func participant(_ subject: PersonSummary.Subject, in graph: PeopleGraph) -> (identities: [Identity], name: String)? {
@@ -188,7 +193,7 @@ extension PeopleStore {
             guard let (subject, name) = subject(item) else { continue }
             let kind = TimelineEntry.Kind(item.channel)
             guard kind == .messages || kind == .email else {
-                let amount = item.missed ? "Missed" : item.duration.map(phrases.shortDuration) ?? Self.amount(item.channel)
+                let amount = item.missed ? "Missed" : item.duration.map(phrases.shortDuration) ?? kind.name
                 result.append(TimelineEntry(id: item.id, subject: subject, name: name, kind: kind, amount: amount, detail: phrases.headline(item), date: item.date,
                                             event: item.channel == .meeting ? item.id : nil))
                 continue

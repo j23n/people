@@ -96,7 +96,8 @@ enum DemoData {
         try add(samir, "Samir Haddad", 106, ["Client project"])
         try add(elise, "Elise Fontaine", 107, [], days: 182, birthday: "--01-19")
         try add(jonas, "Jonas Meier", 108, ["Old flat"], birthday: "1986-12-23")
-        try store.addNote("Coffee at the harbour. Looking for a new flat.", about: owen, on: date(2026, 11, 28, 15))
+        try store.addNote("Coffee at the harbour. Looking for a new flat.", about: owen, on: date(2026, 11, 28, 15), channel: .inPerson)
+        try store.addNote("Wants to try the via ferrata in May. Ask about his knee first.", about: owen, on: date(2026, 12, 21, 20, 15))
         try store.edit(note) {
             $0.set(Field.person, hanna)
             $0.setText(Field.text, "Allergic to nuts.")

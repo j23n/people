@@ -29,7 +29,7 @@ struct PersonSheets: ViewModifier {
             case .message: ReachList(person: person, kind: .message, sheet: $sheet).presentationDetents([.medium, .large])
             case .call: ReachList(person: person, kind: .call, sheet: $sheet).presentationDetents([.medium, .large])
             case let .note(id): NoteEditor(person: person, note: id.flatMap { id in model.graph.notes[person.id]?.first { $0.id == id } })
-            case .log: LogEditor(person: person)
+            case .log: NoteEditor(person: person, channel: .inPerson)
             case .details: DetailsEditor(person: person)
             case .merge: PersonPicker(title: "Merge with", excluding: person.id) { other in
                 model.perform { try model.store.merge(other, into: person.id) }
@@ -169,24 +169,6 @@ struct FormSheet<Content: View>: View {
         #if os(macOS)
         .frame(width: 460, height: 420)
         #endif
-    }
-}
-
-struct NoteEditor: View {
-    let person: Person
-    let note: Note?
-    @Environment(AppModel.self) private var model
-    @State private var text = ""
-
-    var body: some View {
-        FormSheet(title: note == nil ? "New note" : "Edit note", action: "Save", isReady: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-            model.perform {
-                if let note { try model.store.setNote(note.id, text: text) } else { try model.store.addNote(text, about: person.id) }
-            }
-        } content: {
-            TextField("Note", text: $text, axis: .vertical).lineLimit(5...20)
-        }
-        .onAppear { text = note?.text ?? "" }
     }
 }
 

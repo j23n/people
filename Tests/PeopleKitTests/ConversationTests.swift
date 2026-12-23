@@ -74,12 +74,41 @@ struct ConversationTests {
         ])
         guard case let .person(id) = subject else { return }
         try store.addNote("Coffee", about: id, on: date(2026, 12, 17), channel: .inPerson)
-        try store.addNote("Allergic to nuts", about: id, on: date(2026, 12, 17))
+        try store.addNote("Allergic to nuts", about: id, on: date(2026, 12, 16))
         let entries = try store.log(now: date(2026, 12, 22), calendar: berlin).entries
-        #expect(entries.map(\.amount) == ["2 messages", "1 message", "1 message", "1 h 30 min", "Met"])
-        #expect(entries.map(\.name) == ["Owen Achebe", "Hanna Virtanen", stranger.formatted, "Owen Achebe, Hanna Virtanen", "Owen Achebe"])
+        #expect(entries.map(\.amount) == ["2 messages", "1 message", "1 message", "1 h 30 min", "Met", "Note"])
+        #expect(entries.map(\.name) == ["Owen Achebe", "Hanna Virtanen", stranger.formatted, "Owen Achebe, Hanna Virtanen", "Owen Achebe", "Owen Achebe"])
         #expect(try store.log(.met, now: date(2026, 12, 22), calendar: berlin).entries.count == 2)
         #expect(try store.contactThisYear(subject, now: date(2026, 12, 22), calendar: berlin) == "2 messages, 2 meetings this year")
+    }
+
+    @Test func aNoteIsAnInteractionButNotContact() throws {
+        let (store, subject) = try store(), now = date(2026, 12, 22)
+        guard case let .person(id) = subject else { return }
+        try store.history.save([text("1", owen, "One", at: date(2026, 12, 1))])
+        try store.addNote("Allergic to nuts", about: id, on: date(2026, 12, 10))
+        #expect(try store.log(now: now, calendar: berlin).entries.map(\.amount) == ["Note", "1 message"])
+        #expect(try store.lastContact(id, now: now)?.date == date(2026, 12, 1))
+
+        try store.addNote("Looking for a flat", about: id, on: date(2026, 12, 12), channel: .inPerson)
+        try store.addNote("", about: id, on: date(2026, 12, 13), channel: .phone)
+        #expect(try store.lastContact(id, now: now)?.date == date(2026, 12, 13))
+        // The filter finds everything that was written, also about a meeting.
+        #expect(try store.log(.note, now: now, calendar: berlin).entries.map(\.detail) == ["Looking for a flat", "Allergic to nuts"])
+        #expect(try store.timeline(subject, kind: .note, now: now, calendar: berlin).entries.map(\.detail) == ["Looking for a flat", "Allergic to nuts"])
+        #expect(try store.timeline(subject, kind: .met, now: now, calendar: berlin).entries.map(\.detail) == ["Looking for a flat"])
+    }
+
+    @Test func aNoteCanMoveToAnotherDayAndBecomeContact() throws {
+        let (store, subject) = try store()
+        guard case let .person(id) = subject else { return }
+        try store.addNote("Allergic to nuts", about: id, on: date(2026, 12, 10))
+        func note() throws -> Note { try #require(try store.graph().notes[id]?.first) }
+        try store.setNote(note(), text: "Allergic to nuts", on: date(2026, 12, 8), channel: .inPerson)
+        #expect(try note().date == date(2026, 12, 8) && note().text == "Allergic to nuts" && note().kind == .met)
+        try store.setNote(note(), text: "Allergic to all nuts", on: date(2026, 12, 8), channel: nil)
+        #expect(try note().text == "Allergic to all nuts" && note().channel == nil)
+        #expect(try store.lastContact(id, now: date(2026, 12, 22)) == nil)
     }
 
     @Test func longHistoryLoadsInParts() throws {

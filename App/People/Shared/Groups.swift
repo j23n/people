@@ -5,12 +5,14 @@ import SwiftUI
 struct Chips<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
+    /// Left and right of each title.
+    var padding: CGFloat = 16
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(options, id: \.0) { value, title in
-                    Button(title) { selection = value }.buttonStyle(.pill(selection == value ? .primary : .plain))
+                    Button(title) { selection = value }.buttonStyle(.pill(selection == value ? .primary : .plain, padding: padding))
                         .accessibilityAddTraits(selection == value ? .isSelected : [])
                 }
             }

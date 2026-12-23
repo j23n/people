@@ -431,7 +431,8 @@ public final class PeopleStore: Sendable {
 
     // MARK: Notes, reminders and nudges
 
-    /// `channel` records contact that no source sees, such as a coffee.
+    /// `channel` records contact that no source sees, such as a coffee. Without
+    /// one, the note is in the history but doesn't count as contact.
     @discardableResult
     public func addNote(_ text: String, about person: EntityID, on date: Date = Date(), channel: Channel? = nil) throws -> EntityID {
         try change {
@@ -449,6 +450,18 @@ public final class PeopleStore: Sendable {
 
     public func setNote(_ id: EntityID, text: String) throws {
         try change { _ = try entities.edit(id) { $0.setText(Field.text, text) } }
+    }
+
+    /// Changes what differs from `note`, which is how it was when editing
+    /// started. What another device changed since then stays.
+    public func setNote(_ note: Note, text: String, on date: Date, channel: Channel?) throws {
+        try change {
+            _ = try entities.edit(note.id) {
+                if text != note.text { $0.setText(Field.text, EntityDocument.merge(text, into: $0[Field.text]?.string ?? "", from: note.text)) }
+                if date != note.date { $0.set(Field.date, date) }
+                if channel != note.channel { $0.set(Field.channel, channel?.rawValue) }
+            }
+        }
     }
 
     public func delete(_ id: EntityID) throws { try change { try entities.delete(id) } }

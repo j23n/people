@@ -21,11 +21,11 @@ struct PersonPage: View {
                     }
                     .padding(.horizontal, 16).padding(.top, 16).frame(maxWidth: 640)
                     VStack(spacing: 0) {
+                        NotesSection(person: person, sheet: $sheet)
                         SectionTitle("Contact")
                         DetailsCard(person: person, sheet: $sheet)
                         BetweenYou(subject: .person(person.id), last: last)
                         GroupsSection(person: person)
-                        NotesSection(person: person, sheet: $sheet)
                         SectionTitle("Keep in touch")
                         KeepInTouchCard(person: person)
                         PersonActions(person: person, sheet: $sheet)
@@ -38,6 +38,10 @@ struct PersonPage: View {
             .colouredTop()
             .modifier(PersonSheets(sheet: $sheet, person: person))
             .task(id: Reload(id: id, revision: model.revision)) { await load() }
+            #if DEBUG
+            // For Scripts/screenshots.sh.
+            .onAppear { if UserDefaults.standard.bool(forKey: "note") { sheet = .note(nil) } }
+            #endif
         } else {
             ContentUnavailableView("Person not found", systemImage: "person")
         }
@@ -108,6 +112,7 @@ private struct GroupsSection: View {
     }
 }
 
+/// The latest notes, whether they are about contact or not.
 private struct NotesSection: View {
     let person: Person
     @Binding var sheet: PersonSheet?
@@ -117,22 +122,29 @@ private struct NotesSection: View {
     private static let few = 3
 
     var body: some View {
-        // Notes on a call or a meeting are with the rest of the history.
-        let notes = (model.graph.notes[person.id] ?? []).filter { $0.channel == nil }.sorted { $0.date > $1.date }
+        let notes = (model.graph.notes[person.id] ?? []).filter { !$0.text.isEmpty }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
         if !notes.isEmpty {
             SectionTitle("Notes")
             Card {
                 ForEach(showsAll ? notes : Array(notes.prefix(Self.few))) { note in
                     Button { sheet = .note(note.id) } label: {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(note.text).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
-                            Text(model.phrases.short(note.date)).font(.system(size: 13)).foregroundStyle(Theme.muted)
+                            HStack {
+                                Text(model.phrases.day(note.date))
+                                Spacer()
+                                if note.channel != nil { Label(note.kind.name, systemImage: note.kind.symbol) }
+                            }.font(.system(size: 13)).foregroundStyle(Theme.muted)
+                            Text(note.text).foregroundStyle(Theme.ink).multilineTextAlignment(.leading).lineLimit(showsAll ? nil : 6)
                         }
                         .font(.system(size: AppModel.isMac ? 14 : 16))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 9).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { model.perform { try model.store.delete(note.id) } } }
+                    .contextMenu {
+                        Button("Edit note", systemImage: "pencil") { sheet = .note(note.id) }
+                        Button("Copy", systemImage: "doc.on.doc") { copyText(note.text) }
+                        Button("Delete", systemImage: "trash", role: .destructive) { model.perform { try model.store.delete(note.id) } }
+                    }
                 }
                 if notes.count > Self.few, !showsAll {
                     Button { showsAll = true } label: {
