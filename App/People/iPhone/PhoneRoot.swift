@@ -47,8 +47,15 @@ struct PhoneRoot: View {
     }
 }
 
-/// Tall enough on the iPad for a form. The iPhone's sheets go by their detents.
-struct FormSizing: PresentationSizing {
+extension View {
+    /// A sheet with a form: up to a detent on the iPhone, and tall enough for all of it on the iPad.
+    func formSheet(_ detent: PresentationDetent) -> some View {
+        // A detent would make the iPad's sheet lower as well.
+        presentationDetents(AppModel.device == "iPad" ? [.large] : [detent, .large]).presentationSizing(FormSizing())
+    }
+}
+
+private struct FormSizing: PresentationSizing {
     func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: 580, height: 700) }
 }
 
@@ -84,7 +91,8 @@ private struct Pages<Content: View>: View {
             navigator.event = UserDefaults.standard.string(forKey: "event").map(OpenedEvent.init)
             guard navigator.path.isEmpty, let name = UserDefaults.standard.string(forKey: "person") else { return }
             let person = PersonSummary.Subject.person(EntityID(.person, name))
-            navigator.path = [.subject(person)] + (UserDefaults.standard.bool(forKey: "history") ? [.history(person)] : [])
+            navigator.open(.subject(person))
+            if UserDefaults.standard.bool(forKey: "history") { navigator.open(.history(person)) }
         }
         #endif
     }
