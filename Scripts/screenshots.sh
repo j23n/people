@@ -38,6 +38,20 @@ screens=(
   "log-dark|-tab log"
 )
 
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Waits until the app says that the made-up people are there, and then until
+# they are drawn. It pairs two devices for them, which can take a while.
+wait_for_app() {
+  for _ in $(seq 60); do
+    [ -e "$work/ready" ] && break
+    sleep 0.5
+  done
+  [ -e "$work/ready" ] || echo "$1 may not show everything yet."
+  sleep 2
+}
+
 if [ "$platform" = iPhone ]; then
   phone=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
   xcrun simctl bootstatus "$phone" -b > /dev/null
@@ -47,21 +61,47 @@ if [ "$platform" = iPhone ]; then
   for screen in "${screens[@]}"; do
     case ${screen%%|*} in review | accounts*) continue ;; esac
     case ${screen%%|*} in *-dark) xcrun simctl ui "$phone" appearance dark ;; esac
+    rm -f "$work/ready"
     # shellcheck disable=SC2086 # the arguments are meant to be split
-    xcrun simctl launch --terminate-running-process "$phone" "$id" -demo ${screen#*|} > /dev/null
-    sleep 5
+    xcrun simctl launch --terminate-running-process "$phone" "$id" -demo YES -ready "$work/ready" ${screen#*|} > /dev/null
+    wait_for_app "${screen%%|*}"
     xcrun simctl io "$phone" screenshot "$out/iphone-${screen%%|*}.png"
   done
 else
+  # Prints the number of an app's largest window, for screencapture.
+  cat > "$work/window.swift" << 'SWIFT'
+import CoreGraphics
+let app = Int(CommandLine.arguments[1])
+let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+func size(_ window: [String: Any]) -> Double {
+    let bounds = window[kCGWindowBounds as String] as? [String: Double] ?? [:]
+    return (bounds["Width"] ?? 0) * (bounds["Height"] ?? 0)
+}
+let own = all.filter { $0[kCGWindowOwnerPID as String] as? Int == app && $0[kCGWindowLayer as String] as? Int == 0 }
+if let number = own.max(by: { size($0) < size($1) })?[kCGWindowNumber as String] as? Int { print(number) }
+SWIFT
+  swiftc -o "$work/window" "$work/window.swift"
+  failed=0
   for screen in "${screens[@]}"; do
-    style=()
-    case ${screen%%|*} in *-dark) style=(-AppleInterfaceStyle Dark) ;; esac
+    name=${screen%%|*} dark=NO
+    case $name in *-dark) dark=YES ;; esac
+    rm -f "$work/ready"
     # `open` starts the app like the Finder does, with its window in front.
+    # macOS reads arguments in pairs and takes one that's left over for a file
+    # to open. The app then starts without its window, so -demo needs a value.
     # shellcheck disable=SC2086
-    open -n "$app" --args -demo -ApplePersistenceIgnoreState YES ${screen#*|} ${style[@]+"${style[@]}"}
-    sleep 5
-    screencapture -x "$out/mac-${screen%%|*}.png"
-    kill "$(pgrep -nx People)" || true
+    open -n "$app" --args -demo YES -ApplePersistenceIgnoreState YES -ready "$work/ready" -dark $dark ${screen#*|}
+    wait_for_app "$name"
+    # This one alone, because the person's own may be open too.
+    process=$(pgrep -nf "MacOS/People .*-ready $work/ready" || true)
+    window=$([ -z "$process" ] || "$work/window" "$process")
+    # Only the app's window and its sheets, never what else is on the screen.
+    if [ -n "$window" ]; then screencapture -x -o -l "$window" "$out/mac-$name.png"; else
+      echo "$name has no window."
+      failed=1
+    fi
+    [ -z "$process" ] || kill "$process" || true
     sleep 1
   done
+  exit $failed
 fi

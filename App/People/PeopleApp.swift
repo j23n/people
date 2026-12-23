@@ -95,6 +95,13 @@ extension AppDelegate: NSApplicationDelegate {
         Task { await Self.onRemoteChange?() }
     }
 
+    #if DEBUG
+    /// Pictures show the dark colors whatever the Mac is set to.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if UserDefaults.standard.bool(forKey: "dark") { NSApplication.shared.appearance = NSAppearance(named: .darkAqua) }
+    }
+    #endif
+
     /// Importing and syncing go on while the window is closed.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
