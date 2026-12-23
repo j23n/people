@@ -22,9 +22,9 @@ configFiles:
 
 settings:
   base:
-    CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: "0.1"
-    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # The build number script reads .git.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
     SWIFT_VERSION: "6.0"
 
 targets:
@@ -41,6 +41,13 @@ targets:
         product: PeopleKit
       - package: People
         product: PeopleImport
+    # The number of commits, so that a later build always has a higher one.
+    postBuildScripts:
+      - name: Build number
+        script: '"$SRCROOT/../.apple-ci/build-number.sh"'
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        basedOnDependencyAnalysis: false
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
