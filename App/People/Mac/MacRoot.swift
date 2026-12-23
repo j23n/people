@@ -25,6 +25,8 @@ struct MacRoot: View {
                 }
             }
             .tint(Theme.selection)
+            // The selection's color would be too dark for icons in dark mode.
+            .listItemTint(Theme.accent)
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
             switch navigator.place {
@@ -59,6 +61,8 @@ struct MacRoot: View {
             default: EmptyView()
             }
         }
+        // With two scroll views side by side, macOS draws a white one.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 
     #if DEBUG
