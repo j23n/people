@@ -149,3 +149,7 @@ To see the website while you change it, run `python3 -m http.server -d site` and
 ## Not here yet
 
 More settings, reminders for a whole group, replying to emails in the app, and Outlook accounts.
+
+## License
+
+People is licensed under the [Mozilla Public License 2.0](LICENSE). The packages in the app have their own licenses, which it shows in Settings › About › Acknowledgments. The website's fonts have the [SIL Open Font License](site/fonts/OFL.txt).
