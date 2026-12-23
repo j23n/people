@@ -57,7 +57,7 @@ public enum Matching {
             }
         }
         for (identity, name) in unlinked.sorted(by: { $0.key < $1.key }) {
-            guard let person = groups[key(name)]?.first, graph.dismissals["name:\(identity.key)"] == nil else { continue }
+            guard let person = groups[key(name)]?.first(where: { !graph.isUnlinked(identity, from: $0) }), graph.dismissals["name:\(identity.key)"] == nil else { continue }
             result.append(.knownName(identity, name: name, person))
         }
         return result
