@@ -6,7 +6,7 @@ struct PeoplePage: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @State private var query = ""
-    @State private var results = SearchResults()
+    @State private var results: SearchResults?
     @State private var group: String?
     /// Whether a row fits on one line, which it does on the Mac and on a wide iPad.
     @State private var isWide = false
@@ -30,7 +30,7 @@ struct PeoplePage: View {
                     if query.trimmingCharacters(in: .whitespaces).isEmpty {
                         filters
                         list
-                    } else { SearchResultList(query: query, results: results, isWide: isWide) }
+                    } else if let results { SearchResultList(query: query, results: results, isWide: isWide) }
                 }
                 .padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
                 .foregroundStyle(Theme.ink)
