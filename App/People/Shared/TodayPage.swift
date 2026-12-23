@@ -134,7 +134,7 @@ struct TodayPage: View {
                     }
                     .padding(5).padding(.vertical, 6)
                     // A time such as "12:30 PM" needs this much.
-                    .frame(minWidth: 86, idealWidth: 86, maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
+                    .frame(minWidth: 82, idealWidth: 82, maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
                 }
             }
             // One day below the other, without the days that have nothing.
