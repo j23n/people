@@ -55,6 +55,8 @@ enum Theme {
     /// A box inside a card.
     static let quiet = Color(light: 0xF4F1F8, dark: 0x2F2939)
     static let accent = Color(light: 0x5F4A8C, dark: 0xCDBDF2)
+    /// Behind the sidebar's selected row, whose text macOS makes white.
+    static let selection = Color(light: 0x5F4A8C, dark: 0x7560AB)
     static let danger = Color(light: 0xB5382F, dark: 0xFF9D90)
     /// Text on the accent, a hue's ink or the danger colour, which are dark in
     /// light mode and light in dark mode.
