@@ -415,6 +415,7 @@ final class AppModel {
 
     /// Says yes to whether an account belongs to someone.
     func link(_ identity: Identity, to person: Person, answering item: ReviewItem) {
+        let store = store
         decide(item, "\(graph.name(of: identity)) is \(person.name)", adding: .init(person: person.id, details: identity.contactDetails(in: graph))) { try store.link(identity, to: person.id) } undo: { try store.link(identity, to: nil) }
     }
 
