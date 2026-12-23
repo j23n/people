@@ -159,7 +159,7 @@ struct LogEditor: View {
         .foregroundStyle(Theme.ink)
         .background(Theme.page)
         #if os(macOS)
-        .frame(width: 460, height: 560)
+        .frame(width: 460, height: person == nil ? 660 : 500)
         #endif
         .onAppear { date = model.now }
         .sheet(isPresented: $isPicking) { PersonPicker(title: "Who") { chosen = $0 } }

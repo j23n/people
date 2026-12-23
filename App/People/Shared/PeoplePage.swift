@@ -70,8 +70,8 @@ struct PeoplePage: View {
         #if os(macOS)
         HStack(alignment: .top, spacing: 12) {
             PageTitle(title: "People", subtitle: updated)
-            Button("New person", systemImage: "plus") { isAdding = true }.labelStyle(.iconOnly).keyboardShortcut("n").help("New person")
             SearchField(prompt: "Search", text: $query).frame(width: 220)
+            RoundButton("New person", symbol: "plus") { isAdding = true }.keyboardShortcut("n").help("New person")
         }
         ImportProblems()
         #else

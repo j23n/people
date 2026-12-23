@@ -52,9 +52,13 @@ struct RoundButton: View {
     let action: () -> Void
     init(_ title: String, symbol: String, action: @escaping () -> Void) { (self.title, self.symbol, self.action) = (title, symbol, action) }
 
+    /// On the Mac as high as the search field beside it.
+    private var size: CGFloat { AppModel.isMac ? 34 : 46 }
+
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).foregroundStyle(Hue.plum.ink).frame(width: 46, height: 46).background(Hue.plum.tint, in: .circle)
+            Image(systemName: symbol).font(.system(size: AppModel.isMac ? 15 : 19, weight: .semibold)).foregroundStyle(Hue.plum.ink)
+                .frame(width: size, height: size).background(Hue.plum.tint, in: .circle).contentShape(.circle)
         }.buttonStyle(.plain).accessibilityLabel(title)
     }
 }

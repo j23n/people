@@ -56,22 +56,24 @@ struct MailboxPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 BackButton("Accounts", action: back)
-                let summary = model.mail.summaries[account.id] ?? MailSummary()
-                PageTitle(title: account.address, subtitle: model.lastUpdated(summary.updatedAt))
-                Card {
-                    FactRow(label: "Emails", value: summary.count.formatted())
-                    if let oldest = summary.oldest { FactRow(label: "Oldest", value: oldest.formatted(date: .long, time: .omitted)) }
-                    FactRow(label: "Server", value: account.server)
-                    FactRow(label: "Reads", value: "Names, dates and subjects")
+                VStack(alignment: .leading, spacing: 14) {
+                    let summary = model.mail.summaries[account.id] ?? MailSummary()
+                    PageTitle(title: account.address, subtitle: model.lastUpdated(summary.updatedAt))
+                    Card {
+                        FactRow(label: "Emails", value: summary.count.formatted())
+                        if let oldest = summary.oldest { FactRow(label: "Oldest", value: oldest.formatted(date: .long, time: .omitted)) }
+                        FactRow(label: "Server", value: account.server)
+                        FactRow(label: "Reads", value: "Names, dates and subjects")
+                    }
+                    HStack(spacing: 10) {
+                        Button("Change password") { form = .init(account) }.buttonStyle(.pill(.plain))
+                        Button(isRemoving ? "Removing…" : "Remove account") { confirmsRemoval = true }.buttonStyle(.pill(.danger))
+                    }.disabled(isRemoving)
                 }
-                HStack(spacing: 10) {
-                    Button("Change password") { form = .init(account) }.buttonStyle(.pill(.plain))
-                    Button(isRemoving ? "Removing…" : "Remove account") { confirmsRemoval = true }.buttonStyle(.pill(.danger))
-                }.disabled(isRemoving)
+                .frame(maxWidth: 600).frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 600)
             .padding(32)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.page)
         .sheet(item: $form) { MailForm(start: $0) }

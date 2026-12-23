@@ -165,7 +165,8 @@ struct SyncPage: View {
             }.colourCard(.orange, padding: 18).padding(.top, 16)
         }
         ForEach(questions) { question in
-            QuestionCard(question: question) { place = .recover } join: { place = .join(.start) }.padding(.top, AppModel.isMac ? 0 : 16)
+            QuestionCard(question: question) { place = .recover } join: { place = .join(.start) }
+                .padding(.top, !AppModel.isMac ? 16 : question == questions.first ? 22 : 0)
         }
     }
 
