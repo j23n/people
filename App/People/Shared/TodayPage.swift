@@ -63,7 +63,7 @@ struct TodayPage: View {
         let events = model.agenda.events.filter { model.phrases.days(from: model.now, to: $0.date) == 0 && ($0.isAllDay || $0.end ?? $0.date > model.now) }
         if !events.isEmpty {
             SectionTitle("Events")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10, alignment: .top)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 10, alignment: .top)], spacing: 10) {
                 ForEach(events) { event in
                     VStack(alignment: .leading, spacing: 12) {
                         Button { open(event) } label: { card(event) }.buttonStyle(.plain)
