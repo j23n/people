@@ -232,7 +232,7 @@ struct TodayPage: View {
                     let hue = Theme.hue(birthday.person)
                     Button { navigator.open(.person(birthday.person)) } label: {
                         HStack(spacing: 10) {
-                            Avatar(initials: model.graph.person(birthday.person)?.initials ?? "", hue: hue, size: 30)
+                            Avatar(initials: model.graph.person(birthday.person)?.initials ?? "", hue: hue, size: 30, photo: model.graph.person(birthday.person)?.photo)
                             Text(birthday.name + (birthday.age.map { ", \($0)" } ?? "")).fontWeight(.semibold).lineLimit(1)
                             Spacer(minLength: 8)
                             Text(model.phrases.ahead(birthday.date)).fontWeight(isSoon ? .bold : .regular).foregroundStyle(isSoon ? hue.ink : Theme.muted)

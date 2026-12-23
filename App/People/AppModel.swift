@@ -113,6 +113,7 @@ final class AppModel {
         self.linkedIn = LinkedInModel(importer: linkedIn)
         #endif
         self.isDemo = isDemo
+        usesPhotos = (try? store.usesPhotos) ?? true
     }
 
     /// - Parameter withoutSyncCopy: goes on after SyncKit's copy couldn't be
@@ -477,6 +478,17 @@ final class AppModel {
         } catch {
             problem = "Couldn’t save \(change.name) to Contacts. \(ContactsModel.explain(error))"
             setStep(.offered(change), of: decision)
+        }
+    }
+
+    /// Whether this device uses photos.
+    var usesPhotos = true {
+        didSet {
+            guard usesPhotos != oldValue else { return }
+            let isOn = usesPhotos
+            perform { try store.setUsesPhotos(isOn) }
+            // Nothing was read while they were off.
+            if isOn { Task { await importNow() } }
         }
     }
 

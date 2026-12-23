@@ -96,13 +96,20 @@ struct ReviewCard: View {
     @ViewBuilder private func knownNameCard(_ identity: Identity, _ name: String, _ person: Person) -> some View {
         title([.signal, .linkedin].contains(identity.kind) ? "Is this \(person.name)?" : "Does \(unbroken(identity)) belong to \(person.name)?")
         explain(identity.kind == .email ? "Called \(name) in a calendar invitation" : "Called \(name) on \(identity.kind == .linkedin ? "LinkedIn" : "Signal")")
+        // Two faces tell more than two names.
+        if let photo = model.graph.photo(of: identity) {
+            HStack(spacing: 8) {
+                Avatar(initials: "", hue: .grey, size: 56, photo: photo)
+                Avatar(person, size: 56)
+            }
+        }
         // The same name can be someone else, and the profile usually tells.
         if identity.kind == .linkedin, let url = Reaching.linkedInURL(identity) {
             Link("Open profile", destination: url).fontWeight(.semibold).foregroundStyle(Theme.accent)
         }
         HStack(spacing: 8) {
             Button("Yes") {
-                model.decide(item, "\(self.name(identity)) is \(person.name)", adding: .init(person: person.id, details: identity.contactDetails)) { try model.store.link(identity, to: person.id) } undo: { try model.store.link(identity, to: nil) }
+                model.decide(item, "\(self.name(identity)) is \(person.name)", adding: .init(person: person.id, details: identity.contactDetails(in: model.graph))) { try model.store.link(identity, to: person.id) } undo: { try model.store.link(identity, to: nil) }
             }.buttonStyle(.pill(.primary, fills: true))
             Button("No") {
                 model.decide(item, "\(self.name(identity)) isn’t \(person.name)") { try model.store.dismissName(identity) } undo: { try model.store.undismissName(identity) }
@@ -112,8 +119,12 @@ struct ReviewCard: View {
 }
 
 extension Identity {
-    /// What of this can be saved to Contacts.
+    /// What of this makes a new contact.
     var contactDetails: ContactDetails { ContactDetails(identities: [.phone, .email].contains(kind) ? [self] : []) }
+    /// What of this can be added to a contact.
+    func contactDetails(in graph: PeopleGraph) -> ContactDetails {
+        ContactDetails(identities: [.phone, .email, .linkedin].contains(kind) ? [self] : [], photo: graph.photo(of: self))
+    }
 }
 
 /// The answers given since the app opened, apart from those about Contacts.
@@ -288,7 +299,7 @@ private struct NamingForm: View {
     private var label: String { model.graph.name(of: identity) }
 
     private func addition(to person: EntityID) -> AppModel.Addition {
-        AppModel.Addition(person: person, details: identity.contactDetails, identity: identity, lastContact: model.unnamed.first { $0.id == .unnamed(identity) }?.lastContact?.date)
+        AppModel.Addition(person: person, details: identity.contactDetails(in: model.graph), identity: identity, lastContact: model.unnamed.first { $0.id == .unnamed(identity) }?.lastContact?.date)
     }
 
     private func add(_ name: String, _ answer: AppModel.ContactAnswer? = nil) {
