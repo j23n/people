@@ -55,9 +55,9 @@ With iCloud on, let Xcode create the container under Signing & Capabilities the 
 
 1. Run the app on the Mac, allow Contacts and Calendar, then turn on Full Disk Access for it and reopen it.
 2. Open Sync, save the recovery code on paper, and start syncing.
-3. Run the app on the iPhone, choose Scan a code, and approve the phone on the Mac under Add a device.
+3. On the Mac, choose Add a device. Run the app on the iPhone, choose Scan a code, and check that both show the same number.
 
-Without a paid account you can still try sync: debug builds of the Mac app and an iPhone simulator on the same Mac exchange encrypted files through `/Users/Shared/PeopleSyncTest`.
+To try sync without a paid account and without touching your own data, run `Scripts/try-sync.sh`. It opens a test version of the Mac app and one in an iPhone simulator, which exchange encrypted files through `/Users/Shared/PeopleSyncTest`.
 
 ### Apple Contacts
 
@@ -129,7 +129,7 @@ LinkedIn can take a few hours to hand out anything the first time. After that th
 
 | Folder | What is in it |
 | --- | --- |
-| `Sources/PeopleKit` | People, nudges, search, the encrypted database and sync |
+| `Sources/PeopleKit` | People, nudges, search, the encrypted database, and what [SyncKit](https://github.com/j23n/synckit) syncs of it |
 | `Sources/PeopleImport` | Readers for Contacts, Messages, calls, calendar, email, Signal and LinkedIn, and saving to Contacts |
 | `Sources/people-scan` | The command line check above |
 | `App` | The Mac and iPhone app |
@@ -139,7 +139,7 @@ Spotting questions and plans, and saying what conversations were about, uses App
 
 `Scripts/build.sh` generates the project and builds both apps without signing. It keeps the full output in `logs/`.
 
-`swift test` runs the tests on a Mac. On Linux, run `Scripts/setup-linux.sh` once first; it needs Rust.
+`swift test` runs the tests on a Mac. On Linux, run `Scripts/setup-linux.sh` once first; it needs Rust, and SQLCipher's and zlib's headers (`apt install libsqlcipher-dev zlib1g-dev`).
 
 To see the website while you change it, run `python3 -m http.server -d site` and open http://localhost:8000. A push to `main` publishes it.
 

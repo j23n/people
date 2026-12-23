@@ -25,22 +25,25 @@ let package = Package(
         .executable(name: "people-scan", targets: ["people-scan"]),
     ],
     dependencies: [
+        .package(url: "https://github.com/j23n/synckit.git", revision: "0297c143cf17f8c1e7419313a14384f82202ffef"),
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.4.0"),
         .package(url: "https://github.com/automerge/automerge-swift.git", exact: "0.7.2"),
         .package(url: "https://github.com/sqlcipher/SQLCipher.swift.git", from: "4.22.0"),
         .package(url: "https://github.com/marmelroy/PhoneNumberKit.git", from: "4.3.0"),
     ],
     targets: [
-        .systemLibrary(name: "CZlib", providers: [.apt(["zlib1g-dev"])]),
+        // SyncKit has a CZlib, and two packages can't share a target's name.
+        .systemLibrary(name: "CPeopleZlib", providers: [.apt(["zlib1g-dev"])]),
         .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
         .target(
             name: "PeopleKit",
             dependencies: [
+                .product(name: "SyncKit", package: "synckit"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "Automerge", package: "automerge-swift"),
                 .product(name: "SQLCipher", package: "SQLCipher.swift", condition: .when(platforms: apple)),
                 .target(name: "CSQLite", condition: .when(platforms: [.linux])),
-                "CZlib",
+                "CPeopleZlib",
                 "PhoneNumberKit",
             ],
             linkerSettings: linuxLinkerSettings

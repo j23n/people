@@ -1,4 +1,4 @@
-import CZlib
+import CPeopleZlib
 import Foundation
 
 /// How values are written to disk and inside encrypted objects.

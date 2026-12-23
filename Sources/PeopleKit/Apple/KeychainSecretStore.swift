@@ -1,6 +1,7 @@
 #if canImport(Security)
 import Foundation
 import Security
+import SyncKit
 
 public struct KeychainError: Error, CustomStringConvertible {
     public let status: OSStatus
@@ -9,7 +10,7 @@ public struct KeychainError: Error, CustomStringConvertible {
 
 /// Keeps secrets in the Keychain, readable only on this device. They are left
 /// out of iCloud Keychain, and can't be restored from a backup elsewhere.
-public struct KeychainSecretStore: SecretStore {
+public struct KeychainSecretStore: SyncKit.SecretStore {
     let service: String
 
     public init(service: String) { self.service = service }

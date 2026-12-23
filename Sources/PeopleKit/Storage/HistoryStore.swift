@@ -121,12 +121,17 @@ public final class HistoryStore: Sendable {
             INSERT INTO search(search, rowid, title, text) VALUES('delete', old.row, old.title, old.text);
             INSERT INTO search(rowid, title, text) VALUES(new.row, new.title, new.text);
         END;
+        CREATE TABLE IF NOT EXISTS history_packs(
+            name TEXT PRIMARY KEY, month TEXT NOT NULL, reference TEXT, bytes INTEGER NOT NULL, loaded INTEGER NOT NULL, listed INTEGER NOT NULL, stale INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS answers(event TEXT NOT NULL, identity TEXT NOT NULL, there INTEGER NOT NULL, PRIMARY KEY(event, identity)) WITHOUT ROWID;
         """)
         // Added after the first version.
         let known = try db.columns(of: "items")
         for column in ["series", "recurrence"] where !known.contains(column) { try db.executeScript("ALTER TABLE items ADD COLUMN \(column) TEXT") }
         try db.executeScript("CREATE INDEX IF NOT EXISTS items_series ON items(series) WHERE series IS NOT NULL")
+        // Before SyncKit, the app's own sync kept packs.
+        guard try !db.columns(of: "packs").isEmpty else { return }
+        try db.transaction { try db.executeScript("UPDATE items SET pack = NULL; DROP TABLE packs; DROP TABLE IF EXISTS uploads;") }
     }
 
     // MARK: Writing
@@ -174,6 +179,11 @@ public final class HistoryStore: Sendable {
         try delete(try db.query("SELECT i.id FROM participants p JOIN items i ON i.row = p.item WHERE p.identity = ? AND i.grp IS NULL", [.text(identity.key)]) { $0.string(0) })
     }
 
+    /// Empties it, as before anything was imported.
+    func deleteAll() throws {
+        try db.transaction { try db.executeScript("DELETE FROM items; DELETE FROM names; DELETE FROM history_packs;") }
+    }
+
     public func deleteAll(inGroup group: String) throws {
         try delete(try db.query("SELECT id FROM items WHERE grp = ?", [.text(group)]) { $0.string(0) })
     }
@@ -198,6 +208,14 @@ public final class HistoryStore: Sendable {
             for (identity, name) in names where !name.isEmpty && name.lowercased() != identity.value {
                 try db.execute("INSERT INTO names(identity, name) VALUES(?, ?) ON CONFLICT(identity) DO UPDATE SET name = excluded.name", [.text(identity.key), .text(name)])
             }
+        }
+    }
+
+    /// Takes over the names that the Mac that imports has.
+    func replaceNames(with names: [Identity: String]) throws {
+        try db.transaction {
+            try db.execute("DELETE FROM names")
+            for (identity, name) in names { try db.execute("INSERT INTO names(identity, name) VALUES(?, ?)", [.text(identity.key), .text(name)]) }
         }
     }
 
@@ -247,9 +265,9 @@ public final class HistoryStore: Sendable {
         }
     }
 
-    /// Items without a pack are waiting to be written to one.
+    /// The Mac that imports then writes its other items to a new one.
     private func markPackStale(_ pack: String) throws {
-        try db.execute("UPDATE items SET pack = NULL WHERE pack = ?", [.text(pack)])
+        try db.execute("UPDATE history_packs SET stale = 1 WHERE name = ?", [.text(pack)])
     }
 
     // MARK: Reading

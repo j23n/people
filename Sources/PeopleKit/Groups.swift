@@ -44,7 +44,7 @@ extension PeopleStore {
     private func setTag(_ tag: String, on person: Person, to value: Bool) throws {
         // A merged person shows everyone's tags, so take it off them all.
         for member in value ? [person.id] : person.members where try entities.record(member)?[flag: Field.tag(tag)] ?? false != value {
-            try entities.edit(member) { try $0.set(Field.tag(tag), to: value ? .bool(true) : nil) }
+            try entities.edit(member) { $0.set(Field.tag(tag), to: value ? .bool(true) : nil) }
         }
     }
 }

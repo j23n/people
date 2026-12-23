@@ -364,11 +364,11 @@ private struct KeepInTouchCard: View {
     }
 
     private func set(_ body: @escaping (EntityStore.Draft) throws -> Void) { model.perform { try model.store.edit(person.id, body) } }
-    private var interval: Binding<Int> { .init(get: { person.intervalDays ?? 0 }, set: { value in set { try $0.set(Field.intervalDays, value) } }) }
-    private var lead: Binding<Int> { .init(get: { person.birthdayLeadDays }, set: { value in set { try $0.set(Field.birthdayLeadDays, value) } }) }
+    private var interval: Binding<Int> { .init(get: { person.intervalDays ?? 0 }, set: { value in set { $0.set(Field.intervalDays, value) } }) }
+    private var lead: Binding<Int> { .init(get: { person.birthdayLeadDays }, set: { value in set { $0.set(Field.birthdayLeadDays, value) } }) }
     private var reads: Binding<Bool> {
         .init(get: { person.readsMessages }, set: { value in
-            set { try $0.set(Field.readsMessages, value) }
+            set { $0.set(Field.readsMessages, value) }
             if value { Task { await model.readSignals() } }
         })
     }

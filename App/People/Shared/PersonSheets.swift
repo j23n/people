@@ -282,13 +282,13 @@ struct DetailsEditor: View {
         let newBirthday = hasBirthday ? Birthday(year: knowsYear ? parts.year : nil, month: parts.month ?? 1, day: parts.day ?? 1) : nil
         model.perform {
             try model.store.edit(person.id) { draft in
-                if name != person.name { try draft.set(Field.name, name) }
-                if organisation != person.organisation ?? "" { try draft.set(Field.organisation, organisation) }
-                if jobTitle != person.jobTitle ?? "" { try draft.set(Field.jobTitle, jobTitle) }
-                if address != person.address ?? "" { try draft.set(Field.address, address) }
-                if howMet != person.howMet ?? "" { try draft.set(Field.howMet, howMet) }
-                if metThrough != model.graph.resolve(person.metThrough) { try draft.set(Field.metThrough, metThrough) }
-                if newBirthday != person.birthday { try draft.set(Field.birthday, newBirthday?.text ?? "") }
+                if name != person.name { draft.set(Field.name, name) }
+                if organisation != person.organisation ?? "" { draft.set(Field.organisation, organisation) }
+                if jobTitle != person.jobTitle ?? "" { draft.set(Field.jobTitle, jobTitle) }
+                if address != person.address ?? "" { draft.set(Field.address, address) }
+                if howMet != person.howMet ?? "" { draft.set(Field.howMet, howMet) }
+                if metThrough != model.graph.resolve(person.metThrough) { draft.set(Field.metThrough, metThrough) }
+                if newBirthday != person.birthday { draft.set(Field.birthday, newBirthday?.text ?? "") }
             }
         }
         let added = ContactDetails(birthday: newBirthday == person.birthday ? nil : newBirthday, address: address == person.address ?? "" || address.isEmpty ? nil : address)

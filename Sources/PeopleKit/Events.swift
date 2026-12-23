@@ -267,9 +267,9 @@ extension PeopleStore {
         guard let answer else { return try entities.delete(id) }
         let known = try entities.record(id).map(EventAnswer.init)?.changes ?? [:]
         try entities.edit(id) { draft in
-            for identity in known.keys where answer.changes[identity] == nil { try draft.set(Field.guest(identity), to: nil) }
-            for (identity, isThere) in answer.changes { try draft.set(Field.guest(identity), isThere) }
-            try draft.set(Field.settled, answer.isSettled)
+            for identity in known.keys where answer.changes[identity] == nil { draft.set(Field.guest(identity), to: nil) }
+            for (identity, isThere) in answer.changes { draft.set(Field.guest(identity), isThere) }
+            draft.set(Field.settled, answer.isSettled)
         }
     }
 

@@ -32,7 +32,7 @@ extension PeopleStore {
         }
         guard !links.isEmpty || !jobs.isEmpty else { return }
         try change {
-            for (identity, person) in links { try entities.edit(identity.linkID) { try $0.set(Field.person, person) } }
+            for (identity, person) in links { try entities.edit(identity.linkID) { $0.set(Field.person, person) } }
             for (person, profile) in jobs { try setJob(of: person, profile.organisation, profile.jobTitle) }
         }
     }
@@ -48,8 +48,8 @@ extension PeopleStore {
 
     private func setJob(of person: EntityID, _ organisation: String?, _ jobTitle: String?) throws {
         try entities.edit(person) {
-            try $0.set(Field.linkedIn(Field.organisation), organisation)
-            try $0.set(Field.linkedIn(Field.jobTitle), jobTitle)
+            $0.set(Field.linkedIn(Field.organisation), organisation)
+            $0.set(Field.linkedIn(Field.jobTitle), jobTitle)
         }
     }
 }

@@ -16,7 +16,7 @@ struct PhoneRoot: View {
             Tab("Today", systemImage: "calendar", value: Tabs.today) { Pages { TodayPage() } }
             Tab("People", systemImage: "person.2", value: Tabs.people) { Pages { PeoplePage() } }
             Tab("Log", systemImage: "list.bullet", value: Tabs.log) { Pages { LogPage() } }
-            Tab("Sync", systemImage: "lock", value: Tabs.sync) { SyncPage() }.badge(model.conflicts.count)
+            Tab("Sync", systemImage: "lock", value: Tabs.sync) { SyncPage() }.badge(model.syncDecisions)
             Tab("Settings", systemImage: "slider.horizontal.3", value: Tabs.settings) { SettingsPage() }
         }
         .tint(Theme.accent)
