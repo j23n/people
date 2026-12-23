@@ -66,7 +66,9 @@ final class TestDevice: Sendable {
         self.clock = clock
         self.folder = folder ?? FileManager.default.temporaryDirectory.appending(path: "people-\(UUID().uuidString)")
         sync = PeopleSync(store: self.store, engine: try SyncKit.SyncEngine(
-            app: PeopleSync.app, folder: self.folder, store: objects, secrets: secrets, deviceName: name, deviceKind: name.lowercased(), clock: { clock.now }), clock: { clock.now })
+            app: PeopleSync.app, folder: self.folder, store: objects, secrets: secrets, deviceName: name, deviceKind: name.lowercased(),
+            // Many tests at once would wait for the one slow chip.
+            usesEnclave: false, clock: { clock.now }), clock: { clock.now })
     }
 
     deinit { try? FileManager.default.removeItem(at: folder) }
