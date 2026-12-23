@@ -565,8 +565,9 @@ extension SignalImporter {
         func add(_ more: Int) -> Int { lock.withLock { count += more; return count } }
     }
 
-    /// Takes over the pictures that signal-cli has loaded. It loads someone's
-    /// after a message from them, so one that isn't there says nothing.
+    /// Takes over the pictures that signal-cli has loaded. It loads them when it
+    /// lists people, but only of those whose profile it may read, so one that
+    /// isn't there says nothing.
     private func readPhotos() throws {
         guard try store.usesPhotos else { return }
         let wants = try store.wantsPhoto()
