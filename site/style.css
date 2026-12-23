@@ -147,16 +147,6 @@ footer.bar { max-width: 1240px; margin: 0 auto; padding: 28px var(--gutter) 36px
 .today { background: #fff1c9; color: #694a00; }
 .devices { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 28px clamp(24px, 3vw, 40px); margin-top: clamp(32px, 4vw, 52px); }
 .mac { flex: 999 1 600px; min-width: 0; border-radius: 24px; overflow: hidden; background: var(--ground); box-shadow: var(--device-shadow); }
-.mac::before {
-  content: "";
-  display: block;
-  height: 38px;
-  background:
-    radial-gradient(circle at 20px 19px, #ddd6ea 5.5px, transparent 6px),
-    radial-gradient(circle at 40px 19px, #ddd6ea 5.5px, transparent 6px),
-    radial-gradient(circle at 60px 19px, #ddd6ea 5.5px, transparent 6px),
-    #fff;
-}
 .mac img { width: max(100%, 560px); max-width: none; }
 .phone { width: 100%; padding: 8px; border-radius: 42px; background: #fff; box-shadow: var(--device-shadow); }
 .phone img { width: 100%; border-radius: 34px; }
@@ -175,7 +165,7 @@ footer.bar { max-width: 1240px; margin: 0 auto; padding: 28px var(--gutter) 36px
   flex-direction: column;
 }
 .panel h3 { font-size: 22px; line-height: 1.15; }
-.panel p { margin: 8px 0 22px; min-height: 4.5em; }
+.panel p { flex: none; margin: 8px 0 22px; min-height: 4.5em; }
 .panel .phone { flex: none; max-width: 300px; margin: 0 auto; }
 .panel.pink { background: #ffe4ec; }
 .panel.peach { background: #ffe9dc; }
