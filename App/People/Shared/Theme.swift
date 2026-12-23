@@ -187,10 +187,10 @@ struct FactRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(label).foregroundStyle(Theme.muted)
-            // The texts get their room first. Otherwise the space takes half the
-            // row and cuts a value that would fit.
-            Spacer(minLength: 16).layoutPriority(-1)
+            // Otherwise the row cuts a value that would fit, because its text
+            // can be selected.
+            Text(label).foregroundStyle(Theme.muted).fixedSize()
+            Spacer(minLength: 16)
             Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing).textSelection(.enabled)
         }
         .font(.system(size: 15))

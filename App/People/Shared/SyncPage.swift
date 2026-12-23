@@ -268,6 +268,8 @@ private struct QuestionCard: View {
             }
         }
         .font(.system(size: 15))
+        // Wraps the text instead of cutting it.
+        .fixedSize(horizontal: false, vertical: true)
         .disabled(isWorking)
         .colourCard(isUrgent ? .orange : .yellow, padding: 18)
     }
