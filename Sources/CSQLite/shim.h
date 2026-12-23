@@ -37,10 +37,12 @@
 #define sqlite3_column_double declared_sqlite3_column_double
 #define sqlite3_column_text declared_sqlite3_column_text
 #define sqlite3_column_blob declared_sqlite3_column_blob
-// SQLCipher's header has another version of this one.
+// SQLCipher's header can have another version of these two.
 #define Fts5ExtensionApi declared_Fts5ExtensionApi
+#define fts5_api declared_fts5_api
 #include <sqlite3.h>
 #undef Fts5ExtensionApi
+#undef fts5_api
 #undef sqlite3_open_v2
 #undef sqlite3_close_v2
 #undef sqlite3_busy_timeout

@@ -108,6 +108,10 @@ struct ColourPage<Content: View, Actions: View>: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(hue.tint)
+        #if os(macOS)
+        // Without a scroll view, the toolbar would cover the top with white.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        #endif
     }
 }
 
