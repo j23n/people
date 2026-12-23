@@ -14,7 +14,10 @@ struct Chips<Value: Hashable>: View {
                         .accessibilityAddTraits(selection == value ? .isSelected : [])
                 }
             }
-        }.scrollIndicators(.hidden)
+        }
+        .scrollIndicators(.hidden)
+        // On the iPhone, a long row goes on to the edge of the screen.
+        .scrollClipDisabled(!AppModel.isMac)
     }
 }
 
@@ -84,7 +87,7 @@ struct GroupEditor: View {
                 Spacer()
                 if group != nil { Button("Delete") { confirmsDeletion = true }.buttonStyle(.pill(.danger)) }
             }
-            TextField("Name", text: $title).textFieldStyle(.plain).padding(14).background(Theme.card, in: .rect(cornerRadius: 16))
+            TextField("Name", text: $title, prompt: Text("Name").foregroundStyle(Theme.muted)).textFieldStyle(.plain).padding(14).background(Theme.card, in: .rect(cornerRadius: 16))
             SearchField(prompt: "Search people", text: $query)
             ScrollView {
                 LazyVStack(spacing: 0) {

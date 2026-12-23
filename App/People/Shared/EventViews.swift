@@ -181,6 +181,8 @@ struct EventSheet: View {
         .background(Theme.page)
         #if os(macOS)
         .frame(width: 460, height: 560)
+        #else
+        .presentationDetents([.medium, .large])
         #endif
         .task {
             guard event == nil, let found = await model.event(id) else { return }

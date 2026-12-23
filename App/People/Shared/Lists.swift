@@ -8,7 +8,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted).accessibilityHidden(true)
-            TextField(prompt, text: $text).textFieldStyle(.plain).autocorrectionDisabled()
+            TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(Theme.muted)).textFieldStyle(.plain).autocorrectionDisabled()
             if !text.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.muted)
             }
