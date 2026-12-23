@@ -125,7 +125,7 @@ enum PhotoCache {
     static func load(_ photo: Photo, from store: PhotoStore) async -> CGImage? {
         if let image = image(photo) { return image }
         let side = side
-        guard let image = await Task.detached(operation: { (try? store.data(photo)).flatMap { $0 }.flatMap { PhotoImage.read($0, side: side) } }).value else { return nil }
+        guard let image = await Task.detached(operation: { (try? store.data(photo)).flatMap { PhotoImage.read($0, side: side) } }).value else { return nil }
         images.setObject(image, forKey: key(photo))
         return image
     }

@@ -90,12 +90,14 @@ enum DemoData {
             $0.set(Field.readsMessages, true)
         }
         try add(mara, "Mara Lindqvist", 101, ["Climbing"], days: 30, birthday: "1990-12-27", more: [Identity(.email, "mara@example.com")])
-        // Mara's is in Contacts, and Owen's and Hanna's come from accounts.
-        for (index, (source, identity)) in [(Photo.Source.contacts, Identity(person: mara)), (.linkedin, Identity(.linkedin, "owen-achebe")), (.signal, phone(105)),
-                                            (.linkedin, Identity(.linkedin, "tobias-renner"))].enumerated() {
+        // Mara's is in Contacts, and the others come from accounts.
+        let pictures: [(source: Photo.Source, identity: Identity)] = [
+            (.contacts, Identity(person: mara)), (.linkedin, Identity(.linkedin, "owen-achebe")), (.signal, phone(105)), (.linkedin, Identity(.linkedin, "tobias-renner")),
+        ]
+        for (index, (source, identity)) in pictures.enumerated() {
             try store.photos.save(source, of: identity, version: "demo") { DemoPicture.data(index) }
         }
-        try store.edit(mara) { $0.set(Field.contacts("hasPhoto"), true) }
+        try store.edit(mara) { $0.set(Field.contacts(Field.hasPhoto), true) }
         try add(tobias, "Tobias Renner", 102, ["Client project"], more: [Identity(.email, "tobias@example.com")]) { $0.set(Field.organisation, "Renner & Co") }
         try add(ines, "Ines Cardoso", 103, ["Old flat"], days: 30, birthday: "--01-03")
         try add(priya, "Priya Raman", 104, ["Client project"], birthday: "1991-01-30", more: [Identity(.linkedin, "priya-raman")])
