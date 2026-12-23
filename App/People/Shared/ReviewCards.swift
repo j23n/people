@@ -333,7 +333,7 @@ struct UnnamedPage: View {
                     NamingForm(identity: identity) { navigator.replace(with: $0) } onIgnored: { navigator.leave() }
                         .padding(16).onCard()
                     BetweenYou(subject: .unnamed(identity), last: last)
-                }.padding(.horizontal, 16).padding(.bottom, 32)
+                }.padding(.horizontal, 16).padding(.bottom, 32).frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
         }
         .background(Theme.page)

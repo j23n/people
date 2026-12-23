@@ -9,10 +9,20 @@ extension PairingCode {
 
 extension SyncDevice {
     public var isMac: Bool { kind == "mac" }
+    /// "Mac", "iPhone" or "iPad"
+    public var noun: String { DeviceKind.noun(kind) }
 }
 
 extension JoinRequest {
     public var isMac: Bool { kind == "mac" }
+    /// "Mac", "iPhone" or "iPad"
+    public var noun: String { DeviceKind.noun(kind) }
+}
+
+private enum DeviceKind {
+    static func noun(_ kind: String) -> String {
+        switch kind { case "mac": "Mac"; case "ipad": "iPad"; default: "iPhone" }
+    }
 }
 
 /// What the sync page shows about the devices.
@@ -81,7 +91,7 @@ extension PeopleSync {
 
     /// - Parameters:
     ///   - folder: where SyncKit keeps its files.
-    ///   - deviceKind: `mac` or `iphone`.
+    ///   - deviceKind: `mac`, `iphone` or `ipad`.
     public init(store: PeopleStore, folder: URL, objects: any ObjectStore, secrets: any SecretStore, deviceName: String, deviceKind: String) throws {
         try self.init(store: store, folder: folder, objects: objects, secrets: secrets, deviceName: deviceName, deviceKind: deviceKind, usesEnclave: true) { Date() }
     }

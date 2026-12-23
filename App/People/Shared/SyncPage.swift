@@ -4,7 +4,7 @@ import SwiftUI
 /// Whether everything is up to date, which devices have it, and what the
 /// devices disagree about.
 struct SyncPage: View {
-    /// Leads back to Settings on the iPhone. On the Mac, Sync is in the sidebar.
+    /// Leads back to Settings on the iPhone and iPad. On the Mac, Sync is in the sidebar.
     var back: (() -> Void)?
     @Environment(AppModel.self) private var model
     @State private var place = Place.overview
@@ -62,7 +62,7 @@ struct SyncPage: View {
     private var title: String { model.syncTitle ?? "Sync" }
 
     private var subtitle: String? {
-        if questions.contains(where: \.stopsSync) { return "Your edits wait on this \(AppModel.isMac ? "Mac" : "iPhone")" }
+        if questions.contains(where: \.stopsSync) { return "Your edits wait on this \(AppModel.device)" }
         return switch model.syncStatus {
         case .on, .offline: model.lastSynced.map { "Last synced \(model.phrases.moment($0))" }
         case let .problem(text): text
@@ -74,7 +74,7 @@ struct SyncPage: View {
         }
     }
 
-    private var kind: String { AppModel.isMac ? "Mac" : "iPhone" }
+    private var kind: String { AppModel.device }
 
     // MARK: Before sync
 
@@ -82,7 +82,7 @@ struct SyncPage: View {
         switch model.syncStatus {
         case .off:
             VStack(alignment: .leading, spacing: 12) {
-                Text(model.hadOlderSync ? "Set up sync again" : "Sync your iPhone and Mac").font(.system(size: 23, weight: .bold)).tracking(-0.2)
+                Text(model.hadOlderSync ? "Set up sync again" : "Sync your \(AppModel.isMac ? "iPhone" : AppModel.device) and Mac").font(.system(size: 23, weight: .bold)).tracking(-0.2)
                 if model.hadOlderSync {
                     Text("This version syncs in a new way. Your people, notes and chats are still on this \(kind).")
                     Text("You’ll get a new recovery code. The old one stops working.")
@@ -182,9 +182,9 @@ struct SyncPage: View {
             ForEach(model.devices) { device in
                 Button { place = .device(device.id) } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: device.isMac ? "laptopcomputer" : "iphone").font(.system(size: 18, weight: .medium)).foregroundStyle(Hue.plum.ink)
+                        Image(systemName: AppModel.symbol(of: device.noun)).font(.system(size: 18, weight: .medium)).foregroundStyle(Hue.plum.ink)
                             .frame(width: 40, height: 40).background(Hue.plum.tint, in: .rect(cornerRadius: 14))
-                        TwoLines(title: device.isThisDevice ? "This \(device.isMac ? "Mac" : "iPhone")" : device.name, detail: detail(device))
+                        TwoLines(title: device.isThisDevice ? "This \(device.noun)" : device.name, detail: detail(device))
                         Spacer(minLength: 0)
                     }.padding(.horizontal, 14).padding(.vertical, 12).contentShape(.rect)
                 }.buttonStyle(.plain)
@@ -244,7 +244,7 @@ private struct QuestionCard: View {
     @Environment(AppModel.self) private var model
     @State private var isWorking = false
 
-    private var kind: String { AppModel.isMac ? "Mac" : "iPhone" }
+    private var kind: String { AppModel.device }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -348,7 +348,7 @@ private struct DevicePage: View {
     }
 
     @ViewBuilder private func removal(_ device: SyncDevice) -> some View {
-        let kind = device.isMac ? "Mac" : "iPhone"
+        let kind = device.noun
         Text("A removed \(kind) stops syncing but keeps the data it has." + (device.id == model.overview.importer ? " Another Mac then takes over importing." : "")).foregroundStyle(Theme.muted).padding(.top, 10)
         Button(isWorking ? "Removing…" : "Remove this \(kind)") { confirmsRemoval = true }.buttonStyle(.pill(.danger, fills: true)).disabled(isWorking)
             .confirmationDialog("Remove “\(device.name)”?", isPresented: $confirmsRemoval, titleVisibility: .visible) {

@@ -35,7 +35,7 @@ enum DemoData {
             try PeopleSync(store: store, folder: folder.appending(path: name), objects: objects, secrets: DemoSecrets(), deviceName: name, deviceKind: name.lowercased(),
                            usesEnclave: false, clock: { synced })
         }
-        let mine = try sync(here, isMac ? "Mac" : "iPhone"), others = try sync(other, isMac ? "iPhone" : "Mac")
+        let mine = try sync(here, AppModel.device), others = try sync(other, isMac ? "iPhone" : "Mac")
         let model = AppModel(store: here, sync: mine, pretendContacts: contacts(), isDemo: true)
         Task {
             do {

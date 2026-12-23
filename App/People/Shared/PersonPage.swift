@@ -19,7 +19,7 @@ struct PersonPage: View {
                         ForEach(model.decisions.filter { $0.contact != nil && $0.addition.flatMap { model.graph.resolve($0.person) } == person.id }) { AnsweredCard(decision: $0) }
                         ForEach(nudges) { NudgeCard(nudge: $0, sheet: $sheet) }
                     }
-                    .padding(.horizontal, 16).padding(.top, 16)
+                    .padding(.horizontal, 16).padding(.top, 16).frame(maxWidth: 640)
                     VStack(spacing: 0) {
                         SectionTitle("Contact")
                         DetailsCard(person: person, sheet: $sheet)
@@ -30,8 +30,9 @@ struct PersonPage: View {
                         KeepInTouchCard(person: person)
                         PersonActions(person: person, sheet: $sheet)
                     }
-                    .padding(.horizontal, 16).padding(.bottom, 32)
+                    .padding(.horizontal, 16).padding(.bottom, 32).frame(maxWidth: 640)
                 }
+                .frame(maxWidth: .infinity)
             }
             .background(Theme.page)
             .colouredTop()
@@ -198,7 +199,8 @@ extension View {
     /// The top of a page about one person, in their colour up to the edges.
     func pageHeader(_ hue: Hue) -> some View {
         self.foregroundStyle(hue.ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity)
             .padding(.bottom, 20).padding(.top, AppModel.isMac ? 28 : 124)
             .background(hue.tint, in: .rect(bottomLeadingRadius: AppModel.isMac ? 28 : 36, bottomTrailingRadius: AppModel.isMac ? 28 : 36))
     }

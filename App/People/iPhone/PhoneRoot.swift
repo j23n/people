@@ -2,6 +2,7 @@
 import PeopleKit
 import SwiftUI
 
+/// The app on the iPhone and the iPad.
 struct PhoneRoot: View {
     @Environment(AppModel.self) private var model
     @State private var tab = Tabs.today
@@ -14,10 +15,12 @@ struct PhoneRoot: View {
         @Bindable var model = model
         TabView(selection: $tab) {
             Tab("Today", systemImage: "calendar", value: Tabs.today) { Pages { TodayPage() } }
-            Tab("People", systemImage: "person.2", value: Tabs.people) { Pages { PeoplePage() } }
+            Tab("People", systemImage: "person.2", value: Tabs.people) { Pages(showsBeside: true) { PeoplePage() } }
             Tab("Log", systemImage: "list.bullet", value: Tabs.log) { Pages { LogPage() } }
             Tab("Settings", systemImage: "slider.horizontal.3", value: Tabs.settings) { SettingsPage() }.badge(model.syncDecisions)
         }
+        // Lets the iPad show the tabs in a sidebar as well.
+        .tabViewStyle(.sidebarAdaptable)
         .tint(Theme.accent)
         .problemAlert($model.problem)
         .fullScreenCover(isPresented: $isJoining) {
@@ -39,6 +42,10 @@ struct PhoneRoot: View {
             let name = UserDefaults.standard.string(forKey: "tab") ?? ""
             // Settings then opens Sync.
             if let start = name == "sync" ? .settings : Tabs(rawValue: name) { tab = start }
+            // For Scripts/screenshots.sh, because simctl can't turn an iPad.
+            if UserDefaults.standard.bool(forKey: "landscape") {
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
+            }
         }
         #endif
     }
@@ -46,22 +53,27 @@ struct PhoneRoot: View {
 
 /// A tab whose pages can lead to anyone.
 private struct Pages<Content: View>: View {
+    /// Whether a wide window shows someone beside the content, not on top of it.
+    var showsBeside = false
     @ViewBuilder let content: Content
     @State private var navigator = Navigator()
 
     var body: some View {
         @Bindable var navigator = navigator
         NavigationStack(path: $navigator.path) {
-            content
-                .toolbarVisibility(.hidden, for: .navigationBar)
-                .navigationDestination(for: Route.self) { route in
-                    switch route {
-                    case let .subject(.person(id)): PersonPage(id: id).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-                    case let .subject(.unnamed(identity)): UnnamedPage(identity: identity).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-                    case let .history(subject): HistoryPage(subject: subject)
-                    case .review: ReviewPage()
-                    }
+            HStack(spacing: 0) {
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let selected = navigator.selected { page(selected).id(selected).frame(width: 380) }
+            }
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 800 } action: { navigator.hasRoomBeside = showsBeside && $0 }
+            .toolbarVisibility(.hidden, for: .navigationBar)
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case let .subject(subject): page(subject).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+                case let .history(subject): HistoryPage(subject: subject)
+                case .review: ReviewPage()
                 }
+            }
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
         .environment(navigator)
@@ -73,6 +85,13 @@ private struct Pages<Content: View>: View {
             navigator.path = [.subject(person)] + (UserDefaults.standard.bool(forKey: "history") ? [.history(person)] : [])
         }
         #endif
+    }
+
+    @ViewBuilder private func page(_ subject: PersonSummary.Subject) -> some View {
+        switch subject {
+        case let .person(id): PersonPage(id: id)
+        case let .unnamed(identity): UnnamedPage(identity: identity)
+        }
     }
 }
 #endif

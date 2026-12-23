@@ -8,6 +8,9 @@ struct TodayPage: View {
     @State private var acting: EntityID?
     @State private var sheet: PersonSheet?
     @State private var settled: [Settled] = []
+    /// Whether the week and the reminders fit beside each other. They always do
+    /// on the Mac.
+    @State private var isWide = AppModel.isMac
 
     /// A reminder that was just ticked off or put off.
     private struct Settled: Identifiable {
@@ -20,29 +23,30 @@ struct TodayPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageTitle(title: "Today", subtitle: model.phrases.full(model.now))
-                #if os(macOS)
-                HStack(alignment: .top, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        todaysEvents
-                        week
-                        catchUp
-                        recent
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 0) {
-                        reminderList
-                        birthdayList
-                    }.frame(width: 340)
+                if isWide {
+                    HStack(alignment: .top, spacing: 24) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            todaysEvents
+                            week
+                            catchUp
+                            recent
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 0) {
+                            reminderList
+                            birthdayList
+                        }.frame(width: 340)
+                    }
+                } else {
+                    nextEvents
+                    birthdayTiles
+                    reminderList
                 }
-                #else
-                nextEvents
-                birthdayTiles
-                reminderList
-                #endif
             }
             .padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
         }
         .background(Theme.page)
         #if os(iOS)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 800 } action: { isWide = $0 }
         .refreshable { await model.sync() }
         #endif
         .background { if let person = model.graph.person(acting) { Color.clear.modifier(PersonSheets(sheet: $sheet, person: person)) } }
@@ -53,9 +57,8 @@ struct TodayPage: View {
     private func firstName(_ birthday: UpcomingBirthday) -> String { model.graph.person(birthday.person)?.firstName ?? birthday.name }
     private func names(_ event: Event) -> String { event.people.compactMap { model.graph.person($0)?.firstName }.formatted(.list(type: .and, width: .narrow)) }
 
-    // MARK: Mac
+    // MARK: In a wide window
 
-    #if os(macOS)
     @ViewBuilder private var todaysEvents: some View {
         let events = model.agenda.events.filter { model.phrases.days(from: model.now, to: $0.date) == 0 && ($0.isAllDay || $0.end ?? $0.date > model.now) }
         if !events.isEmpty {
@@ -219,11 +222,9 @@ struct TodayPage: View {
             }
         }
     }
-    #endif
 
-    // MARK: iPhone
+    // MARK: On the iPhone
 
-    #if os(iOS)
     @ViewBuilder private var nextEvents: some View {
         let events = model.agenda.events.filter { $0.isAllDay || $0.end ?? $0.date > model.now }.prefix(5)
         if !events.isEmpty {
@@ -273,7 +274,6 @@ struct TodayPage: View {
             }
         }
     }
-    #endif
 
     // MARK: Reminders
 
@@ -288,7 +288,7 @@ struct TodayPage: View {
     }
 
     private var items: [Item] {
-        model.digest.nudges.filter { $0.kind != .birthday && !(AppModel.isMac && $0.kind == .keepInTouch) }.map {
+        model.digest.nudges.filter { $0.kind != .birthday && !(isWide && $0.kind == .keepInTouch) }.map {
             Item(id: $0.id, person: $0.person, title: $0.title, detail: $0.detail, nudge: $0, reminder: $0.reminder)
         } + model.digest.upcoming.filter { $0.reminder != nil && model.phrases.days(from: model.now, to: $0.date) < PeopleStore.agendaDays }.map {
             Item(id: $0.id, person: $0.person, title: $0.text, detail: "Due \(relative($0.date))", nudge: nil, reminder: $0.reminder)
@@ -330,7 +330,7 @@ struct TodayPage: View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
                 Text(model.people.isEmpty ? "No people yet" : "You’re all done!").fontWeight(.semibold).foregroundStyle(Theme.ink)
-                if model.people.isEmpty, !AppModel.isMac { Text("Turn on sync on your Mac, then add this iPhone.").foregroundStyle(Theme.muted) }
+                if model.people.isEmpty, !AppModel.isMac { Text("Turn on sync on your Mac, then add this \(AppModel.device).").foregroundStyle(Theme.muted) }
             }.padding(.horizontal, 16).padding(.vertical, 10)
         }
     }

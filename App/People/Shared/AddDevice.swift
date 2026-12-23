@@ -62,14 +62,14 @@ struct AddDevicePage: View {
 
     private var approval: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: request?.isMac == true ? "laptopcomputer" : "iphone").font(.system(size: 34, weight: .medium))
+            Image(systemName: AppModel.symbol(of: request?.noun ?? "iPhone")).font(.system(size: 34, weight: .medium))
                 .frame(width: 84, height: 84).background(Theme.raised, in: .rect(cornerRadius: 26)).accessibilityHidden(true)
             if let addedName {
                 Text("\(addedName) added").font(.system(size: 30, weight: .bold)).tracking(-0.3)
                 Button("Done", action: onDone).buttonStyle(.pill(.filled(.plum)))
             } else if let request {
                 Text("Add “\(request.name)”?").font(.system(size: 30, weight: .bold)).tracking(-0.3)
-                Text("Check that the \(request.isMac ? "Mac" : "iPhone") shows this number:")
+                Text("Check that the \(request.noun) shows this number:")
                 ComparisonNumber(number: request.confirmation)
                 Text("It will be able to read all your people, notes and messages.")
                 HStack(spacing: 8) {
