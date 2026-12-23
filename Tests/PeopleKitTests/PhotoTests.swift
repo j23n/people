@@ -107,7 +107,7 @@ struct PhotoTests {
         let store = try makeStore()
         let mara = try store.addPerson(named: "Mara Lind", identities: [mobile, profile])
         try store.save(1, from: .linkedin, of: profile)
-        try store.rememberSaved(ContactDetails(photo: #require(try store.photo(of: mara))), of: mara)
+        try store.rememberSaved(ContactDetails(photo: store.photo(of: mara)), of: mara)
         let data = try #require(try store.photos.data(store.photos.all()[0]))
         func read(_ photo: Data) throws { try store.importContacts([ImportedContact(name: "Mara Lind", identities: [(mobile, nil)], photo: photo)]) }
         try read(data)
