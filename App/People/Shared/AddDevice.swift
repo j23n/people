@@ -27,17 +27,20 @@ struct AddDevicePage: View {
         .onDisappear(perform: cancel)
     }
 
+    /// Small enough on the iPhone that the steps below fit as well.
+    private static let codeSize: CGFloat = AppModel.isMac ? 220 : 190
+
     private var offer: some View {
-        let layout = AppModel.isMac ? AnyLayout(HStackLayout(alignment: .center, spacing: 44)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
+        let layout = AppModel.isMac ? AnyLayout(HStackLayout(alignment: .center, spacing: 44)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
         return layout {
             VStack(spacing: 10) {
-                QRCode(content: code.qrContent).frame(width: 220, height: 220).opacity(isExpired ? 0.1 : 1)
+                QRCode(content: code.qrContent).frame(width: Self.codeSize, height: Self.codeSize).opacity(isExpired ? 0.1 : 1)
                 Text("Or type this code").font(.system(size: 14))
                 Text(code.text).font(.system(size: 20, weight: .bold, design: .monospaced)).fontDesign(.monospaced).textSelection(.enabled)
             }
             .foregroundStyle(Theme.onWhite)
-            .padding(24).background(.white, in: .rect(cornerRadius: 20))
-            .padding(AppModel.isMac ? 40 : 20)
+            .padding(AppModel.isMac ? 24 : 18).background(.white, in: .rect(cornerRadius: 20))
+            .padding(AppModel.isMac ? 40 : 14)
             .frame(maxWidth: AppModel.isMac ? 400 : .infinity)
             .background(Hue.plum.tint, in: .rect(cornerRadius: 30))
             VStack(alignment: .leading, spacing: 16) {

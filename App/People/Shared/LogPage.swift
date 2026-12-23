@@ -161,7 +161,7 @@ struct LogEditor: View {
         #if os(macOS)
         .frame(width: 460, height: person == nil ? 660 : 500)
         #else
-        .presentationDetents([.fraction(0.75), .large])
+        .presentationDetents([.fraction(0.85), .large])
         #endif
         .onAppear { date = model.now }
         .sheet(isPresented: $isPicking) { PersonPicker(title: "Who") { chosen = $0 } }
