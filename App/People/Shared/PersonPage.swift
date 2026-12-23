@@ -41,7 +41,11 @@ struct PersonPage: View {
             .task(id: Reload(id: id, revision: model.revision)) { await load() }
             #if DEBUG
             // For Scripts/screenshots.sh.
-            .onAppear { if UserDefaults.standard.bool(forKey: "note") { sheet = .note(nil) } }
+            .onAppear {
+                if UserDefaults.standard.bool(forKey: "note") { sheet = .note(nil) }
+                guard UserDefaults.standard.bool(forKey: "answer") else { return }
+                for item in model.matches { if case let .knownName(identity, _, match) = item, match.id == id { model.link(identity, to: match, answering: item) } }
+            }
             #endif
         } else {
             ContentUnavailableView("Person not found", systemImage: "person")

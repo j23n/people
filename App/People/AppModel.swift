@@ -413,6 +413,11 @@ final class AppModel {
         return made
     }
 
+    /// Says yes to whether an account belongs to someone.
+    func link(_ identity: Identity, to person: Person, answering item: ReviewItem) {
+        decide(item, "\(graph.name(of: identity)) is \(person.name)", adding: .init(person: person.id, details: identity.contactDetails(in: graph))) { try store.link(identity, to: person.id) } undo: { try store.link(identity, to: nil) }
+    }
+
     /// Takes an account off someone it was linked to by mistake. `other` is
     /// whose it is, if that is known. Returns the decision's identifier.
     func unlink(_ identity: Identity, from person: Person, movingTo other: Person? = nil) -> UUID? {

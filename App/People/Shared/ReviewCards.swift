@@ -108,9 +108,7 @@ struct ReviewCard: View {
             Link("Open profile", destination: url).fontWeight(.semibold).foregroundStyle(Theme.accent)
         }
         HStack(spacing: 8) {
-            Button("Yes") {
-                model.decide(item, "\(self.name(identity)) is \(person.name)", adding: .init(person: person.id, details: identity.contactDetails(in: model.graph))) { try model.store.link(identity, to: person.id) } undo: { try model.store.link(identity, to: nil) }
-            }.buttonStyle(.pill(.primary, fills: true))
+            Button("Yes") { model.link(identity, to: person, answering: item) }.buttonStyle(.pill(.primary, fills: true))
             Button("No") {
                 model.decide(item, "\(self.name(identity)) isn’t \(person.name)") { try model.store.dismissName(identity) } undo: { try model.store.undismissName(identity) }
             }.buttonStyle(.pill(.quiet, fills: true))

@@ -13,6 +13,7 @@ screens=(
   "person|-tab people -person owen-10"
   "person-note|-tab people -person owen-10 -note YES"
   "person-unlinked|-tab people -person owen-10 -unlink YES"
+  "person-linked|-tab people -person tobias-3000 -answer YES"
   "everything|-tab people -person owen-10 -history YES"
   "search|-tab people -query harbour"
   "log|-tab log"
