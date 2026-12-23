@@ -42,7 +42,7 @@ struct LogPage: View {
             if !Task.isCancelled { (timeline, hasLoaded) = (found, true) }
         }
         .onChange(of: kind) { limit = Self.page }
-        .sheet(isPresented: $isAdding) { LogEditor() }
+        .sheet(isPresented: $isAdding) { NoteEditor(channel: .inPerson) }
         #if DEBUG
         .onAppear { if UserDefaults.standard.bool(forKey: "adding") { isAdding = true } }
         #endif
@@ -86,7 +86,7 @@ struct LogRow: View {
 }
 
 extension TimelineEntry.Kind {
-    static let filters: [(TimelineEntry.Kind?, String)] = [(nil, "All"), (.messages, "Messages"), (.met, "Met"), (.call, "Calls"), (.email, "Email")]
+    static let filters: [(TimelineEntry.Kind?, String)] = [(nil, "All"), (.messages, "Messages"), (.met, "Met"), (.call, "Calls"), (.email, "Email"), (.note, "Notes")]
 
     var symbol: String {
         switch self {
@@ -115,90 +115,5 @@ extension [TimelineEntry] {
             if days.last?.title == title { days[days.count - 1].entries.append(entry) } else { days.append(TimelineDay(title: title, entries: [entry])) }
         }
         return days
-    }
-}
-
-/// Records contact that no source sees.
-struct LogEditor: View {
-    /// Nil to choose someone first.
-    var person: Person?
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var chosen: EntityID?
-    @State private var isPicking = false
-    @State private var channel = Channel.inPerson
-    @State private var date = Date()
-    @State private var text = ""
-
-    private static let suggestions = 5
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Log interaction").font(.system(size: 26, weight: .bold)).tracking(-0.2).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
-                    if person == nil { who }
-                    SectionTitle("How")
-                    Chips(options: [(Channel.inPerson, "Met"), (.phone, "Call"), (.message, "Message"), (.email, "Email")], selection: $channel)
-                    SectionTitle("When")
-                    HStack(spacing: 6) {
-                        day("Today", 0)
-                        day("Yesterday", -1)
-                        DatePicker("Day", selection: $date, in: ...model.now, displayedComponents: .date).labelsHidden()
-                    }
-                    SectionTitle("Note")
-                    TextField("Note", text: $text, prompt: Text("Optional").foregroundStyle(Theme.muted), axis: .vertical).textFieldStyle(.plain).lineLimit(3...8)
-                        .padding(14).background(Theme.card, in: .rect(cornerRadius: 16))
-                }.padding(20)
-            }
-            HStack(spacing: 8) {
-                Button("Cancel") { dismiss() }.buttonStyle(.pill(.plain, fills: true)).keyboardShortcut(.cancelAction)
-                Button("Save", action: save).buttonStyle(.pill(fills: true)).keyboardShortcut(.defaultAction).disabled(target == nil)
-            }.padding(20)
-        }
-        .foregroundStyle(Theme.ink)
-        .background(Theme.page)
-        #if os(macOS)
-        .frame(width: 460, height: person == nil ? 660 : 500)
-        #else
-        .formSheet(.fraction(0.85))
-        #endif
-        .onAppear { date = model.now }
-        .sheet(isPresented: $isPicking) { PersonPicker(title: "Who") { chosen = $0 } }
-    }
-
-    private var target: EntityID? { person?.id ?? chosen }
-
-    /// The people you were in touch with last, and whoever was picked.
-    private var people: [Person] {
-        var ids = model.people.prefix(Self.suggestions).compactMap { if case let .person(id) = $0.id { id } else { nil } }
-        if let chosen, !ids.contains(chosen) { ids = [chosen] + ids.prefix(Self.suggestions - 1) }
-        return ids.compactMap { model.graph.person($0) }
-    }
-
-    @ViewBuilder private var who: some View {
-        SectionTitle("Who")
-        HStack(spacing: 4) {
-            ForEach(people) { person in
-                Button { chosen = person.id } label: {
-                    VStack(spacing: 6) {
-                        Avatar(person, size: 50).padding(3).overlay { if chosen == person.id { Circle().stroke(Theme.hue(person.id).ink, lineWidth: 2.5) } }
-                        Text(person.firstName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    }.frame(maxWidth: .infinity).contentShape(.rect)
-                }.buttonStyle(.plain).accessibilityAddTraits(chosen == person.id ? .isSelected : [])
-            }
-        }
-        Button("Someone else") { isPicking = true }.buttonStyle(.pill(.plain, fills: true)).padding(.top, 10)
-    }
-
-    private func day(_ title: String, _ offset: Int) -> some View {
-        let isOn = model.phrases.days(from: model.now, to: date) == offset
-        return Button(title) { date = Calendar.current.date(byAdding: .day, value: offset, to: model.now) ?? model.now }.buttonStyle(.pill(isOn ? .primary : .plain))
-    }
-
-    private func save() {
-        guard let target else { return }
-        model.perform { try model.store.addNote(text.trimmingCharacters(in: .whitespacesAndNewlines), about: target, on: min(date, model.now), channel: channel) }
-        dismiss()
     }
 }

@@ -5,8 +5,10 @@ A local-first app for Mac, iPhone and iPad that keeps track of the people in you
 The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal and LinkedIn messages. The iPhone and the iPad get everything through encrypted sync, because Apple doesn't let apps read messages there. All have the same three tabs:
 
 - **Today**: events, birthdays and reminders for the days ahead. Reminders clear themselves once you have been in touch. Click an event to say who is there.
-- **People**: everyone from A to Z, with when you were last in contact and an icon for every app that reaches them. Each person has a contact card and a searchable history, and you can put people in groups.
-- **Log**: every message, call, meeting and email, day by day. Add what the app can't see with Log interaction.
+- **People**: everyone from A to Z, with when you were last in contact and an icon for every app that reaches them. Each person has a page with your notes, how to reach them and a searchable history, and you can put people in groups.
+- **Log**: every message, call, meeting, email and note, day by day. Add what the app can't see with Log interaction.
+
+A note has a date, and is part of the history like a call or a message. It counts as being in touch only if you say that you met, called or wrote.
 
 Numbers and addresses without a name wait under To review.
 
