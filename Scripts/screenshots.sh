@@ -57,8 +57,10 @@ else
     style=()
     case ${screen%%|*} in *-dark) style=(-AppleInterfaceStyle Dark) ;; esac
     # `open` starts the app like the Finder does, with its window in front.
+    # macOS reads arguments in pairs and takes one that's left over for a file
+    # to open. The app then starts without its window, so -demo needs a value.
     # shellcheck disable=SC2086
-    open -n "$app" --args -demo -ApplePersistenceIgnoreState YES ${screen#*|} ${style[@]+"${style[@]}"}
+    open -n "$app" --args -demo YES -NSTreatUnknownArgumentsAsOpen NO -ApplePersistenceIgnoreState YES ${screen#*|} ${style[@]+"${style[@]}"}
     sleep 5
     screencapture -x "$out/mac-${screen%%|*}.png"
     kill "$(pgrep -nx People)" || true
