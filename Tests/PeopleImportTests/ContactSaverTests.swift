@@ -14,6 +14,7 @@ import Testing
     }
 
     private let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+    private let otherPicture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAAAAAA6mKC9AAABG0lEQVR42gEQAe/+AAAllE1QnTQVQLV0fdBtVIUAW7JTPnPyu84r0sP+g1JrzgC2PxIvlkdChxbvEn82N4IXABHM0SC5nMlAAQxhAOkcmWAAbFmQEdzxUPnsKbCBnAGwqQDH5k8C/0bXstdG/wJP5sfyACJzDvMim15rwmNOgwLL3jsAfQDN5EXw5SStgJ0EtbD1hADYjYzVaEVs3Zid7IVolQzNADMaS8aLmvOWg7o7Bht6IxYAjqcKt67vek9u14qHzl86XwDpNMmo0UQBCFn02QiBRFGoAETBiJn0mYjBRBEoiTQpaPEAn05HihfuD3ovLncK5w5/OgD62wZ7OkOWMxpLxoua85aDAFVoxWxdmB3sBWgVDE3YrcxV33qBTiXNYwAAAABJRU5ErkJggg==")!
 
     private func entry(_ id: String, _ name: String, _ identities: Identity...) -> AddressBookEntry {
         AddressBookEntry(id: id, contact: ImportedContact(name: name, identities: identities.map { ($0, nil) }))
@@ -62,6 +63,55 @@ import Testing
         #expect(saver.undo(report.saved) == ContactSaver.Report())
         #expect(contacts.entries() == [owen])
         #expect(try items(contacts).first?.change.details.photo != nil)
+    }
+
+    @Test func takesOutWhatWasNeverTheirs() throws {
+        let owen = entry("1", "Owen Achebe", work), contacts = PretendContacts([owen]), saver = ContactSaver(store: store, access: contacts, folder: folder)
+        let profile = Identity(.linkedin, "owen-achebe"), person = try store.addPerson(named: "Owen Achebe", identities: [work, profile])
+        func leftover() throws -> ContactLeftover? { try AddressBook(contacts.entries()).leftovers(for: store.graph())[person] }
+        try store.photos.save(.linkedin, of: profile, version: "1") { picture }
+        _ = try saver.save(items(contacts))
+        let after = contacts.entries()
+        #expect(try leftover() == nil)
+
+        let unlinked = try store.unlink(profile)
+        let found = try #require(try leftover())
+        #expect(found.details.identities == [profile] && found.details.photo?.identity == profile && found.contacts == after)
+        // It was theirs after all.
+        try store.undo(unlinked)
+        #expect(try leftover() == nil)
+
+        try store.unlink(profile)
+        try saver.remove(found)
+        #expect(contacts.entries() == [owen])
+        #expect(try leftover() == nil)
+        // Another account's photo can go there now.
+        #expect(try store.graph().person(person)?.hasContactPhoto == false)
+    }
+
+    @Test func leavesAPhotoThatWasPickedSince() throws {
+        let contacts = PretendContacts([entry("1", "Owen Achebe", work)]), saver = ContactSaver(store: store, access: contacts, folder: folder)
+        let profile = Identity(.linkedin, "owen-achebe"), person = try store.addPerson(named: "Owen Achebe", identities: [work, profile])
+        try store.photos.save(.linkedin, of: profile, version: "1") { picture }
+        _ = try saver.save(items(contacts))
+        try store.unlink(profile)
+        let found = try #require(try AddressBook(contacts.entries()).leftovers(for: store.graph())[person])
+        var own = contacts.entries()[0]
+        own.contact.photo = otherPicture
+        let changed = PretendContacts([own])
+        try ContactSaver(store: store, access: changed, folder: folder).remove(found)
+        #expect(changed.entries()[0].contact.photo == otherPicture)
+        #expect(changed.entries()[0].contact.identities.map(\.identity) == [work])
+    }
+
+    @Test func whatIsKeptIsNotAskedAgain() throws {
+        let contacts = PretendContacts([entry("1", "Owen Achebe", work)]), saver = ContactSaver(store: store, access: contacts, folder: folder)
+        let profile = Identity(.linkedin, "owen-achebe"), person = try store.addPerson(named: "Owen Achebe", identities: [work, profile])
+        _ = try saver.save(items(contacts))
+        try store.unlink(profile)
+        try store.keepLeftover(#require(try AddressBook(contacts.entries()).leftovers(for: store.graph())[person]))
+        #expect(try AddressBook(contacts.entries()).leftovers(for: store.graph()).isEmpty)
+        #expect(contacts.entries()[0].contact.identities.map(\.identity) == [work, profile])
     }
 
     @Test func oneThatFailsDoesNotStopTheOthers() throws {

@@ -66,7 +66,9 @@ private struct ContactOffer: View {
             ForEach(contacts) { contact in
                 Button { model.saveToContacts(decision, contact: contact.id) } label: { box("person.text.rectangle", contact.name, model.phrases.summary(contact), hue) }.buttonStyle(.plain)
             }
-            Button { model.saveToContacts(decision, asNew: true) } label: { box("plus", "New contact", model.phrases.details(change.details, isPlain: true), hue) }.buttonStyle(.plain)
+            if change.details.reachesSomeone {
+                Button { model.saveToContacts(decision, asNew: true) } label: { box("plus", "New contact", model.phrases.details(change.details, isPlain: true), hue) }.buttonStyle(.plain)
+            }
             Button("Not now") { model.keepOnlyHere(decision) }.buttonStyle(.pill(.raised(hue), fills: true))
         } else {
             title("Also save to Contacts?")
@@ -104,6 +106,28 @@ private struct ContactOffer: View {
         }
         let text = model.phrases.details(details)
         return text.prefix(1).lowercased() + text.dropFirst()
+    }
+}
+
+/// Asks about what an account left on someone's contact, after it was unlinked.
+struct LeftoverCard: View {
+    let person: Person
+    let leftover: ContactLeftover
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let hue = Theme.hue(person.id)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Also take it out of Contacts?").font(.system(size: 19, weight: .bold))
+                Text("\(model.phrases.details(leftover.details)) on \(person.firstName)’s contact").font(.system(size: 14))
+            }
+            HStack(spacing: 8) {
+                Button("Take out") { Task { await model.remove(leftover) } }.buttonStyle(.pill(.filled(hue), fills: true))
+                Button("Keep") { model.perform { try model.store.keepLeftover(leftover) } }.buttonStyle(.pill(.raised(hue), fills: true))
+            }.disabled(model.contacts.isSaving)
+        }
+        .colourCard(hue, padding: 16)
     }
 }
 

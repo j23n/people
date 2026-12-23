@@ -97,7 +97,7 @@ public struct ContactSaver: Sendable {
                 if photo == nil { details.photo = nil }
                 let saved = try access.add(details, photo: photo, name: item.change.name, to: item.contact)
                 report.saved[item.change.person] = saved
-                if let photo = saved.added.photo { try store.rememberContactPhoto(photo, of: item.change.person) }
+                try store.rememberSaved(saved.added, of: item.change.person)
             } catch { report.problems[item.change.person] = error as? SaveProblem ?? .refused(error.localizedDescription) }
         }
         return report
@@ -116,6 +116,14 @@ public struct ContactSaver: Sendable {
             }
         }
         return report
+    }
+}
+
+extension ContactSaver {
+    /// Takes out what the app put there from an account that isn't theirs.
+    public func remove(_ leftover: ContactLeftover) throws {
+        for contact in leftover.contacts { try access.remove(SavedContact(contact: contact.id, isNew: false, name: contact.name, added: leftover.details)) }
+        try store.forgetContact(of: leftover.person, identities: leftover.details.identities, photo: leftover.details.photo != nil, wasNew: false)
     }
 }
 
@@ -161,7 +169,7 @@ public final class PretendContacts: ContactsAccess, @unchecked Sendable {
             contacts[index].contact.identities.removeAll { saved.added.identities.contains($0.identity) }
             if saved.added.birthday != nil { contacts[index].contact.birthday = nil }
             if saved.added.address != nil { contacts[index].contact.address = nil }
-            if saved.added.photo != nil { (contacts[index].contact.hasPhoto, contacts[index].contact.photo) = (false, nil) }
+            if let photo = saved.added.photo, contacts[index].contact.photo.flatMap(PreparedPhoto.init).map(photo.looksLike) == true { (contacts[index].contact.hasPhoto, contacts[index].contact.photo) = (false, nil) }
         }
     }
 

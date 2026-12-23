@@ -276,7 +276,7 @@ struct MissingContactsPage: View {
         Picker("Which contact?", selection: $picked[change.person]) {
             Text(contacts.count == 1 ? "A contact has this name" : "\(contacts.count) contacts match").tag(Pick?.none)
             ForEach(contacts) { Text("\($0.name), \(model.phrases.summary($0))").tag(Pick?.some(.contact($0.id))) }
-            Text("New contact").tag(Pick?.some(.new))
+            if change.details.reachesSomeone { Text("New contact").tag(Pick?.some(.new)) }
         }
         .labelsHidden()
         .onChange(of: picked[change.person]) { isLeftOut.remove(change.person) }

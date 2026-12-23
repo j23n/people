@@ -480,6 +480,11 @@ final class AppModel {
         }
     }
 
+    /// Takes what came from someone else's account out of Contacts.
+    func remove(_ leftover: ContactLeftover) async {
+        do { try await contacts.remove(leftover) } catch { problem = "Couldn’t take it out of Contacts. \(ContactsModel.explain(error))" }
+    }
+
     func keepOnlyHere(_ decision: Decision) { setStep(.onlyHere, of: decision.id) }
 
     private func save(_ change: ContactChange, for decision: UUID) async {

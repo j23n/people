@@ -64,6 +64,8 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var hasContactPhoto = false
     /// The picture that the app put on their contact.
     public var savedPhoto: SavedPhoto?
+    /// The LinkedIn profile that the app put on their contact.
+    public var savedProfile: Identity?
     /// The pictures there are of them, with the one to show first.
     public var photos: [Photo] = []
     /// Fields that two devices changed at the same time, by field name.
@@ -268,6 +270,7 @@ public struct PeopleGraph: Sendable {
             contactIdentities: inContacts.intersection(sorted.map(\.0)),
             hasContactPhoto: ordered.contains { $0[flag: Field.contacts(Field.hasPhoto)] },
             savedPhoto: ordered.lazy.compactMap { $0[string: Field.contacts(Field.savedPhoto)].flatMap(SavedPhoto.init) }.first,
+            savedProfile: ordered.lazy.compactMap { $0[string: Field.contacts(Field.savedProfile)].map(Identity.init(key:)) }.first,
             conflicts: ordered.reduce(into: [:]) { result, record in
                 for (field, versions) in record.conflicts where !["contacts.", "linkedin.", "tag."].contains(where: field.hasPrefix) {
                     if result[field] == nil { result[field] = versions }

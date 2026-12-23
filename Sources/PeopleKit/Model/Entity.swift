@@ -111,6 +111,8 @@ public enum Field {
     static let hasPhoto = "hasPhoto"
     /// The picture that the app put on a contact (``SavedPhoto``).
     static let savedPhoto = "savedPhoto"
+    /// The LinkedIn profile that the app put on a contact.
+    static let savedProfile = "savedProfile"
 
     public static let person = "person"
     public static let label = "label"

@@ -41,6 +41,9 @@ public struct SavedPhoto: Hashable, Sendable {
     }
 
     var text: String { "\(look) \(identity.key)" }
+
+    /// The photo as it is on the contact. It may no longer be here.
+    var photo: Photo { Photo(source: identity.kind == .linkedin ? .linkedin : .signal, identity: identity, version: "", look: look) }
 }
 
 /// A picture made ready to keep: square, small and in a common format.
