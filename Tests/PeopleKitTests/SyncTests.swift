@@ -42,6 +42,26 @@ struct SyncTests {
         try vault.expectSame()
     }
 
+    /// A note can be open in the editor while another device's edit arrives.
+    @Test func savingANoteKeepsWhatArrivedMeanwhile() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, iphone = vault.iphone.store
+        let hanna = try mac.addPerson(named: "Hanna Virtanen")
+        let day = vault.clock.now.addingTimeInterval(-3 * 86400), other = day.addingTimeInterval(86400)
+        try mac.addNote("Allergic to nuts.", about: hanna, on: day)
+        try await vault.exchange()
+        let opened = try #require(try mac.graph().notes[hanna]?.first)
+        try iphone.setNote(opened, text: "Very allergic to nuts.", on: other, channel: .inPerson)
+        try await vault.exchange()
+
+        try mac.setNote(opened, text: opened.text, on: opened.date, channel: .phone)
+        try mac.setNote(opened, text: "Allergic to nuts. Moving to Turku.", on: opened.date, channel: opened.channel)
+        try await vault.exchange()
+        let note = try #require(try iphone.graph().notes[hanna]?.first)
+        #expect(note.text == "Very allergic to nuts. Moving to Turku." && note.channel == .phone)
+        #expect(abs(note.date.timeIntervalSince(other)) < 0.001)
+        try vault.expectSame()
+    }
+
     @Test func editsMadeWhileOthersArriveStay() async throws {
         let vault = try await TestVault(), mac = vault.mac.store, iphone = vault.iphone.store
         let hanna = try mac.addPerson(named: "Hanna Virtanen"), note = try mac.addNote("Allergic to nuts.", about: hanna)

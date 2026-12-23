@@ -279,7 +279,11 @@ struct NudgeTests {
         try store.history.save([HistoryItem(id: "m", channel: .meeting, direction: .none, date: date(2026, 12, 21, 10), participants: [owen], title: "Budget review", duration: 3600)])
         store.didChange()
         #expect(try store.digest(now: now, calendar: berlin).nudges.map { [$0.title, $0.detail] } == [["Add a note about Tobias", "Budget review, yesterday"]])
-        try store.addNote("Wants numbers by March", about: id, on: now)
+        let early = try store.addNote("Has a new boss", about: id, on: date(2026, 12, 20, 18))
+        #expect(try store.digest(now: now, calendar: berlin).nudges.count == 1)
+        try store.delete(early)
+        // Written for the day of the meeting, with any time.
+        try store.addNote("Wants numbers by March", about: id, on: date(2026, 12, 21, 8))
         #expect(try store.digest(now: now, calendar: berlin).nudges.isEmpty)
     }
 

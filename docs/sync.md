@@ -32,7 +32,7 @@ Each entity is its own small Automerge document.
 
 - Edits to different fields both count.
 - Edits to the same note are merged word by word.
-- Edits to the same field at the same time: every device shows the same one, and offers the other on the person's page.
+- Edits to the same field at the same time: every device shows the same one, and offers the other on the person's page. For a note's date and kind, it doesn't offer the other.
 - One number linked to two people, or something deleted on one device and edited on another: kept, and put on the review list for you to decide.
 
 Joining two people adds a link instead of moving data, so it can always be undone.
