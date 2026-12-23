@@ -86,7 +86,7 @@ struct LogRow: View {
 }
 
 extension TimelineEntry.Kind {
-    static let filters: [(TimelineEntry.Kind?, String)] = [(nil, "All"), (.messages, "Messages"), (.met, "Met"), (.call, "Calls"), (.email, "Email"), (.note, "Notes")]
+    static let filters: [(TimelineEntry.Kind?, String)] = [(nil, "All"), (.note, "Notes"), (.messages, "Messages"), (.met, "Met"), (.call, "Calls"), (.email, "Email")]
 
     var symbol: String {
         switch self {

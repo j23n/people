@@ -64,7 +64,8 @@ struct NoteEditor: View {
         #if os(macOS)
         .frame(width: 460, height: person == nil ? 700 : 540)
         #else
-        .formSheet(.fraction(0.85))
+        // Choosing someone takes more room.
+        .formSheet(person == nil ? .large : .fraction(0.85))
         #endif
         .onAppear {
             if note == nil { date = model.now }
@@ -81,7 +82,10 @@ struct NoteEditor: View {
 
     private var words: some View {
         TextEditor(text: $text).font(.system(size: AppModel.isMac ? 14 : 17)).scrollContentBackground(.hidden).focused($isWriting)
-            .frame(height: 130)
+            // Some Macs always show a scroll bar, also next to nothing.
+            .scrollIndicators(text.isEmpty ? .never : .automatic)
+            // On the iPhone, the rest has to fit above the keyboard.
+            .frame(height: AppModel.device == "iPhone" ? 104 : 130)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(channel == nil ? "Write a note" : "Optional").font(.system(size: AppModel.isMac ? 14 : 17)).foregroundStyle(Theme.muted)
@@ -95,7 +99,8 @@ struct NoteEditor: View {
 
     @ViewBuilder private var what: some View {
         SectionTitle("What")
-        Chips(options: Self.kinds, selection: $channel)
+        // All five fit next to each other on an iPhone.
+        Chips(options: Self.kinds, selection: $channel, padding: AppModel.isMac ? 16 : 12)
     }
 
     @ViewBuilder private var when: some View {

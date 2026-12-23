@@ -105,6 +105,8 @@ struct PillStyle: ButtonStyle {
     }
     var weight: Weight = .primary
     var fills = false
+    /// Left and right of the text.
+    var padding: CGFloat = 16
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -122,7 +124,7 @@ struct PillStyle: ButtonStyle {
             .font(.system(size: AppModel.isMac ? 14 : 15, weight: .semibold))
             .lineLimit(1)
             .foregroundStyle(text)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, padding)
             .frame(maxWidth: fills ? .infinity : nil, minHeight: AppModel.isMac ? 34 : 44)
             .background(background, in: .capsule)
             .contentShape(.capsule)
@@ -131,7 +133,9 @@ struct PillStyle: ButtonStyle {
 }
 
 extension ButtonStyle where Self == PillStyle {
-    static func pill(_ weight: PillStyle.Weight = .primary, fills: Bool = false) -> PillStyle { PillStyle(weight: weight, fills: fills) }
+    static func pill(_ weight: PillStyle.Weight = .primary, fills: Bool = false, padding: CGFloat = 16) -> PillStyle {
+        PillStyle(weight: weight, fills: fills, padding: padding)
+    }
 }
 
 extension View {
