@@ -42,10 +42,6 @@ struct PhoneRoot: View {
             let name = UserDefaults.standard.string(forKey: "tab") ?? ""
             // Settings then opens Sync.
             if let start = name == "sync" ? .settings : Tabs(rawValue: name) { tab = start }
-            // For Scripts/screenshots.sh, because simctl can't turn an iPad.
-            if UserDefaults.standard.bool(forKey: "landscape") {
-                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
-            }
         }
         #endif
     }
