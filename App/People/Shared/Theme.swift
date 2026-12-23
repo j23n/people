@@ -98,6 +98,8 @@ extension Avatar {
 struct PillStyle: ButtonStyle {
     enum Weight {
         case primary, plain, quiet, danger
+        /// Beside another button on a page, before a question that asks again.
+        case plainDanger
         /// On a card in this hue: the main button, the one beside it, and one that is on.
         case filled(Hue), raised(Hue), marked(Hue)
     }
@@ -111,6 +113,7 @@ struct PillStyle: ButtonStyle {
         case .plain: (Theme.card, Theme.ink)
         case .quiet: (Hue.plum.tint, Hue.plum.ink)
         case .danger: (Theme.danger, Theme.onInk)
+        case .plainDanger: (Theme.card, Theme.danger)
         case let .filled(hue): (hue.ink, Theme.onInk)
         case let .raised(hue): (Theme.raised, hue.ink)
         case let .marked(hue): (hue.mid, hue.ink)

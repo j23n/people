@@ -66,6 +66,8 @@ struct AccountRow<Action: View>: View {
     let title: String
     let detail: String
     var needsYou = false
+    /// Whether a click on the row opens a page.
+    var opens = false
     @ViewBuilder let action: Action
 
     var body: some View {
@@ -77,6 +79,7 @@ struct AccountRow<Action: View>: View {
             TwoLines(title: title, detail: detail)
             Spacer(minLength: 0)
             action
+            if opens { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true) }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .contentShape(.rect)
