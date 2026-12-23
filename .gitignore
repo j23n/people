@@ -10,3 +10,5 @@ Packages/
 App/People.xcodeproj/
 /build/
 /logs/
+/screenshots/
+Signing.xcconfig

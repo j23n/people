@@ -161,7 +161,7 @@ struct SyncPage: View {
                 Button("Turn on sync") { Task { await model.turnOnAgain() } }.buttonStyle(.pill(.filled(.orange), fills: !AppModel.isMac))
             }.colourCard(.orange, padding: 18).padding(.top, 16)
         }
-        if model.syncStatus == .accountChanged { AccountCard().padding(.top, 16) }
+        if model.syncStatus == .accountChanged { AccountCard().padding(.top, AppModel.isMac ? 22 : 16) }
         ForEach(questions) { question in
             QuestionCard(question: question) { place = .recover } chooseCode: { place = .codes } join: { place = .join(.start) }
                 .padding(.top, !AppModel.isMac ? 16 : question == questions.first ? 22 : 0)
@@ -295,7 +295,7 @@ private struct QuestionCard: View {
                     Text("Enter your recovery code to choose which devices stay.")
                     Button("Enter recovery code", action: enterCode).buttonStyle(.pill(.filled(.orange), fills: !AppModel.isMac))
                 } else {
-                    Text("Two of them removed each other, or both changed the recovery code. This \(kind) still syncs with the devices below.")
+                    Text("Two of them removed each other, or both changed the recovery code. This \(kind) still syncs with the devices in your list.")
                     Button("They removed each other", action: enterCode).buttonStyle(.pill(.filled(.orange), fills: !AppModel.isMac))
                     Button("Both changed the code", action: chooseCode).buttonStyle(.pill(.raised(.orange), fills: !AppModel.isMac))
                 }

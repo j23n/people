@@ -15,3 +15,5 @@ CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = Config/Mac-cloud-$(PEOPLE_CLOUD).entitleme
 CODE_SIGN_ENTITLEMENTS[sdk=iphone*] = Config/iPhone-cloud-$(PEOPLE_CLOUD).entitlements
 
 #include? "Local.xcconfig"
+// The team from `make signing TEAM=…`, as in the other j23n apps. Git ignores it too.
+#include? "../../Signing.xcconfig"
