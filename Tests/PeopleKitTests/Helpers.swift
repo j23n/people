@@ -19,13 +19,3 @@ func text(_ id: String, _ who: Identity, _ text: String, at date: Date, outgoing
     HistoryItem(id: id, channel: .message, direction: outgoing ? .outgoing : .incoming, date: date, participants: [who], group: group, text: text)
 }
 
-/// Passes one store's waiting edits to others the way the log does.
-func exchange(_ stores: [PeopleStore], number: Int) throws {
-    let batches = try stores.map { ($0.device, try $0.entities.takeOutbox(limit: .max, number: number)) }
-    for store in stores {
-        for (device, operations) in batches where device != store.device {
-            try store.entities.apply(operations, from: device, number: number)
-        }
-        store.didChange()
-    }
-}

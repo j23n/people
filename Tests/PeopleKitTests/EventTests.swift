@@ -182,21 +182,22 @@ struct EventTests {
         #expect(try last(otherHanna) == nil)
     }
 
-    @Test func devicesAgree() throws {
-        let phone = try makeStore()
+    @Test func devicesAgree() async throws {
+        let vault = try await TestVault(mac: store), phone = vault.iphone.store
         let dinner = event("dinner", "Dinner", at: date(2026, 12, 19)), choir = event("choir-16", "Choir", at: date(2026, 12, 16), series: "choir", .weekday)
         try save(dinner, choir)
         try store.setPeople([mara], at: "choir-16", everyTime: true)
         // The answer arrives before the events.
-        try exchange([store, phone], number: 1)
+        try await vault.mac.sync.handOver()
+        try await vault.mac.sync.engine.sync()
+        try await vault.iphone.sync.sync()
         #expect(try log(phone).isEmpty)
-        try phone.history.save(Wire.decode([HistoryItem].self, from: Wire.encode([dinner, choir])), pack: "2026-12")
-        phone.didChange()
+        try await vault.exchange()
         #expect(try log(phone) == ["Mara Lindqvist: Choir"])
         // Both add someone while offline, and both are kept.
         try store.setPeople([mara], at: "dinner", everyTime: false)
         try phone.setPeople([jonas], at: "dinner", everyTime: false)
-        try exchange([store, phone], number: 2)
+        try await vault.exchange()
         for device in [store, phone] {
             #expect(try Set(device.event("dinner", now: now)?.people ?? []) == [mara, jonas])
             #expect(try device.lastContact(mara, now: now)?.headline == "Dinner" && device.lastContact(jonas, now: now)?.headline == "Dinner")

@@ -20,7 +20,7 @@ struct MacRoot: View {
                 Section {
                     Text("To review").badge(model.toReview).tag(Navigator.Place.review)
                     Text("Accounts").badge(model.accountsNeedingYou).tag(Navigator.Place.accounts)
-                    Text("Sync").badge(model.conflicts.count).tag(Navigator.Place.sync)
+                    Text("Sync").badge(model.syncDecisions).tag(Navigator.Place.sync)
                     Text("Settings").tag(Navigator.Place.settings)
                 }
             }

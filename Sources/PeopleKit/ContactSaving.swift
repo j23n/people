@@ -140,12 +140,12 @@ extension PeopleStore {
     public func forgetContact(of person: EntityID, identities: [Identity], wasNew: Bool) throws {
         try change {
             for identity in identities where try entities.record(identity.linkID)?[flag: Field.fromContacts] == true {
-                _ = try entities.edit(identity.linkID) { try $0.set(Field.fromContacts, to: nil) }
+                _ = try entities.edit(identity.linkID) { $0.set(Field.fromContacts, to: nil) }
             }
             guard wasNew, try entities.record(person)?[flag: Field.fromContacts] == true else { return }
             _ = try entities.edit(person) { draft in
-                try draft.set(Field.fromContacts, to: nil)
-                for field in [Field.name, Field.birthday, Field.address] { try draft.set(Field.contacts(field), to: nil) }
+                draft.set(Field.fromContacts, to: nil)
+                for field in [Field.name, Field.birthday, Field.address] { draft.set(Field.contacts(field), to: nil) }
             }
         }
     }

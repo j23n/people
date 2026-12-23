@@ -435,7 +435,7 @@ struct LinkedInPeopleTests {
 
     @Test func keepsWhatYouOrContactsSay() async throws {
         let id = try linkedIn.store.addPerson(named: "Mara Lindqvist", identities: [mara])
-        try linkedIn.store.edit(id) { try $0.set(Field.organisation, "Her own studio") }
+        try linkedIn.store.edit(id) { $0.set(Field.organisation, "Her own studio") }
         try await linkedIn.read([], connections: [connection("Mara", "Lindqvist", "mara-lindqvist", company: "Quay Studio", position: "Architect")])
         let person = try #require(try linkedIn.store.graph().person(id))
         #expect(person.organisation == "Her own studio")
@@ -454,9 +454,9 @@ struct LinkedInPeopleTests {
     @Test func changesNothingWithoutNews() async throws {
         try linkedIn.store.addPerson(named: "Mara Lindqvist", identities: [mara])
         try await linkedIn.read([], connections: [connection("Mara", "Lindqvist", "mara-lindqvist", company: "Quay Studio")])
-        _ = try linkedIn.store.entities.takeOutbox(number: 1)
+        let edits = try linkedIn.store.entities.waitingEdits
         try await linkedIn.importer.update(now: now.addingTimeInterval(86400))
-        #expect(try linkedIn.store.entities.waitingEdits == 0)
+        #expect(try linkedIn.store.entities.waitingEdits == edits)
     }
 
     @Test func readsProfileLinks() {

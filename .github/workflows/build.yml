@@ -29,6 +29,13 @@ jobs:
       - run: Scripts/build.sh
       - run: Scripts/screenshots.sh Mac build/Build/Products/Debug/People.app screenshots
       - run: Scripts/screenshots.sh iPhone build/Build/Products/Debug-iphonesimulator/People.app screenshots
+      # The real apps, without made-up people: do they open and have a Keychain?
+      - run: |
+          Scripts/try-sync.sh --fresh
+          sleep 20
+          xcrun simctl io booted screenshot screenshots/test-iphone.png
+          screencapture -x screenshots/test-mac.png
+          pkill -x People || true
       # Release checks more, and is what gets installed.
       - run: Scripts/build.sh "Mac iPhone" Release
       - uses: actions/upload-artifact@v4

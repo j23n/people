@@ -1,5 +1,5 @@
 {
-  "originHash" : "1a8574bbc49aaba78ebaff507cf6d18a50b05cf406b69ab6f410a74bfe8c8488",
+  "originHash" : "4e15ae72a2fa4c6d3310c2ee0e080b1033955610f8d4dfd52d1c25a64a97f99d",
   "pins" : [
     {
       "identity" : "phonenumberkit",
@@ -35,6 +35,14 @@
       "state" : {
         "revision" : "df01f95c89b1e93435419ed15ffd51c9d98293db",
         "version" : "5.4.0"
+      }
+    },
+    {
+      "identity" : "synckit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/j23n/synckit.git",
+      "state" : {
+        "revision" : "0297c143cf17f8c1e7419313a14384f82202ffef"
       }
     }
   ],
