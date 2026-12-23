@@ -41,6 +41,8 @@ enum DemoData {
             do {
                 try await disagree(here, mine, other, others)
                 await model.showDemo(syncedAt: synced)
+                // Tells Scripts/screenshots.sh that everything is there.
+                if let file = UserDefaults.standard.string(forKey: "ready") { try Data().write(to: URL(filePath: file)) }
             } catch { model.problem = "\(error)" }
         }
         model.mail.showDemo(MailAccount(address: "me@example.com", server: "imap.example.com", username: "me@example.com"), MailSummary(count: 940, oldest: date(2023, 3, 3), updatedAt: synced))
