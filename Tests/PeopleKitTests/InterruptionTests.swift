@@ -81,7 +81,9 @@ struct InterruptionTests {
             case 2, 3: if let one { fresh[place].insert(try store.addNote("Note \(step)", about: one).rawValue) }
             case 4: if let note { try store.setNote(note, text: "Edited \(step)") }
             case 5: if let note { try store.delete(note); deleted.insert(note.rawValue) }
-            case 6: if let one { try store.link(phone("0171 555000\(step % 10)"), to: one) }
+            case 6:
+                if let one { try store.link(phone("0171 555000\(step % 10)"), to: one) }
+                if step.isMultiple(of: 2) { try store.unlink(phone("0171 555000\(step % 7)"), movingTo: step.isMultiple(of: 4) ? one : nil) }
             case 7, 8:
                 let id = "message \(step)", month = Int.random(in: 9...12, using: &random)
                 _ = try installed[0].device.store.history.save([text(id, phone("0171 5550001"), "Text \(step)", at: date(2026, month, 5))])

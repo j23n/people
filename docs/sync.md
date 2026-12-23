@@ -37,6 +37,8 @@ Each entity is its own small Automerge document.
 
 Joining two people adds a link instead of moving data, so it can always be undone.
 
+History belongs to a number, an address or an account, and its link says whose that is. Unlinking one changes only the link. The link stays, with nobody in `person` and a field `not.<person>` for whoever it was taken off, so no device links it to them again by itself or asks whether it's theirs.
+
 ## Imported history
 
 One Mac imports. The first one does, and another takes over when you choose it under Sync or when the first one was removed.

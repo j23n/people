@@ -273,15 +273,26 @@ private struct DetailsCard: View {
     let person: Person
     @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
+    /// What is about to go to someone else.
+    @State private var moving: Identity?
+    @State private var unlinked: UnlinkedAccount?
+
+    /// What was just taken off this person.
+    private struct UnlinkedAccount {
+        let title: String
+        let detail: String
+        let decision: UUID
+    }
 
     var body: some View {
         Card {
-            ForEach(person.identities, id: \.self) { identity in
-                if identity.kind == .linkedin {
-                    FactRow(label: "LinkedIn", value: identity.formatted)
-                } else {
-                    FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: model.graph.name(of: identity))
-                }
+            ForEach(person.identities, id: \.self) { account($0) }
+            if let unlinked, let decision = model.decisions.first(where: { $0.id == unlinked.decision }) {
+                HStack(spacing: 12) {
+                    TwoLines(title: unlinked.title, detail: unlinked.detail)
+                    Spacer(minLength: 0)
+                    Button("Undo") { model.undo(decision) }.buttonStyle(.pill(.quiet))
+                }.padding(.horizontal, 16).padding(.vertical, 8)
             }
             field("Address", Field.address, person.address)
             field("Birthday", Field.birthday, person.birthday.map { birthday in
@@ -297,10 +308,44 @@ private struct DetailsCard: View {
                 .buttonStyle(.plain).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.accent)
                 .padding(.horizontal, 16).padding(.vertical, 11)
         }
+        .sheet(isPresented: .init(get: { moving != nil }, set: { if !$0 { moving = nil } })) {
+            PersonPicker(title: "Whose is it?", excluding: person.id) { other in
+                if let moving { unlink(moving, movingTo: model.graph.person(other)) }
+            }
+        }
+        #if DEBUG
+        // For Scripts/screenshots.sh.
+        .onAppear { if UserDefaults.standard.bool(forKey: "unlink"), let profile = person.identities(.linkedin).first { unlink(profile) } }
+        #endif
+    }
+
+    private func account(_ identity: Identity) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: identity.kind == .linkedin ? identity.formatted : model.graph.name(of: identity))
+            Menu {
+                Button("Belongs to someone else…", systemImage: "arrow.right") { moving = identity }
+                Button("Unlink from \(person.firstName)", systemImage: "minus.circle") { unlink(identity) }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+                    .frame(width: AppModel.isMac ? 28 : 44, height: AppModel.isMac ? 24 : 40).contentShape(.rect)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Change \(Self.label(identity))")
+            // The row ends with room for it.
+            .padding(.leading, AppModel.isMac ? -12 : -16).padding(.trailing, AppModel.isMac ? 8 : 4)
+        }
+    }
+
+    private func unlink(_ identity: Identity, movingTo other: Person? = nil) {
+        // It may be on their contact, and nobody agreed to change that.
+        let contacts = person.contactIdentities.contains(identity) ? ". Contacts stays as it is." : ""
+        let detail = (other.map { "Now with \($0.name)" } ?? "Under To review, with its messages") + contacts
+        guard let decision = model.unlink(identity, from: person, movingTo: other) else { return }
+        unlinked = UnlinkedAccount(title: "\(Self.label(identity)) unlinked", detail: detail, decision: decision)
     }
 
     private static func label(_ identity: Identity) -> String {
-        switch identity.kind { case .email: "Email"; case .signal: "Signal"; default: "Phone" }
+        switch identity.kind { case .email: "Email"; case .signal: "Signal"; case .linkedin: "LinkedIn"; default: "Phone" }
     }
 
     private func name(_ field: String) -> String {
