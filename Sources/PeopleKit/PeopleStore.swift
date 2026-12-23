@@ -39,6 +39,8 @@ public struct SearchResults: Sendable, Equatable {
     }
     public var people: [PersonSummary] = []
     public var notes: [Message] = []
+    /// Named after the event, with where it was and who was there.
+    public var events: [Message] = []
     public var messages: [Message] = []
     public init() {}
 }
@@ -333,7 +335,14 @@ public final class PeopleStore: Sendable {
         results.notes = graph.notes.values.joined().filter { matches($0.text) }.sorted { $0.date > $1.date }.map {
             .init(id: $0.id.rawValue, person: .person($0.person), name: graph.person($0.person)?.name ?? "", detail: "Note, \(phrases.short($0.date))", text: $0.text, date: $0.date)
         }
-        results.messages = try history.search(query).map { hit in
+        let hits = try history.search(query)
+        results.events = hits.filter { $0.item.channel == .meeting }.map { hit in
+            let people = graph.people(at: hit.item).compactMap(graph.person)
+            let unknown = graph.guests(of: hit.item).all.filter { graph.owner(of: $0) == nil }.map { graph.givenName(of: $0) ?? graph.name(of: $0) }
+            return .init(id: hit.id, person: (people.first?.id).map(PersonSummary.Subject.person), name: hit.item.title ?? "Event", detail: phrases.short(hit.item.date),
+                         text: ([hit.item.text].compactMap { $0 } + people.map(\.name) + unknown).joined(separator: ", "), date: hit.item.date)
+        }
+        results.messages = hits.filter { $0.item.channel != .meeting }.map { hit in
             let subject = graph.guests(of: hit.item).all.first.map { identity in graph.owner(of: identity).map(PersonSummary.Subject.person) ?? .unnamed(identity) }
             let name: String = switch subject {
             case let .person(id): graph.person(id)?.name ?? ""
@@ -342,7 +351,7 @@ public final class PeopleStore: Sendable {
             }
             let source = hit.item.channel == .message ? "Text" : hit.item.channel.name
             return .init(id: hit.id, person: subject, name: hit.item.direction == .outgoing ? "You to \(name)" : name,
-                         detail: "\(source), \(phrases.short(hit.item.date))", text: (hit.item.channel == .meeting ? hit.item.title : hit.item.text ?? hit.item.title) ?? "", date: hit.item.date)
+                         detail: "\(source), \(phrases.short(hit.item.date))", text: hit.item.text ?? hit.item.title ?? "", date: hit.item.date)
         }
         return results
     }
