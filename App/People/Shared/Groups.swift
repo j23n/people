@@ -15,7 +15,8 @@ struct Chips<Value: Hashable>: View {
                 }
             }
         }
-        .scrollIndicators(.hidden)
+        // Hidden ones still show for people who always see scroll bars.
+        .scrollIndicators(.never)
         // On the iPhone, a long row goes on to the edge of the screen.
         .scrollClipDisabled(!AppModel.isMac)
     }

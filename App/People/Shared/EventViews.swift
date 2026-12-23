@@ -203,8 +203,13 @@ struct EventSheet: View {
             // A new field for the next name.
             PersonField(prompt: "Add a name", excluding: Set(known)) { guests.append(.known($0)) } add: { guests.append(.new($0)) }.id(guests)
             if let recurrence = event.recurrence {
-                Toggle("Same \(model.phrases.every(recurrence, from: event.date))", isOn: $everyTime).tint(Theme.accent).toggleStyle(.switch)
-                    .fontWeight(.medium).padding(.horizontal, 16).frame(minHeight: 50).onCard(radius: 16).padding(.top, 14)
+                let title = "Same \(model.phrases.every(recurrence, from: event.date))"
+                HStack {
+                    Text(title).fontWeight(.medium).accessibilityHidden(true)
+                    Spacer()
+                    Toggle(title, isOn: $everyTime).labelsHidden().tint(Theme.accent).toggleStyle(.switch)
+                }
+                .padding(.horizontal, 16).frame(minHeight: 50).onCard(radius: 16).padding(.top, 14)
             }
         }
     }
