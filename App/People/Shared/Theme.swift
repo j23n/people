@@ -74,10 +74,14 @@ enum Theme {
     static func hue(_ summary: PersonSummary) -> Hue { summary.colour.map { people[$0] } ?? .grey }
 }
 
+/// Someone's photo, or their initials where there is none.
 struct Avatar: View {
     let initials: String
     let hue: Hue
     var size: CGFloat = 44
+    var photo: Photo?
+    @Environment(AppModel.self) private var model
+    @State private var loaded: (photo: Photo, image: CGImage)?
 
     var body: some View {
         Text(initials)
@@ -85,13 +89,46 @@ struct Avatar: View {
             .foregroundStyle(hue.ink)
             .frame(width: size, height: size)
             .background(hue.mid, in: .circle)
+            .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill().clipShape(.circle) } }
             .accessibilityHidden(true)
+            .task(id: photo) {
+                guard let photo, image == nil, let found = await PhotoCache.load(photo, from: model.store.photos) else { return }
+                if !Task.isCancelled { loaded = (photo, found) }
+            }
+    }
+
+    private var image: CGImage? {
+        guard let photo else { return nil }
+        return loaded?.photo == photo ? loaded?.image : PhotoCache.image(photo)
     }
 }
 
 extension Avatar {
-    init(_ person: Person, size: CGFloat = 44) { self.init(initials: person.initials, hue: Theme.hue(person.id), size: size) }
-    init(_ summary: PersonSummary, size: CGFloat = 44) { self.init(initials: summary.initials, hue: Theme.hue(summary), size: size) }
+    init(_ person: Person, size: CGFloat = 44) { self.init(initials: person.initials, hue: Theme.hue(person.id), size: size, photo: person.photo) }
+    init(_ summary: PersonSummary, size: CGFloat = 44) { self.init(initials: summary.initials, hue: Theme.hue(summary), size: size, photo: summary.photo) }
+}
+
+/// Photos that were shown lately, in memory only.
+enum PhotoCache {
+    /// Pixels, which is enough for the largest avatar.
+    private static let side = 240
+    private static let images = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.countLimit = 200
+        return cache
+    }()
+
+    private static func key(_ photo: Photo) -> NSString { "\(photo.id) \(photo.version)" as NSString }
+    static func image(_ photo: Photo) -> CGImage? { images.object(forKey: key(photo)) }
+
+    /// Reads it in the background, because an import can hold up the database.
+    static func load(_ photo: Photo, from store: PhotoStore) async -> CGImage? {
+        if let image = image(photo) { return image }
+        let side = side
+        guard let image = await Task.detached(operation: { (try? store.data(photo)).flatMap { PhotoImage.read($0, side: side) } }).value else { return nil }
+        images.setObject(image, forKey: key(photo))
+        return image
+    }
 }
 
 /// Rounded buttons in the weights the design uses.
@@ -193,6 +230,7 @@ struct PageTitle: View {
 struct FactRow: View {
     let label: String
     let value: String
+    var url: URL?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -200,7 +238,9 @@ struct FactRow: View {
             // can be selected.
             Text(label).foregroundStyle(Theme.muted).fixedSize()
             Spacer(minLength: 16)
-            Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing).textSelection(.enabled)
+            if let url { Link(value, destination: url).foregroundStyle(Theme.accent).multilineTextAlignment(.trailing) } else {
+                Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing).textSelection(.enabled)
+            }
         }
         .font(.system(size: 15))
         .padding(.horizontal, 16).padding(.vertical, 10)

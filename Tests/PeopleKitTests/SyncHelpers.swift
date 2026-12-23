@@ -134,3 +134,6 @@ struct SeededGenerator: RandomNumberGenerator {
         return z ^ (z >> 31)
     }
 }
+
+/// What SyncKit calls a photo.
+func photoID(_ name: String) -> SyncKit.EntityID? { SyncKit.EntityID(kind: "photo", name: name) }

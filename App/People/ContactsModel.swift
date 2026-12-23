@@ -23,6 +23,8 @@ final class ContactsModel {
 
     private(set) var permission = AppleContactsAccess.Permission.notAsked
     private(set) var changes: [ContactChange] = []
+    /// What is on contacts from accounts that turned out to be someone else's.
+    private(set) var leftovers: [EntityID: ContactLeftover] = [:]
     private(set) var isSaving = false
     /// What the list saved last, until that is undone.
     private(set) var lastSaved: [EntityID: SavedContact] = [:]
@@ -61,6 +63,7 @@ final class ContactsModel {
         guard permission == .allowed else {
             book = nil
             changes = []
+            leftovers = [:]
             return
         }
         let access = access
@@ -73,9 +76,9 @@ final class ContactsModel {
         guard let book else { return }
         comparisons += 1
         let this = comparisons, store = store
-        let found = await Task.detached { (try? book.changes(for: store.graph())) ?? [] }.value
+        let found = await Task.detached { (try? store.graph()).map { (changes: book.changes(for: $0), leftovers: book.leftovers(for: $0)) } }.value
         // A later one may have finished first.
-        if this == comparisons { changes = found }
+        if this == comparisons { (changes, leftovers) = (found?.changes ?? [], found?.leftovers ?? [:]) }
     }
 
     /// Asks for access the first time. Later only the system's settings help.
@@ -114,6 +117,14 @@ final class ContactsModel {
         let report = await Task.detached { saver.undo(saved) }.value
         await refresh()
         return report
+    }
+
+    func remove(_ leftover: ContactLeftover) async throws {
+        guard let saver else { throw SaveProblem.notAllowed }
+        isSaving = true
+        defer { isSaving = false }
+        try await Task.detached { try saver.remove(leftover) }.value
+        await refresh()
     }
 
     // MARK: The list

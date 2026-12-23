@@ -23,6 +23,7 @@ The app can stop after any step. A batch of edits stays the same until SyncKit h
 | Link, exclusion, event and others with a predictable name | `k/` and a hash of the name | Its fields, and the name itself in `entity` |
 | `setting:importer` | The same | The device that imports |
 | `pack:<UUID>` | The same | A month, and history of that month as a blob |
+| `photo:<UUID>` | The same | Which account a photo is of and where it came from, and the photo as a blob |
 
 A predictable name lets two devices that make the same link while offline end up with one. It's hashed because SyncKit allows only a few characters in a name.
 
@@ -59,6 +60,12 @@ Devices disagree when two of them removed each other, or when the recovery code 
 
 - *They removed each other.* The recovery code settles which devices stay.
 - *Both changed the code.* The person picks the code of one device, adds the devices with the other code there again, and removes their old entries. "Keep this code" gives up what is left of the other side (`PeopleSync.keepThisCode()`).
+
+## Photos
+
+The Mac that imports also writes the photos, each as an entity of its own. A photo never changes. When someone has a new one, the Mac writes that and deletes the old one. It belongs to an account, or to a person if it came from Contacts, and links say who has that account. So unlinking an account moves its photo without changing it.
+
+What the app puts on a contact is noted on the person: a photo by its look and its account, a LinkedIn profile by its name. When Contacts is read again, the app knows its own photo by that and doesn't take it for the person's own.
 
 ## Another iCloud account
 

@@ -64,13 +64,20 @@ With iCloud on, let Xcode create the container under Signing & Capabilities the 
 
 To try sync without a paid account and without touching your own data, run `Scripts/try-sync.sh`. It opens a test version of the Mac app and one in an iPhone simulator, which exchange encrypted files through `/Users/Shared/PeopleSyncTest`. With `--ipad` it opens an iPad instead of the iPhone.
 
+### Photos
+
+People have the photo from Contacts, or else the one from Signal, or else the one from LinkedIn. Without any, their initials show. A photo from an account goes with the account, so unlinking it takes the photo off the person too. Photos sync to your other devices, encrypted like everything else.
+
+Settings can turn photos off on a device. Then it shows none, and a Mac reads none.
+
 ### Apple Contacts
 
-When you say whose number something is under To review, or add a birthday or an address to someone, the app asks whether to save it to Contacts too. Settings can make it always or never do that. Not in Contacts, on the same page, lists everything Contacts lacks, so you can save it in one go.
+When you say whose number or LinkedIn profile something is under To review, or add a birthday or an address to someone, the app asks whether to save it to Contacts too. Settings can make it always or never do that. Not in Contacts, on the same page, lists everything Contacts lacks, so you can save it in one go.
 
-- It only adds: new contacts, phone numbers, email addresses, home addresses and birthdays. If a contact has another birthday or address, that one stays.
+- It only adds: new contacts, phone numbers, email addresses, home addresses, birthdays, LinkedIn profiles, and photos from Signal or LinkedIn. If a contact has another birthday, address, LinkedIn profile or photo, that one stays.
 - Undo takes out only what the app added. It won't delete a contact that has changed since.
-- A number or email address you take out of Contacts yourself isn't offered again.
+- A number, an email address, a LinkedIn profile or a photo you take out of Contacts yourself isn't offered again.
+- When you unlink an account whose photo or LinkedIn profile the app put on a contact, the person's page asks whether to take it out there too.
 - Merging people never changes Contacts.
 - Before the first save, the app writes all your contacts to a vCard file, which isn't encrypted. Settings shows where it is. If that fails, nothing is saved. The file may lack notes. For a complete backup, choose File › Export › Contacts Archive in Contacts on the Mac first.
 - macOS doesn't let an app change a contact that has a note, unless Apple allowed that app to read notes. The app says so for each contact this affects. Running from Xcode can hide this. New contacts work either way.
@@ -101,7 +108,7 @@ brew install signal-cli
 - Signal unlinks a device that wasn't used for 45 days. Link it again and add a new export to fill the gap.
 - Messages you delete only for yourself stay here.
 - Calls with one person are read too, but not how long they lasted. Group calls aren't.
-- signal-cli keeps the keys to your linked device in `~/Library/Application Support/<bundle id>/signal`, which isn't encrypted. Unlinking deletes them.
+- signal-cli keeps the keys to your linked device, and the photos of your Signal contacts, in `~/Library/Application Support/<bundle id>/signal`, which isn't encrypted. Unlinking deletes them.
 
 #### Calls you make
 
@@ -127,6 +134,7 @@ LinkedIn can take a few hours to hand out anything the first time. After that th
 - Your connections aren't added as people. If one has the same name as someone in the app, To review asks whether they are the same person. One whose email address is known here is linked without asking.
 - Where someone works is filled in from LinkedIn if you and Contacts say nothing about it. LinkedIn removed employers and job titles from its downloads on 20 December 2026, and may do the same here.
 - People you never wrote back to, such as recruiters, stay out of the Log and To review. Spam, drafts and advertisements aren't read.
+- LinkedIn doesn't hand out photos of your connections. A message can come with its sender's photo, so only some people you write with have one from there.
 - LinkedIn ends a token after a year at most. The app then asks for a new one.
 - The token stays in the Keychain on that Mac. To revoke it, remove your app on LinkedIn under Settings › Data privacy › Permitted services.
 

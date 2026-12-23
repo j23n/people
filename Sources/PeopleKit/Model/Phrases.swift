@@ -111,11 +111,11 @@ public struct Phrases: Sendable {
     /// numbers and addresses are, for a new contact.
     public func details(_ details: ContactDetails, isPlain: Bool = false) -> String {
         let parts = details.identities.map { identity in
-            isPlain ? identity.formatted : (identity.kind == .email ? "email " : "phone ") + identity.formatted
-        } + [details.address.map { "address \($0)" }, details.birthday.map { "birthday \(birthday($0))" }].compactMap { $0 }
+            identity.kind == .linkedin ? "LinkedIn profile" : isPlain ? identity.formatted : (identity.kind == .email ? "email " : "phone ") + identity.formatted
+        } + [details.address.map { "address \($0)" }, details.birthday.map { "birthday \(birthday($0))" }, details.photo.map { _ in "photo" }].compactMap { $0 }
         let text = parts.joined(separator: ", ")
         // An email address keeps its case.
-        return isPlain && !details.identities.isEmpty ? text : text.prefix(1).uppercased() + text.dropFirst()
+        return isPlain && details.identities.first.map { $0.kind != .linkedin } == true ? text : text.prefix(1).uppercased() + text.dropFirst()
     }
 
     /// What tells a contact from another one with the same name.

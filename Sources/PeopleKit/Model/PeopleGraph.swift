@@ -60,9 +60,20 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var contactNames: [String]
     /// The numbers and addresses that are, or were, in Apple Contacts.
     public var contactIdentities: Set<Identity>
+    /// Whether a contact of theirs has, or had, a picture.
+    public var hasContactPhoto = false
+    /// The picture that the app put on their contact.
+    public var savedPhoto: SavedPhoto?
+    /// The LinkedIn profile that the app put on their contact.
+    public var savedProfile: Identity?
+    /// The pictures there are of them, with the one to show first.
+    public var photos: [Photo] = []
     /// Fields that two devices changed at the same time, by field name.
     public var conflicts: [String: [FieldVersion]]
 
+    public var photo: Photo? { photos.first }
+    /// The one to put on a contact that has none.
+    public var accountPhoto: Photo? { photos.first { $0.source != .contacts } }
     public var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
 
     public var initials: String {
@@ -124,12 +135,14 @@ public struct PeopleGraph: Sendable {
     private var root: [EntityID: EntityID] = [:]
     private var owner: [Identity: EntityID] = [:]
     private var names: [Identity: String] = [:]
+    private var photos: [Identity: [Photo]] = [:]
 
     public init() {}
 
     /// `names` are what sources call the identities nobody has named here.
-    public init(records: [EntityRecord], names: [Identity: String] = [:]) {
+    public init(records: [EntityRecord], names: [Identity: String] = [:], photos: [Photo] = []) {
         self.names = names
+        self.photos = Dictionary(grouping: photos, by: \.identity)
         let byKind = Dictionary(grouping: records, by: { $0.id.kind })
         let persons = byKind[.person] ?? []
         root = Self.roots(Dictionary(uniqueKeysWithValues: persons.map { ($0.id, $0[entity: Field.mergedInto]) }))
@@ -148,7 +161,10 @@ public struct PeopleGraph: Sendable {
             if link[flag: Field.fromContacts] || link[string: Field.label] != nil { inContacts.insert(identity) }
         }
         for (id, members) in Dictionary(grouping: persons, by: { root[$0.id] ?? $0.id }) {
-            people[id] = Self.person(id, members: members, identities: identities[id] ?? [], inContacts: inContacts)
+            var person = Self.person(id, members: members, identities: identities[id] ?? [], inContacts: inContacts)
+            let found = person.members.map(Identity.init(person:)) + person.identities
+            person.photos = Photo.Source.allCases.flatMap { source in found.compactMap { self.photos[$0]?.first { $0.source == source } } }
+            people[id] = person
         }
 
         for record in byKind[.note] ?? [] {
@@ -196,6 +212,8 @@ public struct PeopleGraph: Sendable {
     }
     /// What an invitation or an account calls someone.
     public func givenName(of identity: Identity) -> String? { names[identity] }
+    /// The picture an account has.
+    public func photo(of identity: Identity) -> Photo? { photos[identity]?.first }
     public func areDistinct(_ a: Person, _ b: Person) -> Bool {
         a.members.contains { first in b.members.contains { distinct.contains([first, $0]) } }
     }
@@ -250,6 +268,9 @@ public struct PeopleGraph: Sendable {
             labels: Dictionary(sorted.compactMap { identity, label in label.map { (identity, $0) } }, uniquingKeysWith: { a, _ in a }),
             contactNames: ordered.compactMap { $0[string: Field.contacts(Field.name)] },
             contactIdentities: inContacts.intersection(sorted.map(\.0)),
+            hasContactPhoto: ordered.contains { $0[flag: Field.contacts(Field.hasPhoto)] },
+            savedPhoto: ordered.lazy.compactMap { $0[string: Field.contacts(Field.savedPhoto)].flatMap(SavedPhoto.init) }.first,
+            savedProfile: ordered.lazy.compactMap { $0[string: Field.contacts(Field.savedProfile)].map(Identity.init(key:)) }.first,
             conflicts: ordered.reduce(into: [:]) { result, record in
                 for (field, versions) in record.conflicts where !["contacts.", "linkedin.", "tag."].contains(where: field.hasPrefix) {
                     if result[field] == nil { result[field] = versions }

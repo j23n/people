@@ -119,6 +119,12 @@ struct LinkedInClient: Sendable {
         try await get("memberChangeLogs", ["q": "memberAndApplication", "count": "\(Self.changesAtOnce)", "startTime": "\(start)"])?["elements"]?.list ?? []
     }
 
+    /// A picture from LinkedIn's file server, which must not get the token.
+    func picture(_ url: URL) async throws -> Data? {
+        let (data, status) = try await send(URLRequest(url: url))
+        return status == 200 ? data : nil
+    }
+
     private func get(_ path: String, _ query: [String: String]) async throws -> LinkedInValue? {
         var tries = 0
         while true {

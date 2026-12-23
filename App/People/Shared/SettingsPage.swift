@@ -32,6 +32,7 @@ struct SettingsPage: View {
                 // The Mac has Sync in the sidebar.
                 if !AppModel.isMac { Card { LinkRow(title: "Sync", value: model.syncSummary) { place = .sync } }.padding(.top, 14) }
                 ContactsSection { place = .missing }
+                PhotosSection()
                 SectionTitle("About")
                 Card { LinkRow(title: "Acknowledgments", value: "") { place = .acknowledgments } }
             }
@@ -71,8 +72,25 @@ private struct ContactsSection: View {
                 }
                 if let copy = contacts.copy { CopyRow(copy: copy) }
             }
-            Text("Adds people, numbers, emails, addresses and birthdays. Never changes or deletes what’s there.")
+            Text("Adds people, numbers, emails, addresses, birthdays, LinkedIn profiles and photos. Never changes or deletes what’s there.")
                 .font(.system(size: 14)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
+        }
+    }
+}
+
+private struct PhotosSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        SectionTitle("Photos")
+        Card {
+            Toggle(isOn: .init(get: { model.usesPhotos }, set: { model.usesPhotos = $0 })) {
+                TwoLines(title: "Use photos", detail: "From Contacts, Signal and LinkedIn").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, 10)
+            #if os(macOS)
+            .toggleStyle(.switch)
+            #endif
         }
     }
 }
@@ -258,7 +276,7 @@ struct MissingContactsPage: View {
         Picker("Which contact?", selection: $picked[change.person]) {
             Text(contacts.count == 1 ? "A contact has this name" : "\(contacts.count) contacts match").tag(Pick?.none)
             ForEach(contacts) { Text("\($0.name), \(model.phrases.summary($0))").tag(Pick?.some(.contact($0.id))) }
-            Text("New contact").tag(Pick?.some(.new))
+            if change.details.reachesSomeone { Text("New contact").tag(Pick?.some(.new)) }
         }
         .labelsHidden()
         .onChange(of: picked[change.person]) { isLeftOut.remove(change.person) }

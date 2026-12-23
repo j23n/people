@@ -509,6 +509,7 @@ extension SignalImporter {
         guard deletingMessages else { return }
         try store.db.transaction {
             try store.history.delete(try store.db.query("SELECT id FROM items WHERE channel IN (?, ?)", [.text(Channel.signal.rawValue), .text(Channel.signalCall.rawValue)]) { $0.string(0) })
+            try store.photos.remove(.signal)
             for key in ["signal.known", "signal.edits"] { try store.setSetting(key, to: nil as Date?) }
         }
         store.didChange()
@@ -541,6 +542,7 @@ extension SignalImporter {
         }
         let lastRead: Date? = try store.setting("signal.peopleAt")
         if counter.total > 0 || lastRead.map({ now.timeIntervalSince($0) > 86400 }) ?? true { try await readPeople(tool, now: now) }
+        try readPhotos()
         try store.setSetting("signal.updatedAt", to: now)
         try store.setSetting("signal.unlinkedAt", to: nil as Date?)
         return counter.total
@@ -561,6 +563,28 @@ extension SignalImporter {
         private var count = 0
         var total: Int { lock.withLock { count } }
         func add(_ more: Int) -> Int { lock.withLock { count += more; return count } }
+    }
+
+    /// Takes over the pictures that signal-cli has loaded. It loads them when it
+    /// lists people, but only of those whose profile it may read, so one that
+    /// isn't there says nothing.
+    private func readPhotos() throws {
+        guard try store.usesPhotos else { return }
+        let wants = try store.wantsPhoto()
+        let known = try known()
+        for (account, person) in known {
+            guard let identity = Self.identity(account, number: nil, known), wants(identity), let file = photo(of: account, person.number) else { continue }
+            let facts = try FileManager.default.attributesOfItem(atPath: file.path)
+            let version = "\((facts[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0) \(facts[.size] ?? 0)"
+            try store.photos.save(.signal, of: identity, version: version) { try? Data(contentsOf: file) }
+        }
+    }
+
+    /// The one they chose, before the one your phone has for them.
+    private func photo(of account: String, _ number: String?) -> URL? {
+        let folder = dataFolder.appendingPathComponent("avatars")
+        return ["profile", "contact"].flatMap { kind in [number, account].compactMap { $0 }.map { folder.appendingPathComponent("\(kind)-\($0)") } }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     private func readPeople(_ tool: SignalCLI, now: Date) async throws {

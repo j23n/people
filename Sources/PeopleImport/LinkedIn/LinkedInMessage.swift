@@ -62,7 +62,15 @@ struct LinkedInRow {
 /// an identifier here, and usually their profile next to it.
 struct LinkedInChange {
     enum Kind { case created, edited, deleted }
-    struct Member: Equatable { var profile: String, name: String? }
+    struct Member: Equatable {
+        var profile: String, name: String?
+        var photo: Picture?
+    }
+    struct Picture: Equatable {
+        /// LinkedIn's name for it, which stays the same while the address changes.
+        var id: String
+        var url: URL
+    }
 
     var kind: Kind
     var message: String
@@ -104,6 +112,18 @@ struct LinkedInChange {
     private static func member(_ found: LinkedInValue?) -> Member? {
         guard let person = found?["member~"] ?? found, let name = person["vanityName"]?.text, let profile = Reaching.linkedInProfile("linkedin.com/in/\(name)") else { return nil }
         let parts = [person["localizedFirstName"]?.text, person["localizedLastName"]?.text].compactMap { $0 }
-        return Member(profile: profile, name: parts.isEmpty ? nil : parts.joined(separator: " "))
+        return Member(profile: profile, name: parts.isEmpty ? nil : parts.joined(separator: " "), photo: picture(person["profilePicture"]))
+    }
+
+    /// The smallest one that is large enough, or else the largest.
+    private static func picture(_ found: LinkedInValue?) -> Picture? {
+        let sizes = (found?["displayImage~"]?["elements"]?.list ?? []).compactMap { element -> (width: Double, url: URL)? in
+            guard let file = element["identifiers"]?.list.first?["identifier"]?.text, let url = URL(string: file), url.scheme == "https",
+                  let host = url.host, host == "licdn.com" || host.hasSuffix(".licdn.com") else { return nil }
+            let width = element["data"]?["com.linkedin.digitalmedia.mediaartifact.StillImage"]?["storageSize"]?["width"]?.number ?? 0
+            return (width, url)
+        }.sorted { $0.width < $1.width }
+        guard let best = sizes.first(where: { $0.width >= 200 }) ?? sizes.last else { return nil }
+        return Picture(id: found?["displayImage"]?.text ?? best.url.path, url: best.url)
     }
 }

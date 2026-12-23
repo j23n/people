@@ -1,5 +1,7 @@
 #if DEBUG
+import CoreGraphics
 import Foundation
+import ImageIO
 import PeopleImport
 @testable import PeopleKit
 
@@ -55,12 +57,12 @@ enum DemoData {
 
     /// Most of these people, so that a few are missing in Contacts.
     private static func contacts() -> PretendContacts {
-        func entry(_ name: String, _ number: Int, birthday: Birthday? = nil, address: String? = nil, more: [Identity] = []) -> AddressBookEntry {
-            AddressBookEntry(id: "\(name) \(number)", contact: ImportedContact(name: name, birthday: birthday, address: address, identities: ([phone(number)] + more).map { ($0, nil) }))
+        func entry(_ name: String, _ number: Int, birthday: Birthday? = nil, address: String? = nil, more: [Identity] = [], hasPhoto: Bool = false) -> AddressBookEntry {
+            AddressBookEntry(id: "\(name) \(number)", contact: ImportedContact(name: name, birthday: birthday, address: address, identities: ([phone(number)] + more).map { ($0, nil) }, hasPhoto: hasPhoto))
         }
         return PretendContacts([
             entry("Owen Achebe", 116, birthday: Birthday(month: 2, day: 14), address: "3 Harbour Street"),
-            entry("Mara Lindqvist", 101, birthday: Birthday(year: 1990, month: 12, day: 27), more: [Identity(.email, "mara@example.com")]),
+            entry("Mara Lindqvist", 101, birthday: Birthday(year: 1990, month: 12, day: 27), more: [Identity(.email, "mara@example.com")], hasPhoto: true),
             entry("Tobias Renner", 102),
             entry("Ines Cardoso", 103, birthday: Birthday(month: 1, day: 3)),
             entry("Priya Raman", 104),
@@ -88,6 +90,14 @@ enum DemoData {
             $0.set(Field.readsMessages, true)
         }
         try add(mara, "Mara Lindqvist", 101, ["Climbing"], days: 30, birthday: "1990-12-27", more: [Identity(.email, "mara@example.com")])
+        // Mara's is in Contacts, and the others come from accounts.
+        let pictures: [(source: Photo.Source, identity: Identity)] = [
+            (.contacts, Identity(person: mara)), (.linkedin, Identity(.linkedin, "owen-achebe")), (.signal, phone(105)), (.linkedin, Identity(.linkedin, "tobias-renner")),
+        ]
+        for (index, (source, identity)) in pictures.enumerated() {
+            try store.photos.save(source, of: identity, version: "demo") { DemoPicture.data(index) }
+        }
+        try store.edit(mara) { $0.set(Field.contacts(Field.hasPhoto), true) }
         try add(tobias, "Tobias Renner", 102, ["Client project"], more: [Identity(.email, "tobias@example.com")]) { $0.set(Field.organisation, "Renner & Co") }
         try add(ines, "Ines Cardoso", 103, ["Old flat"], days: 30, birthday: "--01-03")
         try add(priya, "Priya Raman", 104, ["Client project"], birthday: "1991-01-30", more: [Identity(.linkedin, "priya-raman")])
@@ -149,7 +159,7 @@ enum DemoData {
         let talk = ["Did you two get home alright?", "Yes, just in time for dinner", "My legs hurt", "Mine too. Next time the short loop", "Any news on the flat?", "Two viewings this week, one by the canal", "Fingers crossed"]
         for (index, line) in talk.enumerated() { add(phone(116), .message, index.isMultiple(of: 2) ? .outgoing : .incoming, date(2026, 11, 30, 9, index * 4), line) }
         _ = try store.history.save(items)
-        try store.history.saveNames([Identity(.email, "k.brandt@example.org"): "Katrin Brandt"])
+        try store.history.saveNames([Identity(.email, "k.brandt@example.org"): "Katrin Brandt", Identity(.linkedin, "tobias-renner"): "Tobias Renner"])
         // The on-device model would find this.
         if let lunch = items.first(where: { $0.text == "Lunch in January?" }) {
             try store.saveSignal(MessageSignal(asksForAnswer: true, plan: .init(activity: "lunch", time: "January")), for: lunch.id)
@@ -177,6 +187,39 @@ enum DemoData {
         try here.setNote(note, text: "Allergic to nuts. Moving to Turku in spring.")
         try other.delete(note)
         for device in [others, mine, others, mine] { try await device.sync() }
+    }
+}
+
+/// Drawn faces, so that no picture is of anyone.
+private nonisolated enum DemoPicture {
+    static func data(_ index: Int) -> Data? {
+        let looks: [(back: Int, skin: Int, hair: Int, shirt: Int)] = [(0xBFD9E8, 0xF2CDB0, 0x8A4B2A, 0x2F6F62), (0xF3D9A4, 0x8D5B3E, 0x2B211D, 0x3B4F8C), (0xD8E5C4, 0xF6D7C0, 0xE2B65C, 0xA2423D),
+                                                                      (0xD9D2E9, 0xEBC2A2, 0x5B5450, 0x33373F)]
+        let look = looks[index % looks.count], side = 400
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        func fill(_ color: Int) { context.setFillColor(red: Double(color >> 16 & 255) / 255, green: Double(color >> 8 & 255) / 255, blue: Double(color & 255) / 255, alpha: 1) }
+        func oval(_ color: Int, _ x: Double, _ y: Double, _ width: Double, _ height: Double) {
+            fill(color)
+            context.fillEllipse(in: CGRect(x: x, y: y, width: width, height: height))
+        }
+        fill(look.back)
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        oval(look.hair, 105, index.isMultiple(of: 2) ? 95 : 165, 190, index.isMultiple(of: 2) ? 260 : 190)
+        oval(look.shirt, 50, -150, 300, 270)
+        oval(look.skin, 165, 85, 70, 90)
+        oval(look.skin, 125, 115, 150, 195)
+        oval(look.hair, 120, 255, 160, 80)
+        for x in [165.0, 220] { oval(0x2B211D, x, 210, 15, 17) }
+        context.setStrokeColor(red: 0.45, green: 0.2, blue: 0.17, alpha: 1)
+        context.setLineWidth(6)
+        context.setLineCap(.round)
+        context.addArc(center: CGPoint(x: 200, y: 178), radius: 28, startAngle: .pi * 1.2, endAngle: .pi * 1.8, clockwise: false)
+        context.strokePath()
+        let result = NSMutableData()
+        guard let image = context.makeImage(), let target = CGImageDestinationCreateWithData(result, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(target, image, nil)
+        return CGImageDestinationFinalize(target) ? result as Data : nil
     }
 }
 

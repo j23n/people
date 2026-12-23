@@ -15,25 +15,29 @@ public struct AddressBookEntry: Identifiable, Sendable, Equatable {
 
 /// What the app can save to Apple Contacts, besides a name.
 public struct ContactDetails: Sendable, Equatable {
-    /// Only phone numbers and email addresses.
+    /// Only phone numbers, email addresses and a LinkedIn profile.
     public var identities: [Identity]
     public var birthday: Birthday?
     public var address: String?
-    public var isEmpty: Bool { identities.isEmpty && birthday == nil && address == nil }
+    public var photo: Photo?
+    public var isEmpty: Bool { identities.isEmpty && birthday == nil && address == nil && photo == nil }
+    /// Whether it has what makes a contact of its own worth having.
+    public var reachesSomeone: Bool { identities.contains { [.phone, .email].contains($0.kind) } }
 
-    public init(identities: [Identity] = [], birthday: Birthday? = nil, address: String? = nil) {
+    public init(identities: [Identity] = [], birthday: Birthday? = nil, address: String? = nil, photo: Photo? = nil) {
         self.identities = identities
         self.birthday = birthday
         self.address = address
+        self.photo = photo
     }
 
-    /// What a contact lacks. A birthday or an address that is already there
-    /// stays, even when it is a different one.
+    /// What a contact lacks. A birthday, an address, a LinkedIn profile or a
+    /// photo that is already there stays, even when it is a different one.
     public func missing(from contacts: [ImportedContact]) -> ContactDetails {
-        let there = Set(contacts.flatMap { $0.identities.map(\.identity) })
+        let there = Set(contacts.flatMap { $0.identities.map(\.identity) }), hasProfile = there.contains { $0.kind == .linkedin }
         return ContactDetails(
-            identities: identities.filter { !there.contains($0) }, birthday: contacts.contains { $0.birthday != nil } ? nil : birthday,
-            address: contacts.contains { $0.address != nil } ? nil : address
+            identities: identities.filter { !there.contains($0) && !(hasProfile && $0.kind == .linkedin) }, birthday: contacts.contains { $0.birthday != nil } ? nil : birthday,
+            address: contacts.contains { $0.address != nil } ? nil : address, photo: contacts.contains(where: \.hasPhoto) ? nil : photo
         )
     }
 }
@@ -66,10 +70,20 @@ public struct ContactChange: Identifiable, Sendable, Equatable {
         guard case .existing = target else { return self }
         var change = self
         change.details = ContactDetails(
-            identities: details.identities.filter(added.identities.contains), birthday: added.birthday == nil ? nil : details.birthday, address: added.address == nil ? nil : details.address
+            identities: details.identities.filter(added.identities.contains), birthday: added.birthday == nil ? nil : details.birthday, address: added.address == nil ? nil : details.address,
+            photo: added.photo == nil ? nil : details.photo
         )
         return change.details.isEmpty ? nil : change
     }
+}
+
+/// What the app put on someone's contact from an account that turned out not to
+/// be theirs.
+public struct ContactLeftover: Sendable, Equatable {
+    public let person: EntityID
+    /// The contacts it may be on.
+    public let contacts: [AddressBookEntry]
+    public let details: ContactDetails
 }
 
 /// This device's contacts, arranged for finding people in them.
@@ -95,12 +109,31 @@ public struct AddressBook: Sendable {
         }
     }
 
+    /// What is still on contacts from accounts that people no longer have.
+    public func leftovers(for graph: PeopleGraph) -> [EntityID: ContactLeftover] { graph.people.compactMapValues(leftover) }
+
+    private func leftover(of person: Person) -> ContactLeftover? {
+        let profile = person.savedProfile.flatMap { person.identities.contains($0) ? nil : $0 }
+        // Someone who has a photo of their own in Contacts got it since.
+        let photo = person.photos.contains { $0.source == .contacts } ? nil : person.savedPhoto.flatMap { person.identities.contains($0.identity) ? nil : $0.photo }
+        guard profile != nil || photo != nil else { return nil }
+        let names = Set((person.contactNames + [person.name]).map(Matching.key))
+        let found = names.flatMap { byName[$0] ?? [] } + (person.identities + [profile].compactMap { $0 }).flatMap { byIdentity[$0] ?? [] }.filter { names.contains(Matching.key(entries[$0].name)) }
+        let contacts = Set(found).sorted().map { entries[$0] }
+        let details = ContactDetails(
+            identities: [profile].compactMap { $0 }.filter { profile in contacts.contains { $0.contact.identities.contains { $0.identity == profile } } },
+            photo: contacts.contains(where: \.contact.hasPhoto) ? photo : nil
+        )
+        return details.isEmpty ? nil : ContactLeftover(person: person.id, contacts: contacts, details: details)
+    }
+
     /// What Contacts lacks about one person, or nil when it has everything.
     public func change(for person: Person, in graph: PeopleGraph) -> ContactChange? {
         // What was in Contacts once and is gone was taken out there.
+        let kept = person.identities.filter { !person.contactIdentities.contains($0) }
         let details = ContactDetails(
-            identities: person.identities.filter { [.phone, .email].contains($0.kind) && !person.contactIdentities.contains($0) },
-            birthday: person.birthday, address: person.address
+            identities: kept.filter { [.phone, .email].contains($0.kind) } + kept.filter { $0.kind == .linkedin }.prefix(1),
+            birthday: person.birthday, address: person.address, photo: person.hasContactPhoto ? nil : person.accountPhoto
         )
         func change(_ details: ContactDetails, _ target: ContactChange.Target) -> ContactChange? {
             details.isEmpty ? nil : ContactChange(person: person.id, name: person.name, details: details, target: target)
@@ -132,17 +165,46 @@ public struct AddressBook: Sendable {
         // Someone who was in Contacts and isn't any more was deleted there. A
         // contact without a name, number or address would help nobody, and the
         // next import couldn't tell whose it is.
-        guard person.contactNames.isEmpty, !details.identities.isEmpty, !Matching.key(person.name).isEmpty,
+        guard person.contactNames.isEmpty, details.reachesSomeone, !Matching.key(person.name).isEmpty,
               !person.identities.contains(where: { $0.formatted == person.name }) else { return nil }
         return change(details, .new)
     }
 }
 
 extension PeopleStore {
+    /// Notes which photo and which profile the app put on someone's contact.
+    public func rememberSaved(_ details: ContactDetails, of person: EntityID) throws {
+        let profile = details.identities.first { $0.kind == .linkedin }
+        guard details.photo != nil || profile != nil else { return }
+        try change {
+            _ = try entities.edit(person) { draft in
+                if let photo = details.photo {
+                    draft.set(Field.contacts(Field.hasPhoto), true)
+                    draft.set(Field.contacts(Field.savedPhoto), SavedPhoto(photo).text)
+                }
+                if let profile { draft.set(Field.contacts(Field.savedProfile), profile.key) }
+            }
+        }
+    }
+
+    /// Leaves on the contact what the app put there, as if the user had.
+    public func keepLeftover(_ leftover: ContactLeftover) throws {
+        try change { try clear([Field.savedPhoto, Field.savedProfile], of: leftover.person) }
+    }
+
+    private func clear(_ fields: [String], of person: EntityID) throws {
+        for member in try graph().person(person)?.members ?? [person] {
+            guard let record = try entities.record(member), fields.contains(where: { record.fields[Field.contacts($0)] != nil }) else { continue }
+            _ = try entities.edit(member) { draft in for field in fields { draft.set(Field.contacts(field), to: nil) } }
+        }
+    }
+
     /// Forgets that something was in Contacts, after the app took it out again.
     /// Otherwise it would count as deleted by the user.
-    public func forgetContact(of person: EntityID, identities: [Identity], wasNew: Bool) throws {
+    public func forgetContact(of person: EntityID, identities: [Identity], photo: Bool = false, wasNew: Bool) throws {
         try change {
+            if photo { try clear([Field.hasPhoto, Field.savedPhoto], of: person) }
+            if identities.contains(where: { $0.kind == .linkedin }) { try clear([Field.savedProfile], of: person) }
             for identity in identities where try entities.record(identity.linkID)?[flag: Field.fromContacts] == true {
                 _ = try entities.edit(identity.linkID) { $0.set(Field.fromContacts, to: nil) }
             }

@@ -76,7 +76,7 @@ struct InterruptionTests {
             let place = Int.random(in: 0..<3, using: &random), device = installed[place].device, store = device.store
             let graph = try store.graph(), one = graph.people.keys.sorted().randomElement(using: &random)
             let note = graph.notes.values.joined().map(\.id).sorted().randomElement(using: &random)
-            switch Int.random(in: 0..<16, using: &random) {
+            switch Int.random(in: 0..<19, using: &random) {
             case 0, 1: fresh[place].insert(try store.addPerson(named: "Person \(step)").rawValue)
             case 2, 3: if let one { fresh[place].insert(try store.addNote("Note \(step)", about: one).rawValue) }
             case 4: if let note { try store.setNote(note, text: "Edited \(step)") }
@@ -88,6 +88,16 @@ struct InterruptionTests {
                 let id = "message \(step)", month = Int.random(in: 9...12, using: &random)
                 _ = try installed[0].device.store.history.save([text(id, phone("0171 5550001"), "Text \(step)", at: date(2026, month, 5))])
                 fresh[0].insert(id)
+            case 16:
+                let photos = installed[0].device.store.photos
+                try photos.save(.signal, of: phone("0171 555000\(step % 5)"), version: "\(step)") { TestPicture.data(UInt8(step)) }
+                if .random(using: &random) { try photos.remove(.signal, except: [phone("0171 555000\(step % 5)")]) }
+            case 17:
+                // Stops while a photo is written.
+                if await installed[0].device.sync.engine.phase == .on, let (_, data, entity) = try installed[0].device.store.photos.begin(), let id = photoID(entity) {
+                    _ = try await installed[0].device.sync.engine.attach(data, to: id, as: "image")
+                }
+                try installed[0].reopen(vault)
             case 9:
                 try await stopWhileHandingOver(device)
                 try installed[place].reopen(vault)
@@ -133,6 +143,7 @@ struct InterruptionTests {
             #expect(safe.subtracting(deleted).subtracting(found).isEmpty, "\(one.device.name) lost something")
             #expect(shown[place] == shown[0], "\(one.device.name) shows something else")
             #expect(histories[place] == histories[0], "\(one.device.name) has another history")
+            #expect(try one.device.store.photos.all() == installed[0].device.store.photos.all(), "\(one.device.name) has other photos")
             #expect(try one.device.store.entities.waitingEdits == 0)
             #expect(try await one.device.sync.historyProgress().isReady)
         }

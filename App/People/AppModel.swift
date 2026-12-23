@@ -113,6 +113,7 @@ final class AppModel {
         self.linkedIn = LinkedInModel(importer: linkedIn)
         #endif
         self.isDemo = isDemo
+        usesPhotos = (try? store.usesPhotos) ?? true
     }
 
     /// - Parameter withoutSyncCopy: goes on after SyncKit's copy couldn't be
@@ -412,12 +413,18 @@ final class AppModel {
         return made
     }
 
+    /// Says yes to whether an account belongs to someone.
+    func link(_ identity: Identity, to person: Person, answering item: ReviewItem) {
+        let store = store
+        decide(item, "\(graph.name(of: identity)) is \(person.name)", adding: .init(person: person.id, details: identity.contactDetails(in: graph))) { try store.link(identity, to: person.id) } undo: { try store.link(identity, to: nil) }
+    }
+
     /// Takes an account off someone it was linked to by mistake. `other` is
     /// whose it is, if that is known. Returns the decision's identifier.
     func unlink(_ identity: Identity, from person: Person, movingTo other: Person? = nil) -> UUID? {
         let name = graph.name(of: identity), store = store
         var unlinked: Unlinked?
-        return decide(nil, other.map { "\(name) is \($0.name)" } ?? "\(name) isn’t \(person.name)", adding: other.map { Addition(person: $0.id, details: identity.contactDetails) }) {
+        return decide(nil, other.map { "\(name) is \($0.name)" } ?? "\(name) isn’t \(person.name)", adding: other.map { Addition(person: $0.id, details: identity.contactDetails(in: graph)) }) {
             unlinked = try store.unlink(identity, movingTo: other?.id)
         } undo: {
             if let unlinked { try store.undo(unlinked) }
@@ -479,6 +486,11 @@ final class AppModel {
         }
     }
 
+    /// Takes what came from someone else's account out of Contacts.
+    func remove(_ leftover: ContactLeftover) async {
+        do { try await contacts.remove(leftover) } catch { problem = "Couldn’t take it out of Contacts. \(ContactsModel.explain(error))" }
+    }
+
     func keepOnlyHere(_ decision: Decision) { setStep(.onlyHere, of: decision.id) }
 
     private func save(_ change: ContactChange, for decision: UUID) async {
@@ -494,6 +506,17 @@ final class AppModel {
         } catch {
             problem = "Couldn’t save \(change.name) to Contacts. \(ContactsModel.explain(error))"
             setStep(.offered(change), of: decision)
+        }
+    }
+
+    /// Whether this device uses photos.
+    var usesPhotos = true {
+        didSet {
+            guard usesPhotos != oldValue else { return }
+            let isOn = usesPhotos
+            perform { try store.setUsesPhotos(isOn) }
+            // Nothing was read while they were off.
+            if isOn { Task { await importNow() } }
         }
     }
 

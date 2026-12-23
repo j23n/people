@@ -5,8 +5,9 @@ import PeopleKit
 /// and take back what it added itself.
 public protocol ContactsAccess: Sendable {
     func entries() throws -> [AddressBookEntry]
-    /// Adds what is still missing to a contact, or makes a new one.
-    func add(_ details: ContactDetails, name: String, to contact: String?) throws -> SavedContact
+    /// Adds what is still missing to a contact, or makes a new one. `photo` is
+    /// the content of the one in `details`.
+    func add(_ details: ContactDetails, photo: Data?, name: String, to contact: String?) throws -> SavedContact
     func remove(_ saved: SavedContact) throws
     /// Every contact as vCards.
     func copy() throws -> Data
@@ -90,7 +91,13 @@ public struct ContactSaver: Sendable {
         var report = Report()
         for item in items {
             do {
-                report.saved[item.change.person] = try access.add(item.change.details, name: item.change.name, to: item.contact)
+                var details = item.change.details
+                let photo = try details.photo.flatMap(store.photos.data)
+                // It may have been replaced since.
+                if photo == nil { details.photo = nil }
+                let saved = try access.add(details, photo: photo, name: item.change.name, to: item.contact)
+                report.saved[item.change.person] = saved
+                try store.rememberSaved(saved.added, of: item.change.person)
             } catch { report.problems[item.change.person] = error as? SaveProblem ?? .refused(error.localizedDescription) }
         }
         return report
@@ -102,13 +109,21 @@ public struct ContactSaver: Sendable {
         for (person, contact) in saved {
             do {
                 try access.remove(contact)
-                try store.forgetContact(of: person, identities: contact.added.identities, wasNew: contact.isNew)
+                try store.forgetContact(of: person, identities: contact.added.identities, photo: contact.added.photo != nil, wasNew: contact.isNew)
             } catch {
                 report.saved[person] = contact
                 report.problems[person] = error as? SaveProblem ?? .refused(error.localizedDescription)
             }
         }
         return report
+    }
+}
+
+extension ContactSaver {
+    /// Takes out what the app put there from an account that isn't theirs.
+    public func remove(_ leftover: ContactLeftover) throws {
+        for contact in leftover.contacts { try access.remove(SavedContact(contact: contact.id, isNew: false, name: contact.name, added: leftover.details)) }
+        try store.forgetContact(of: leftover.person, identities: leftover.details.identities, photo: leftover.details.photo != nil, wasNew: false)
     }
 }
 
@@ -126,10 +141,10 @@ public final class PretendContacts: ContactsAccess, @unchecked Sendable {
 
     public func entries() -> [AddressBookEntry] { lock.withLock { contacts } }
 
-    public func add(_ details: ContactDetails, name: String, to contact: String?) throws -> SavedContact {
+    public func add(_ details: ContactDetails, photo: Data?, name: String, to contact: String?) throws -> SavedContact {
         try lock.withLock {
             guard let contact else {
-                let entry = AddressBookEntry(id: UUID().uuidString, contact: ImportedContact(name: name, birthday: details.birthday, address: details.address, identities: details.identities.map { ($0, nil) }))
+                let entry = AddressBookEntry(id: UUID().uuidString, contact: ImportedContact(name: name, birthday: details.birthday, address: details.address, identities: details.identities.map { ($0, nil) }, photo: photo))
                 contacts.append(entry)
                 return SavedContact(contact: entry.id, isNew: true, name: name, added: details)
             }
@@ -139,6 +154,7 @@ public final class PretendContacts: ContactsAccess, @unchecked Sendable {
             contacts[index].contact.identities += missing.identities.map { ($0, nil) }
             if let birthday = missing.birthday { contacts[index].contact.birthday = birthday }
             if let address = missing.address { contacts[index].contact.address = address }
+            if missing.photo != nil { (contacts[index].contact.hasPhoto, contacts[index].contact.photo) = (true, photo) }
             return SavedContact(contact: contact, isNew: false, name: contacts[index].name, added: missing)
         }
     }
@@ -153,6 +169,7 @@ public final class PretendContacts: ContactsAccess, @unchecked Sendable {
             contacts[index].contact.identities.removeAll { saved.added.identities.contains($0.identity) }
             if saved.added.birthday != nil { contacts[index].contact.birthday = nil }
             if saved.added.address != nil { contacts[index].contact.address = nil }
+            if let photo = saved.added.photo, contacts[index].contact.photo.flatMap(PreparedPhoto.init).map(photo.looksLike) == true { (contacts[index].contact.hasPhoto, contacts[index].contact.photo) = (false, nil) }
         }
     }
 

@@ -17,6 +17,7 @@ struct PersonPage: View {
                     VStack(spacing: 14) {
                         ReachOutcome(person: person)
                         ForEach(model.decisions.filter { $0.contact != nil && $0.addition.flatMap { model.graph.resolve($0.person) } == person.id }) { AnsweredCard(decision: $0) }
+                        if let leftover = model.contacts.leftovers[person.id] { LeftoverCard(person: person, leftover: leftover) }
                         ForEach(nudges) { NudgeCard(nudge: $0, sheet: $sheet) }
                     }
                     .padding(.horizontal, 16).padding(.top, 16).frame(maxWidth: 640)
@@ -40,7 +41,11 @@ struct PersonPage: View {
             .task(id: Reload(id: id, revision: model.revision)) { await load() }
             #if DEBUG
             // For Scripts/screenshots.sh.
-            .onAppear { if UserDefaults.standard.bool(forKey: "note") { sheet = .note(nil) } }
+            .onAppear {
+                if UserDefaults.standard.bool(forKey: "note") { sheet = .note(nil) }
+                guard UserDefaults.standard.bool(forKey: "answer") else { return }
+                for item in model.matches { if case let .knownName(identity, _, match) = item, match.id == id { model.link(identity, to: match, answering: item) } }
+            }
             #endif
         } else {
             ContentUnavailableView("Person not found", systemImage: "person")
@@ -321,7 +326,8 @@ private struct DetailsCard: View {
 
     private func account(_ identity: Identity) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: identity.kind == .linkedin ? identity.formatted : model.graph.name(of: identity))
+            FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: identity.kind == .linkedin ? identity.formatted : model.graph.name(of: identity),
+                    url: identity.kind == .linkedin ? Reaching.linkedInURL(identity) : nil)
             Menu {
                 Button("Belongs to someone else…", systemImage: "arrow.right") { moving = identity }
                 Button("Unlink from \(person.firstName)", systemImage: "minus.circle") { unlink(identity) }

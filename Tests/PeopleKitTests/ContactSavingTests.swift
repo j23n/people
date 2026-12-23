@@ -15,7 +15,7 @@ import Testing
         let store = try makeStore()
         let mara = try store.addPerson(named: "Mara Lind", identities: [mobile, email, Identity(.signal, "abc"), Identity(.linkedin, "mara")])
         #expect(try changes(store, entry("1", "Owen Achebe", [work])) == [
-            ContactChange(person: mara, name: "Mara Lind", details: ContactDetails(identities: [email, mobile]), target: .new),
+            ContactChange(person: mara, name: "Mara Lind", details: ContactDetails(identities: [email, mobile, Identity(.linkedin, "mara")]), target: .new),
         ])
     }
 
@@ -149,5 +149,9 @@ import Testing
         #expect(phrases.details(all) == "Email mara@example.com, phone \(phone("+4917123456789").formatted), address 14 Garden Row, birthday 29 February")
         #expect(phrases.details(ContactDetails(identities: [email], birthday: Birthday(month: 1, day: 30)), isPlain: true) == "mara@example.com, birthday 30 January")
         #expect(phrases.details(ContactDetails(address: "14 Garden Row")) == "Address 14 Garden Row")
+        let photo = Photo(source: .linkedin, identity: Identity(.linkedin, "mara"), version: "1", look: "1")
+        #expect(phrases.details(ContactDetails(identities: [Identity(.linkedin, "mara")], photo: photo)) == "LinkedIn profile, photo")
+        #expect(phrases.details(ContactDetails(identities: [Identity(.linkedin, "mara")], photo: photo), isPlain: true) == "LinkedIn profile, photo")
+        #expect(phrases.details(ContactDetails(photo: photo)) == "Photo")
     }
 }

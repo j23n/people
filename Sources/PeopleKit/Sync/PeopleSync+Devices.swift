@@ -232,8 +232,9 @@ extension PeopleSync {
     public func continueJoining(with code: PairingCode) async throws -> JoinProgress {
         let progress = try await engine.continueJoining(with: code)
         if progress == .joined, !keepingWhatIsHere {
-            // SyncKit deletes what it has. The history that was only here isn't in there.
+            // SyncKit deletes what it has. The history and the photos that were only here aren't in there.
             try store.history.deleteAll()
+            try store.photos.deleteAll()
             keepingWhatIsHere = true
             store.didChange()
         }
