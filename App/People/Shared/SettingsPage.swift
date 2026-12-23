@@ -4,14 +4,22 @@ import SwiftUI
 
 struct SettingsPage: View {
     @Environment(AppModel.self) private var model
-    @State private var showsMissing = false
+    @State private var place = Place.overview
+
+    private enum Place { case overview, missing, sync }
 
     var body: some View {
-        if showsMissing { MissingContactsPage { showsMissing = false } } else {
+        switch place {
+        case .overview:
             overview
                 #if DEBUG
-                .onAppear { if UserDefaults.standard.bool(forKey: "missing") { showsMissing = true } }
+                .onAppear {
+                    if UserDefaults.standard.bool(forKey: "missing") { place = .missing }
+                    if !AppModel.isMac, UserDefaults.standard.string(forKey: "tab") == "sync" { place = .sync }
+                }
                 #endif
+        case .missing: MissingContactsPage { place = .overview }
+        case .sync: SyncPage { place = .overview }
         }
     }
 
@@ -19,7 +27,9 @@ struct SettingsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageTitle(title: "Settings")
-                ContactsSection { showsMissing = true }
+                // The Mac has Sync in the sidebar.
+                if !AppModel.isMac { Card { LinkRow(title: "Sync", value: model.syncSummary) { place = .sync } }.padding(.top, 14) }
+                ContactsSection { place = .missing }
             }
             .frame(maxWidth: 640)
             .padding(AppModel.isMac ? 32 : 16)
@@ -47,14 +57,7 @@ private struct ContactsSection: View {
                     }.labelsHidden().fixedSize()
                 }.padding(.horizontal, 16).padding(.vertical, 10)
                 if contacts.permission == .allowed {
-                    Button(action: showMissing) {
-                        HStack(spacing: 8) {
-                            Text("Not in Contacts").fontWeight(.semibold).foregroundStyle(Theme.ink)
-                            Spacer(minLength: 0)
-                            Text(ContactChange.count(contacts.changes)).foregroundStyle(Theme.muted)
-                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
-                        }.padding(.horizontal, 16).padding(.vertical, 12).contentShape(.rect)
-                    }.buttonStyle(.plain)
+                    LinkRow(title: "Not in Contacts", value: ContactChange.count(contacts.changes), action: showMissing)
                 } else {
                     HStack(spacing: 8) {
                         Text("Not in Contacts").fontWeight(.semibold).foregroundStyle(Theme.ink)
@@ -139,7 +142,7 @@ struct MissingContactsPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 BackButton("Settings", action: back)
                 HStack(alignment: .top, spacing: 8) {
-                    PageTitle(title: "Not in Contacts", subtitle: ContactChange.count(contacts.changes))
+                    PageTitle(title: "Not in Contacts", subtitle: ContactChange.count(contacts.changes)).lineLimit(1).minimumScaleFactor(0.8)
                     if !contacts.changes.isEmpty { selectAll(chosen.isEmpty) }
                     if AppModel.isMac { save(chosen) }
                 }
@@ -154,7 +157,11 @@ struct MissingContactsPage: View {
             .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !AppModel.isMac, !contacts.changes.isEmpty { save(chosen).padding(.horizontal, 16).padding(.bottom, 12) }
+            if !AppModel.isMac, !contacts.changes.isEmpty {
+                save(chosen).padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 12)
+                    // The list fades out behind the button.
+                    .background { LinearGradient(colors: [Theme.page.opacity(0), Theme.page], startPoint: .top, endPoint: .center).ignoresSafeArea() }
+            }
         }
         .background(Theme.page)
         .task { await contacts.refresh() }

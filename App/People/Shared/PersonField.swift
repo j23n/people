@@ -50,7 +50,7 @@ struct PersonField<Nobody: View>: View {
     private func field(_ name: String, hasMatches: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted).accessibilityHidden(true)
-            TextField(prompt, text: $text).textFieldStyle(.plain).foregroundStyle(Theme.ink).autocorrectionDisabled()
+            TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(Theme.muted)).textFieldStyle(.plain).foregroundStyle(Theme.ink).autocorrectionDisabled()
                 .onSubmit { if !hasMatches, !name.isEmpty, nobody == nil { add(name) } }
                 #if os(iOS)
                 .textInputAutocapitalization(.words)

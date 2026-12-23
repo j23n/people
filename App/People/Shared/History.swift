@@ -22,9 +22,16 @@ struct HistoryPage: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 #if os(macOS)
                 BackButton(navigator.place == .review ? "To review" : "People") { navigator.history = nil }
-                HStack(spacing: 12) {
-                    PageTitle(title: "Everything with \(name)")
-                    SearchField(prompt: "Search messages and notes", text: $query).frame(width: 260)
+                // The search goes below a name that doesn't fit beside it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        PageTitle(title: "Everything with \(name)").lineLimit(1)
+                        SearchField(prompt: "Search messages and notes", text: $query).frame(width: 260)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        PageTitle(title: "Everything with \(name)")
+                        SearchField(prompt: "Search messages and notes", text: $query)
+                    }
                 }
                 #else
                 PageTitle(title: "Everything")

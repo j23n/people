@@ -147,7 +147,7 @@ struct LogEditor: View {
                         DatePicker("Day", selection: $date, in: ...model.now, displayedComponents: .date).labelsHidden()
                     }
                     SectionTitle("Note")
-                    TextField("Optional", text: $text, axis: .vertical).textFieldStyle(.plain).lineLimit(3...8)
+                    TextField("Note", text: $text, prompt: Text("Optional").foregroundStyle(Theme.muted), axis: .vertical).textFieldStyle(.plain).lineLimit(3...8)
                         .padding(14).background(Theme.card, in: .rect(cornerRadius: 16))
                 }.padding(20)
             }
@@ -159,7 +159,9 @@ struct LogEditor: View {
         .foregroundStyle(Theme.ink)
         .background(Theme.page)
         #if os(macOS)
-        .frame(width: 460, height: 560)
+        .frame(width: 460, height: person == nil ? 660 : 500)
+        #else
+        .presentationDetents([.fraction(0.75), .large])
         #endif
         .onAppear { date = model.now }
         .sheet(isPresented: $isPicking) { PersonPicker(title: "Who") { chosen = $0 } }

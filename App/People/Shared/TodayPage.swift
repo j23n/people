@@ -60,7 +60,7 @@ struct TodayPage: View {
         let events = model.agenda.events.filter { model.phrases.days(from: model.now, to: $0.date) == 0 && ($0.isAllDay || $0.end ?? $0.date > model.now) }
         if !events.isEmpty {
             SectionTitle("Events")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10, alignment: .top), GridItem(.flexible(), spacing: 10, alignment: .top)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10, alignment: .top)], spacing: 10) {
                 ForEach(events) { event in
                     VStack(alignment: .leading, spacing: 12) {
                         Button { open(event) } label: { card(event) }.buttonStyle(.plain)
@@ -68,6 +68,7 @@ struct TodayPage: View {
                     }
                     .foregroundStyle(hue(event)?.ink ?? Theme.ink)
                     .padding(18)
+                    .frame(maxHeight: .infinity, alignment: .top)
                     .onCard(hue(event)?.tint ?? Theme.card, radius: 22, hasShadow: hue(event) == nil)
                     .overlay { if event.isOpen { outline(22) } }
                 }
@@ -79,8 +80,8 @@ struct TodayPage: View {
         let person = model.graph.person(event.people.first)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).font(.system(size: 24, weight: .bold)).tracking(-0.2)
-                Spacer()
+                Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).font(.system(size: 24, weight: .bold)).tracking(-0.2).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
                 if let person { Avatar(person, size: 36) } else if event.isOpen { NobodyYet(size: 36) }
             }.frame(minHeight: 36)
             VStack(alignment: .leading, spacing: 2) {

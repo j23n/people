@@ -124,8 +124,10 @@ struct RecoveryCodePage: View {
                 Text("It gets your data back if you lose all your devices. The app doesn’t keep it, so it can’t show it again.").foregroundStyle(Theme.muted).padding(.horizontal, 4)
                 Button("Change the code") { step = .current }.buttonStyle(.pill(fills: true)).padding(.top, 6)
                 Text("Change it if someone may have seen it. You need the current code for this.").foregroundStyle(Theme.muted).padding(.horizontal, 4)
-                SectionTitle("Lost the code?")
-                Text("Set up sync again to get a new one. Then add your other devices again.").foregroundStyle(Theme.muted).padding(.horizontal, 4)
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionTitle("Lost the code?")
+                    Text("Set up sync again to get a new one. Then add your other devices again.").foregroundStyle(Theme.muted).padding(.horizontal, 4)
+                }
                 Button("Set up sync again") { step = .startOver }.buttonStyle(.pill(.plain, fills: true))
                 if model.overview.questions.contains(where: { $0.id == SyncQuestion.removedEachOther(stopsSync: true).id }) {
                     Text("Did you do that on another device already?").foregroundStyle(Theme.muted).padding(.horizontal, 4)

@@ -369,6 +369,20 @@ struct AgendaTests {
         #expect(try store.timeline(.person(id), now: now, calendar: berlin).entries.map(\.detail) == ["Phone call", "Starts a new job in March"])
     }
 
+    @Test func searchFindsEventsByPlaceAndTitle() throws {
+        let store = try makeStore()
+        let id = try store.addPerson(named: "Ines Cardoso", identities: [ines])
+        try store.history.save([
+            meeting("lunch", "Lunch", at: date(2026, 12, 21, 12), with: [ines], place: "Harbour café"),
+            text("1", ines, "See you at the harbour", at: date(2026, 12, 20)),
+        ])
+        store.didChange()
+        let found = try store.search("harbour")
+        #expect(found.events.map(\.id) == ["lunch"] && found.messages.map(\.id) == ["1"])
+        #expect(found.events.first?.person == .person(id) && found.events.first?.name == "Lunch" && found.events.first?.text == "Harbour café, Ines Cardoso")
+        #expect(try store.search("lunch").events.count == 1 && store.search("lunch").messages.isEmpty)
+    }
+
     @Test func birthdaysAndRecentContact() throws {
         let store = try makeStore()
         let id = try store.addPerson(named: "Ines Cardoso", identities: [ines]), jonas = try store.addPerson(named: "Jonas Meier")
