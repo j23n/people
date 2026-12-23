@@ -55,8 +55,10 @@ public enum SyncQuestion: Sendable, Equatable, Identifiable {
     /// until the person removes it or lets it stay.
     case removedButThere(id: String, name: String)
     /// Two devices removed each other, and no third one can settle which stays:
-    /// only the recovery code does. This device may go on until then.
-    case removedEachOther(stopsSync: Bool)
+    /// only the recovery code does. Or both changed the recovery code, and the
+    /// person has to choose one (``PeopleSync/keepThisCode()``). SyncKit doesn't
+    /// tell which it is. This device may go on until then.
+    case disagreement(stopsSync: Bool)
     /// Another device changed the recovery code, so the saved one is void.
     case codeChanged(Date)
     /// Another device set up sync at the same moment, and this one should join it.
@@ -67,18 +69,20 @@ public enum SyncQuestion: Sendable, Equatable, Identifiable {
     public var id: String {
         switch self {
         case let .removedButThere(id, _): "there \(id)"
-        case .removedEachOther: "each other"
+        case let .disagreement(stopsSync): "disagreement \(stopsSync)"
         case .codeChanged: "code"
         case .setUpTwice: "twice"
         case let .quiet(id, _, _): "quiet \(id)"
         }
     }
 
+    public var isDisagreement: Bool { if case .disagreement = self { true } else { false } }
+
     /// Whether edits wait for the answer.
     public var stopsSync: Bool {
         switch self {
         case .removedButThere: true
-        case let .removedEachOther(stopsSync): stopsSync
+        case let .disagreement(stopsSync): stopsSync
         case .codeChanged, .setUpTwice, .quiet: false
         }
     }
@@ -128,7 +132,7 @@ extension PeopleSync {
         var questions: [SyncQuestion] = []
         for id in lastReport.heldFor.sorted() { questions.append(.removedButThere(id: id, name: await engine.writer(id)?.name ?? "")) }
         // Removing one of those settles it.
-        if isStuck || lastReport.isKeyringDisputed, lastReport.heldFor.isEmpty { questions.append(.removedEachOther(stopsSync: isStuck)) }
+        if isStuck || lastReport.isKeyringDisputed, lastReport.heldFor.isEmpty { questions.append(.disagreement(stopsSync: isStuck)) }
         if lastReport.otherVault?.wins == true { questions.append(.setUpTwice) }
         if let date = try store.setting("sync.codeChanged", as: Date.self) { questions.append(.codeChanged(date)) }
         for device in devices where lastReport.quietDevices.contains(device.id) {
@@ -245,6 +249,18 @@ extension PeopleSync {
     public func changeRecoveryCode(from current: RecoveryCode, to new: RecoveryCode) async throws {
         try await engine.changeRecoveryCode(from: current, to: new)
         try confirmCodeChange()
+    }
+
+    /// Settles it when the recovery code was changed on two devices at once: the
+    /// one that this device has counts. Devices with the other one have to be
+    /// added again, and what only they have is lost otherwise. Throws
+    /// `SyncError.notReady` while a device is listed that has the other code,
+    /// or when that isn't what the devices disagree about.
+    public func keepThisCode() async throws {
+        try await handOver()
+        try await engine.giveUpOtherSides()
+        try await show(engine.unhandledChanges())
+        lastReport.isKeyringDisputed = false
     }
 
     /// The groups of devices to pick from, where devices removed each other.

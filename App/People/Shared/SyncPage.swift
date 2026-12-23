@@ -9,7 +9,7 @@ struct SyncPage: View {
     @Environment(AppModel.self) private var model
     @State private var place = Place.overview
 
-    enum Place: Equatable { case overview, turnOn, recoveryCode, join(JoinFlow.Step), recover, addDevice, device(String), settled, review }
+    enum Place: Equatable { case overview, turnOn, recoveryCode, join(JoinFlow.Step), recover, codes, addDevice(settles: Bool), device(String), settled, review }
 
     var body: some View {
         switch place {
@@ -20,8 +20,9 @@ struct SyncPage: View {
             #endif
         case .recoveryCode: RecoveryCodePage(join: { place = .join(.start) }, back: { place = .overview })
         case .recover: RecoverFlow(back: { place = .overview }) { place = .overview }
+        case .codes: TwoCodesPage(add: { place = .addDevice(settles: true) }, join: { place = .join(.start) }) { place = .overview }
         case let .join(step): JoinFlow(step: step) { place = .overview }
-        case .addDevice: AddDevicePage { place = .overview }
+        case let .addDevice(settles): AddDevicePage { place = settles ? .codes : .overview }
         case let .device(id): DevicePage(id: id) { place = .overview }
         case .settled: SettledPage { place = .overview }
         case .review: ConflictsPage { place = .overview }
@@ -34,7 +35,7 @@ struct SyncPage: View {
                 if let back { BackButton("Settings", action: back) }
                 HStack(alignment: .top) {
                     PageTitle(title: title, subtitle: subtitle)
-                    if AppModel.isMac, model.syncStatus.isJoined { Button("Add a device") { place = .addDevice }.buttonStyle(.pill()) }
+                    if AppModel.isMac, model.syncStatus.isJoined { Button("Add a device") { place = .addDevice(settles: false) }.buttonStyle(.pill()) }
                 }
                 if model.syncStatus.isJoined { joined } else { notJoined.frame(maxWidth: 560) }
             }
@@ -52,7 +53,8 @@ struct SyncPage: View {
             case "keep": place = .join(.keep(PairingCode()))
             case "number": place = .join(.waiting(PairingCode(), keeps: true))
             case "different": place = .join(.different)
-            case "add": place = .addDevice
+            case "add": place = .addDevice(settles: false)
+            case "codes": place = .codes
             default: break
             }
         }
@@ -141,7 +143,7 @@ struct SyncPage: View {
             }.buttonStyle(.plain).padding(.top, 16)
         }
         devices
-        Button("Add a device") { place = .addDevice }.buttonStyle(.pill(fills: true)).padding(.top, 10)
+        Button("Add a device") { place = .addDevice(settles: false) }.buttonStyle(.pill(fills: true)).padding(.top, 10)
         Card {
             LinkRow(title: "Merged this week", value: "\(model.settled.count) edit\(model.settled.count == 1 ? "" : "s")") { place = .settled }
             recoveryRow
@@ -161,7 +163,7 @@ struct SyncPage: View {
         }
         if model.syncStatus == .accountChanged { AccountCard().padding(.top, 16) }
         ForEach(questions) { question in
-            QuestionCard(question: question) { place = .recover } join: { place = .join(.start) }
+            QuestionCard(question: question) { place = .recover } chooseCode: { place = .codes } join: { place = .join(.start) }
                 .padding(.top, !AppModel.isMac ? 16 : question == questions.first ? 22 : 0)
         }
     }
@@ -270,6 +272,7 @@ private struct AccountCard: View {
 private struct QuestionCard: View {
     let question: SyncQuestion
     let enterCode: () -> Void
+    let chooseCode: () -> Void
     let join: () -> Void
     @Environment(AppModel.self) private var model
     @State private var isWorking = false
@@ -286,10 +289,16 @@ private struct QuestionCard: View {
                     remove(id, name, .orange)
                     Button("Keep it") { run { try await $0.keep(id) } }.buttonStyle(.pill(.raised(.orange), fills: !AppModel.isMac))
                 }
-            case let .removedEachOther(stopsSync):
-                heading("Two devices removed each other")
-                Text("Enter your recovery code to choose which devices stay." + (stopsSync ? "" : " This \(kind) still syncs with the devices below."))
-                Button("Enter recovery code", action: enterCode).buttonStyle(.pill(.filled(.orange), fills: !AppModel.isMac))
+            case let .disagreement(stopsSync):
+                heading("Your devices disagree")
+                if stopsSync {
+                    Text("Enter your recovery code to choose which devices stay.")
+                    Button("Enter recovery code", action: enterCode).buttonStyle(.pill(.filled(.orange), fills: !AppModel.isMac))
+                } else {
+                    Text("Two of them removed each other, or both changed the recovery code. This \(kind) still syncs with the devices below.")
+                    Button("They removed each other", action: enterCode).buttonStyle(.pill(.filled(.orange), fills: !AppModel.isMac))
+                    Button("Both changed the code", action: chooseCode).buttonStyle(.pill(.raised(.orange), fills: !AppModel.isMac))
+                }
             case .codeChanged(let date):
                 heading("Your recovery code changed")
                 Text("Changed on another device, \(model.phrases.moment(date)). The code you saved before no longer works.")
@@ -314,7 +323,7 @@ private struct QuestionCard: View {
         .colourCard(isUrgent ? .orange : .yellow, padding: 18)
     }
 
-    private var isUrgent: Bool { switch question { case .removedButThere, .removedEachOther: true; case .codeChanged, .setUpTwice, .quiet: false } }
+    private var isUrgent: Bool { switch question { case .removedButThere, .disagreement: true; case .codeChanged, .setUpTwice, .quiet: false } }
 
     private func heading(_ text: String) -> some View { Text(text).font(.system(size: 21, weight: .bold)) }
 

@@ -27,6 +27,8 @@ screens=(
   "accounts-linkedin-connect|-tab accounts -linkedin connect"
   "sync|-tab sync"
   "sync-questions|-tab sync -sync questions"
+  "sync-account|-tab sync -sync account"
+  "sync-codes|-tab sync -sync codes"
   "sync-code|-tab sync -sync code"
   "sync-keep|-tab sync -sync keep"
   "sync-number|-tab sync -sync number"

@@ -705,10 +705,11 @@ final class AppModel {
         await refreshSyncDetails()
         // Pictures of what sync only asks when something is wrong.
         if UserDefaults.standard.string(forKey: "sync") == "questions", let other = devices.last {
-            overview.questions = [.removedButThere(id: other.id, name: "Old iPhone"), .removedEachOther(stopsSync: true), .setUpTwice, .codeChanged(syncedAt),
+            overview.questions = [.removedButThere(id: other.id, name: "Old iPhone"), .disagreement(stopsSync: true), .disagreement(stopsSync: false), .setUpTwice, .codeChanged(syncedAt),
                                   .quiet(id: other.id, name: "Old iPhone", since: syncedAt.addingTimeInterval(-99 * 86400))]
         }
-        (importedAt, syncStatus) = (syncedAt.addingTimeInterval(-1320), .on)
+        if UserDefaults.standard.string(forKey: "sync") == "codes" { overview.questions = [.disagreement(stopsSync: false)] }
+        (importedAt, syncStatus) = (syncedAt.addingTimeInterval(-1320), UserDefaults.standard.string(forKey: "sync") == "account" ? .accountChanged : .on)
     }
     #endif
 }

@@ -129,7 +129,7 @@ struct RecoveryCodePage: View {
                     Text("Set up sync again to get a new one. Then add your other devices again.").foregroundStyle(Theme.muted).padding(.horizontal, 4)
                 }
                 Button("Set up sync again") { step = .startOver }.buttonStyle(.pill(.plain, fills: true))
-                if model.overview.questions.contains(where: { $0.id == SyncQuestion.removedEachOther(stopsSync: true).id }) {
+                if model.overview.questions.contains(where: \.isDisagreement) {
                     Text("Did you do that on another device already?").foregroundStyle(Theme.muted).padding(.horizontal, 4)
                     Button("Add this \(AppModel.device) to it", action: join).buttonStyle(.pill(.plain, fills: true))
                 }
@@ -166,6 +166,91 @@ struct RecoveryCodePage: View {
                 // Trying again with the same two codes settles it.
                 model.problem = "The new code may not work yet. Keep both codes, and choose “Use the new code” again. \(AppModel.explain(error))"
             }
+        }
+    }
+}
+
+/// Settles which recovery code counts, after it was changed on two devices at
+/// once. Each code then opens only what the devices on its side write.
+struct TwoCodesPage: View {
+    let add: () -> Void
+    /// Adds this device to another one's sync.
+    let join: () -> Void
+    let back: () -> Void
+    @Environment(AppModel.self) private var model
+    @State private var isWorking = false
+    @State private var confirmsKeeping = false
+
+    private var kind: String { AppModel.device }
+    private var others: [SyncDevice] { model.devices.filter { !$0.isThisDevice }.sorted { $0.addedAt < $1.addedAt } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                BackButton("Sync", action: back)
+                if model.overview.questions.contains(where: \.isDisagreement) { choice } else {
+                    PageTitle(title: "Your devices agree again", subtitle: "Only the recovery code of this \(kind) works now")
+                    Button("Done", action: back).buttonStyle(.pill(fills: true)).padding(.top, 6)
+                }
+            }
+            .frame(maxWidth: 560)
+            .padding(AppModel.isMac ? 32 : 16)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Theme.page)
+    }
+
+    @ViewBuilder private var choice: some View {
+        PageTitle(title: "Which code do you keep?", subtitle: "The recovery code was changed on two devices at once.")
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle("The code of this \(kind)")
+            note("1. Add the devices again that have the other code.")
+        }
+        Button("Add a device", action: add).buttonStyle(.pill(.plain, fills: true))
+        if !others.isEmpty {
+            note("2. Remove their old entries. Those were added earlier.")
+            Card { ForEach(others, content: row) }
+        }
+        note("\(others.isEmpty ? 2 : 3). Leave out the rest. What only they have is lost.")
+        Button(isWorking ? "One moment…" : "Keep this code") { confirmsKeeping = true }.buttonStyle(.pill(fills: true)).disabled(isWorking)
+            .confirmationDialog("Keep the code of this \(kind)?", isPresented: $confirmsKeeping, titleVisibility: .visible) {
+                Button("Keep this code", role: .destructive, action: keep)
+            } message: { Text("The other code stops working. Devices that you didn’t add again no longer sync with this \(kind).") }
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle("The other code")
+            note("Open this page on a device that has it, and choose Add a device there.")
+        }
+        Button("Add this \(kind) to it", action: join).buttonStyle(.pill(.plain, fills: true))
+    }
+
+    private func note(_ text: String) -> some View { Text(text).foregroundStyle(Theme.muted).padding(.horizontal, 4) }
+
+    private func row(_ device: SyncDevice) -> some View {
+        HStack(spacing: 12) {
+            TwoLines(title: device.name, detail: "Added \(model.phrases.moment(device.addedAt))")
+            Spacer(minLength: 0)
+            Button("Remove") { run(asking: "Remove “\(device.name)” from your devices") { try await $0.remove(device.id) } }.buttonStyle(.pill(.quiet)).disabled(isWorking)
+        }.padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    private func keep() {
+        run(asking: "Keep this recovery code") { sync in
+            do { try await sync.keepThisCode() } catch SyncError.notReady {
+                throw NotSettled()
+            }
+        }
+    }
+
+    private struct NotSettled: Error, CustomStringConvertible {
+        let description = "A device in the list still has the other code. Remove it, then try again. If two devices removed each other, go back and enter your recovery code."
+    }
+
+    private func run(asking reason: String, _ work: @escaping (PeopleSync) async throws -> Void) {
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            guard await DeviceOwner.confirm(reason), await model.manage(work) else { return }
+            await model.sync()
         }
     }
 }

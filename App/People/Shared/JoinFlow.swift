@@ -340,7 +340,14 @@ struct RecoverFlow: View {
             try await sync.recover(with: code, side: side, acceptingLosses: acceptingLosses)
             Task { await model.joined() }
             onDone()
-        } catch SyncError.incomplete { asksToLose = true } catch { model.problem = AppModel.explain(error) }
+        } catch SyncError.incomplete { asksToLose = true } catch {
+            model.problem = AppModel.explain(error)
+            switch error {
+            // The sides are no longer what was picked from.
+            case SyncError.notOnEverySide, SyncError.keyringStalemate: (sides, picked) = ([], nil)
+            default: break
+            }
+        }
     }
 }
 
