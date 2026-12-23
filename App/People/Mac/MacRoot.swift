@@ -6,11 +6,12 @@ import SwiftUI
 struct MacRoot: View {
     @Environment(AppModel.self) private var model
     @State private var navigator = Navigator()
+    @State private var columns = NavigationSplitViewVisibility.automatic
 
     var body: some View {
         @Bindable var model = model
         @Bindable var navigator = navigator
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(selection: $navigator.place) {
                 Section {
                     SidebarLabel(title: "Today", symbol: "calendar", isSelected: navigator.place == .today).tag(Navigator.Place.today)
@@ -27,15 +28,22 @@ struct MacRoot: View {
             .tint(Theme.selection)
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
-            switch navigator.place {
-            case .today, nil: TodayPage()
-            case .people: beside { PeoplePage() }
-            case .log: LogPage()
-            case .review: beside { ReviewPage() }
-            case .accounts: AccountsPage()
-            case .sync: SyncPage()
-            case .settings: SettingsPage()
+            Group {
+                switch navigator.place {
+                case .today, nil: TodayPage()
+                case .people: beside { PeoplePage() }
+                case .log: LogPage()
+                case .review: beside { ReviewPage() }
+                case .accounts: AccountsPage()
+                case .sync: SyncPage()
+                case .settings: SettingsPage()
+                }
             }
+            // The toolbar is empty beside the sidebar, so the page starts at
+            // the window's top. Without the sidebar, the window's buttons are
+            // there.
+            .ignoresSafeArea(edges: columns == .detailOnly ? [] : .top)
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
         .environment(navigator)
@@ -59,8 +67,6 @@ struct MacRoot: View {
             default: EmptyView()
             }
         }
-        // With two scroll views side by side, macOS draws a white one.
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 
     #if DEBUG
