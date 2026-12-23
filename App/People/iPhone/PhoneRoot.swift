@@ -51,6 +51,11 @@ struct PhoneRoot: View {
     }
 }
 
+/// Tall enough on the iPad for a form. The iPhone's sheets go by their detents.
+struct FormSizing: PresentationSizing {
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: 580, height: 700) }
+}
+
 /// A tab whose pages can lead to anyone.
 private struct Pages<Content: View>: View {
     /// Whether a wide window shows someone beside the content, not on top of it.
@@ -65,7 +70,6 @@ private struct Pages<Content: View>: View {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let selected = navigator.selected { page(selected).id(selected).frame(width: 380) }
             }
-            .onGeometryChange(for: Bool.self) { $0.size.width >= 800 } action: { navigator.hasRoomBeside = showsBeside && $0 }
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
                 switch route {
@@ -75,6 +79,8 @@ private struct Pages<Content: View>: View {
                 }
             }
         }
+        // On the stack, because the list isn't measured while a page covers it.
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 800 } action: { navigator.hasRoomBeside = showsBeside && $0 }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
         .environment(navigator)
         #if DEBUG
