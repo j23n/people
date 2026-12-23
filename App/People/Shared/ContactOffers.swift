@@ -80,7 +80,7 @@ private struct ContactOffer: View {
                 }
             }
             HStack(spacing: 8) {
-                Button("Save to Contacts") { model.saveToContacts(decision) }.buttonStyle(.pill(.filled(hue), fills: true))
+                Button("Save") { model.saveToContacts(decision) }.buttonStyle(.pill(.filled(hue), fills: true))
                 Button("Not now") { model.keepOnlyHere(decision) }.buttonStyle(.pill(.raised(hue), fills: true))
             }
         }
@@ -105,7 +105,7 @@ private struct ContactOffer: View {
             return switch details.identities[0].kind { case .email: "this email"; case .linkedin: "this LinkedIn profile"; default: "this number" }
         }
         let text = model.phrases.details(details)
-        return text.prefix(1).lowercased() + text.dropFirst()
+        return text.hasPrefix("LinkedIn") ? text : text.prefix(1).lowercased() + text.dropFirst()
     }
 }
 
