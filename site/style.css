@@ -273,7 +273,9 @@ footer.bar { max-width: 1240px; margin: 0 auto; padding: 28px var(--gutter) 36px
 
 .text { padding-top: clamp(20px, 3vw, 40px); }
 .text h2 { margin-top: 40px; font-size: 26px; }
-.text p { max-width: 37em; margin-top: 12px; }
+.text p, .text ul { max-width: 37em; margin-top: 12px; }
+.text ul { padding-left: 1.2em; }
+.text li + li { margin-top: 8px; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
