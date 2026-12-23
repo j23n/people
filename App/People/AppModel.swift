@@ -19,10 +19,12 @@ final class AppModel {
         case problem(String)
         /// Someone deleted the app's data in iCloud's settings.
         case cleared
+        /// Someone signed in to another iCloud account on this device.
+        case accountChanged
         case removed
 
         var isJoined: Bool {
-            switch self { case .on, .offline, .problem, .cleared: true; default: false }
+            switch self { case .on, .offline, .problem, .cleared, .accountChanged: true; default: false }
         }
     }
 
@@ -548,11 +550,32 @@ final class AppModel {
             syncStatus = .on
             await refreshSyncDetails()
             await sync()
-        case .removed: syncStatus = .removed
+        case .removed:
+            syncStatus = .removed
+            await followAccount()
         case .off:
             hadOlderSync = (try? await devicesSync.hadOlderSync) ?? false
-            do { syncStatus = try await devicesSync.vaultExists() ? .found : .off } catch { syncStatus = Self.status(for: error, joined: false) }
+            do { syncStatus = try await vaultExists(devicesSync) ? .found : .off } catch { syncStatus = Self.status(for: error, joined: false) }
         }
+    }
+
+    /// Whether another device has sync, in the account that is signed in now.
+    /// This device has nothing in the old one, so there's nothing to ask.
+    private func vaultExists(_ sync: PeopleSync) async throws -> Bool {
+        do { return try await sync.vaultExists() } catch is CloudAccountChanged {
+            try await startStoreAgain()
+            return try await sync.vaultExists()
+        }
+    }
+
+    /// Notices another account while this device isn't in sync, before the
+    /// person adds it.
+    private func followAccount() async {
+        guard let devicesSync else { return }
+        do { _ = try await devicesSync.vaultExists() } catch is CloudAccountChanged {
+            guard (try? await startStoreAgain()) != nil else { return }
+            if syncStatus == .found { await checkSync() }
+        } catch {}
     }
 
     func sync() async {
@@ -560,7 +583,7 @@ final class AppModel {
         switch await devicesSync.phase {
         case .on, .catchingUp: break
         case .off, .removed:
-            if !syncStatus.isJoined, syncStatus != .found, syncStatus != .removed { await checkSync() }
+            if syncStatus == .found || syncStatus == .removed { await followAccount() } else if !syncStatus.isJoined { await checkSync() }
             return
         }
         isSyncing = true
@@ -591,6 +614,7 @@ final class AppModel {
         switch error {
         case let ObjectStoreError.unavailable(reason): .offline(reason)
         case is CloudDataCleared: .cleared
+        case is CloudAccountChanged: .accountChanged
         case is CancellationError: joined ? .on : .checking
         case SyncError.removed: .removed
         case SyncError.keyringStalemate: .problem("Your edits wait on this device")
@@ -640,10 +664,18 @@ final class AppModel {
         return true
     }
 
-    /// Goes on after the app's data was deleted in iCloud's settings.
+    /// Goes on after the app's data was deleted in iCloud's settings, or in the
+    /// account that is signed in now. Everything goes up again.
     func turnOnAgain() async {
-        await manage { _ in if let cloud { try await cloud.startAgain() } }
+        await manage { _ in try await startStoreAgain() }
         await sync()
+    }
+
+    private func startStoreAgain() async throws {
+        guard let cloud else { return }
+        try await cloud.startAgain()
+        // Notifications belong to the data that was deleted, or to the account.
+        try? await cloud.subscribe()
     }
 
     static func explain(_ error: any Error) -> String {

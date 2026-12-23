@@ -69,6 +69,7 @@ struct SyncPage: View {
         case .on, .offline: model.lastSynced.map { "Last synced \(model.phrases.moment($0))" }
         case let .problem(text): text
         case .cleared: "The data in iCloud was deleted"
+        case .accountChanged: "Your edits wait on this \(AppModel.device)"
         case .checking: "Checking…"
         case .unavailable: "Not available in this build"
         case .off, .found: "Off"
@@ -158,6 +159,7 @@ struct SyncPage: View {
                 Button("Turn on sync") { Task { await model.turnOnAgain() } }.buttonStyle(.pill(.filled(.orange), fills: !AppModel.isMac))
             }.colourCard(.orange, padding: 18).padding(.top, 16)
         }
+        if model.syncStatus == .accountChanged { AccountCard().padding(.top, 16) }
         ForEach(questions) { question in
             QuestionCard(question: question) { place = .recover } join: { place = .join(.start) }
                 .padding(.top, !AppModel.isMac ? 16 : question == questions.first ? 22 : 0)
@@ -218,7 +220,7 @@ extension AppModel {
         return switch syncStatus {
         case .on: isSyncing && !history.isReady ? "Loading chats" : waitingEdits > 0 ? "Sending edits" : "Up to date"
         case .offline: "Offline"
-        case .problem, .cleared: "Not syncing"
+        case .problem, .cleared, .accountChanged: "Not syncing"
         case .removed: "This device was removed"
         case .unavailable, .checking, .off, .found: nil
         }
@@ -235,6 +237,32 @@ extension View {
     func colourCard(_ hue: Hue, padding: CGFloat = 20) -> some View {
         self.foregroundStyle(hue.ink).frame(maxWidth: .infinity, alignment: .leading).padding(padding)
             .onCard(hue.tint, hasShadow: false)
+    }
+}
+
+/// Asks where sync goes after someone signed in to another iCloud account.
+private struct AccountCard: View {
+    @Environment(AppModel.self) private var model
+    @State private var isWorking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Another iCloud account is signed in").font(.system(size: 21, weight: .bold))
+            Text("Sign in to the old one again to go on as before. Or sync through this account: everything on this \(AppModel.device) goes there, encrypted, and your other devices need the same account.")
+            Button(isWorking ? "One moment…" : "Use this account", action: move).buttonStyle(.pill(.filled(.orange), fills: !AppModel.isMac))
+        }
+        .font(.system(size: 15))
+        .fixedSize(horizontal: false, vertical: true)
+        .disabled(isWorking)
+        .colourCard(.orange, padding: 18)
+    }
+
+    private func move() {
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            if await DeviceOwner.confirm("Sync through this iCloud account") { await model.turnOnAgain() }
+        }
     }
 }
 

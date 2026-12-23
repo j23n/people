@@ -18,3 +18,4 @@ public typealias ObjectStore = SyncKit.ObjectStore
 public typealias FolderObjectStore = SyncKit.FolderObjectStore
 public typealias CloudKitObjectStore = SyncKit.CloudKitObjectStore
 public typealias CloudDataCleared = SyncKit.CloudDataCleared
+public typealias CloudAccountChanged = SyncKit.CloudAccountChanged
