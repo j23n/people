@@ -2,6 +2,21 @@ import Automerge
 import Foundation
 import SyncKit
 
+/// Runs one thing after the other, in the order in which they came.
+private struct OneByOne {
+    private var last: Task<Void, Never>?
+
+    mutating func add<Result: Sendable>(_ work: @escaping @Sendable () async throws -> Result) -> Task<Result, any Error> {
+        let before = last
+        let task = Task {
+            await before?.value
+            return try await work()
+        }
+        last = Task { _ = await task.result }
+        return task
+    }
+}
+
 /// Passes what the person edits to SyncKit, and shows what SyncKit has.
 ///
 /// It also does so before sync is on: SyncKit then holds the entities for this
@@ -14,9 +29,7 @@ public actor PeopleSync {
     public nonisolated let place: Place
     private let clock: @Sendable () -> Date
     var now: Date { clock() }
-    private var handingOver: Task<Void, any Error>?
-    private var syncing: Task<SyncReport, any Error>?
-    private var transferring: Task<Void, any Error>?
+    private var handingOver = OneByOne(), syncing = OneByOne(), transferring = OneByOne()
     var keepingWhatIsHere = true
 
     init(store: PeopleStore, engine: SyncKit.SyncEngine, place: Place, clock: @escaping @Sendable () -> Date = { Date() }) {
@@ -30,13 +43,7 @@ public actor PeopleSync {
 
     /// Gives SyncKit the edits it doesn't have yet. Works without a
     /// connection. Calls made while one is running wait for it and go on.
-    public func handOver() async throws {
-        while let running = handingOver { try? await running.value }
-        let task = Task { try await handOverAll() }
-        handingOver = task
-        defer { handingOver = nil }
-        try await task.value
-    }
+    public func handOver() async throws { try await handingOver.add { try await self.handOverAll() }.value }
 
     private func handOverAll() async throws {
         // Until this device has read what the vault has, it can't edit it.
@@ -73,10 +80,7 @@ public actor PeopleSync {
     /// running wait for it and go on.
     @discardableResult
     public func sync() async throws -> SyncReport {
-        while let running = syncing { _ = try? await running.value }
-        let task = Task { try await syncAll() }
-        syncing = task
-        defer { syncing = nil }
+        let task = syncing.add { try await self.syncAll() }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
@@ -92,10 +96,7 @@ public actor PeopleSync {
     /// may take long, and ``sync()`` can run meanwhile. Calls made while one is
     /// running wait for it and go on.
     public func transfer() async throws {
-        while let running = transferring { _ = try? await running.value }
-        let task = Task { try await transferAll() }
-        transferring = task
-        defer { transferring = nil }
+        let task = transferring.add { try await self.transferAll() }
         try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 

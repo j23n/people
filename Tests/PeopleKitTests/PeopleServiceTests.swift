@@ -106,6 +106,23 @@ struct PeopleServiceTests {
         try vault.expectSame()
     }
 
+    /// Each waits for the ones before it, and none waits forever.
+    @Test(.timeLimit(.minutes(1))) func manyCallsAtOnceTakeTurns() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, sync = vault.mac.sync
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for index in 0..<30 {
+                try mac.addPerson(named: "Person \(index)")
+                group.addTask { try await sync.handOver() }
+                group.addTask { try await sync.sync() }
+                group.addTask { try await sync.transfer() }
+            }
+            try await group.waitForAll()
+        }
+        try await vault.exchange()
+        #expect(try vault.iphone.store.people(now: vault.clock.now).count == 30)
+        #expect(try mac.entities.waitingEdits == 0)
+    }
+
     /// The app asks about it, and the answer on one device is enough.
     @Test func whatCameBackIsTheAppsQuestion() async throws {
         let vault = try await TestVault(), mac = vault.mac.store, iphone = vault.iphone.store
