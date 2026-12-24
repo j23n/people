@@ -11,8 +11,8 @@ PEOPLE_CLOUD = NO
 PEOPLE_CLOUD_CONTAINER = iCloud.$(PEOPLE_BUNDLE_ID)
 
 PRODUCT_BUNDLE_IDENTIFIER = $(PEOPLE_BUNDLE_ID)
-CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = Config/Mac-cloud-$(PEOPLE_CLOUD).entitlements
-CODE_SIGN_ENTITLEMENTS[sdk=iphone*] = Config/iPhone-cloud-$(PEOPLE_CLOUD).entitlements
+CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = App/Config/Mac-cloud-$(PEOPLE_CLOUD).entitlements
+CODE_SIGN_ENTITLEMENTS[sdk=iphone*] = App/Config/iPhone-cloud-$(PEOPLE_CLOUD).entitlements
 
 #include? "Local.xcconfig"
 // The team from `make signing TEAM=…`, as in the other j23n apps. Git ignores it too.

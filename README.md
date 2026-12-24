@@ -20,16 +20,21 @@ The app never writes a message for you. It opens the right place with only the r
 
 The icons open Messages, Signal, Phone, FaceTime, email or LinkedIn. A phone number doesn't tell whether someone has Signal or FaceTime, so those two appear once you have used them with that person.
 
-## Try it with made-up people
+## Build it
 
-The Xcode project is generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen). You need Xcode 26 or later.
+You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). In a clone of this repository, the first time and after every pull:
 
 ```sh
-make bootstrap
-open App/People.xcodeproj
+git pull
+xcodegen
+open People.xcodeproj
 ```
 
-Run `make project` after pulling changes. Then, under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run it on My Mac or a simulator.
+Then build in Xcode.
+
+## Try it with made-up people
+
+In Xcode, under Product › Scheme › Edit Scheme › Arguments, tick `-demo`, and run the app on My Mac or a simulator.
 
 Or run `Scripts/try-demo.sh`, which builds the app as People Test and opens it on the Mac, an iPhone and an iPad. Add `Mac`, `iPhone` or `iPad` to open only those.
 
