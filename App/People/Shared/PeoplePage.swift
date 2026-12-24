@@ -173,17 +173,18 @@ struct PeoplePage: View {
             }
         } else if !sections.isEmpty {
             // One card, with the letters beside the names.
-            LazyVStack(spacing: 0) {
-                ForEach(sections) { section in
-                    ForEach(section.people) { person in
-                        let isFirst = person.id == section.people.first?.id
-                        row(person)
-                            .padding(.leading, Self.letterWidth)
-                            .overlay(alignment: .leading) { if isFirst { letter(section.letter) } }
-                            .overlay(alignment: .top) { if isFirst, section.id != sections.first?.id { Theme.line.frame(height: 1).padding(.horizontal, 12) } }
-                    }
+            ForEach(sections) { section in
+                ForEach(section.people) { person in
+                    let isFirst = person.id == section.people.first?.id
+                    let isTop = isFirst && section.id == sections.first?.id
+                    row(person)
+                        .padding(.leading, Self.letterWidth)
+                        .overlay(alignment: .leading) { if isFirst { letter(section.letter) } }
+                        .overlay(alignment: .top) { if isFirst, !isTop { Theme.line.frame(height: 1).padding(.horizontal, 12) } }
+                        .onCard(isFirst: isTop, isLast: section.id == sections.last?.id && person.id == section.people.last?.id)
+                        .padding(.top, isTop ? 10 : 0)
                 }
-            }.padding(.vertical, Theme.fit(6, iPad: 5, mac: 4)).onCard(hasShadow: false).padding(.top, 10)
+            }
         }
     }
 

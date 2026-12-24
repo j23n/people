@@ -32,7 +32,7 @@ struct LogPage: View {
                 if hasLoaded, timeline.entries.isEmpty { Text("Nothing yet").foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 22) }
                 let days = timeline.entries.byDay(model.phrases)
                 if hasDaysBeside {
-                    if !days.isEmpty { oneCard(days) }
+                    ForEach(days) { day in beside(day, isFirst: day.id == days.first?.id, isLast: day.id == days.last?.id) }
                 } else {
                     ForEach(days) { day in
                         SectionTitle(day.title)
@@ -59,21 +59,19 @@ struct LogPage: View {
         #endif
     }
 
-    /// Every day in one card, with its name at the left, like the letters in
-    /// the People list.
-    private func oneCard(_ days: [TimelineDay]) -> some View {
-        LazyVStack(spacing: 0) {
-            ForEach(days) { day in
-                HStack(alignment: .top, spacing: 0) {
-                    Text(day.shortTitle).font(.system(size: Theme.fit(14, iPad: 14, mac: 12), weight: .bold)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(width: Theme.fit(126, iPad: 126, mac: 108), height: LogRow.height, alignment: .leading).padding(.leading, 14)
-                        .accessibilityAddTraits(.isHeader)
-                    VStack(spacing: 0) { ForEach(day.entries) { LogRow(entry: $0, isOnOneLine: true) } }
-                }
-                .padding(.vertical, 2)
-                .overlay(alignment: .top) { if day.id != days.first?.id { Theme.line.frame(height: 1).padding(.horizontal, 12) } }
-            }
-        }.padding(.vertical, Theme.fit(6, iPad: 5, mac: 4)).onCard(hasShadow: false).padding(.top, 10)
+    /// A day's part of the one card with all days. Its name is at the left,
+    /// like the letters in the People list.
+    private func beside(_ day: TimelineDay, isFirst: Bool, isLast: Bool) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            Text(day.shortTitle).font(.system(size: Theme.fit(14, iPad: 14, mac: 12), weight: .bold)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(width: Theme.fit(126, iPad: 126, mac: 108), height: LogRow.height, alignment: .leading).padding(.leading, 14)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) { ForEach(day.entries) { LogRow(entry: $0, isOnOneLine: true) } }
+        }
+        .padding(.vertical, 2)
+        .overlay(alignment: .top) { if !isFirst { Theme.line.frame(height: 1).padding(.horizontal, 12) } }
+        .onCard(isFirst: isFirst, isLast: isLast)
+        .padding(.top, isFirst ? 10 : 0)
     }
 }
 

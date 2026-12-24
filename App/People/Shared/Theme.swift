@@ -222,6 +222,17 @@ extension View {
     }
 }
 
+extension View {
+    /// Puts a row of a long list on its part of one card. The rows stay direct
+    /// parts of the page's lazy stack: one lazy stack inside another can leave
+    /// the page blank after a jump to its end.
+    func onCard(isFirst: Bool, isLast: Bool) -> some View {
+        let edge: CGFloat = Theme.fit(6, iPad: 5, mac: 4), top = isFirst ? Theme.radius : 0, bottom = isLast ? Theme.radius : 0
+        return padding(.top, isFirst ? edge : 0).padding(.bottom, isLast ? edge : 0)
+            .background(Theme.card, in: .rect(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top))
+    }
+}
+
 private struct CardShape: View {
     let colour: Color?
     let radius: CGFloat
