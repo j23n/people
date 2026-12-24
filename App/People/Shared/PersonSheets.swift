@@ -225,6 +225,8 @@ struct DetailsEditor: View {
     let person: Person
     @Environment(AppModel.self) private var model
     @State private var name = ""
+    /// A phone number or an email address to add.
+    @State private var added = ""
     @State private var organisation = ""
     @State private var jobTitle = ""
     @State private var address = ""
@@ -235,13 +237,22 @@ struct DetailsEditor: View {
     @State private var knowsYear = false
 
     var body: some View {
-        FormSheet(title: "Edit details", action: "Save", isReady: !name.isEmpty, save: save) {
+        FormSheet(title: "Edit details", action: "Save", isReady: !trimmedName.isEmpty && (typed.isEmpty || (identity != nil && owner == nil)), save: save) {
             Section {
                 TextField("Name", text: $name)
                 TextField("Company", text: $organisation)
                 TextField("Job title", text: $jobTitle)
                 TextField("Home address", text: $address, axis: .vertical)
             } footer: { Text("What is already in Apple Contacts won’t change") }
+            Section {
+                TextField("Add a number or email", text: $added).autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+            } footer: {
+                if let owner { Text(owner.id == person.id ? "Already here" : "Belongs to \(owner.name)") }
+                else if !typed.isEmpty, identity == nil { Text("Not a whole number or address yet") }
+            }
             Section {
                 Toggle("Birthday", isOn: $hasBirthday)
                 if hasBirthday {
@@ -259,6 +270,12 @@ struct DetailsEditor: View {
         }
         .onAppear(perform: load)
     }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var typed: String { added.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var identity: Identity? { Identity(typed: typed, region: Locale.current.region?.identifier ?? "DE") }
+    /// Who has what was typed.
+    private var owner: Person? { identity.flatMap { model.graph.person(model.graph.owner(of: $0)) } }
 
     private func load() {
         name = person.name
@@ -280,7 +297,7 @@ struct DetailsEditor: View {
         let newBirthday = hasBirthday ? Birthday(year: knowsYear ? parts.year : nil, month: parts.month ?? 1, day: parts.day ?? 1) : nil
         model.perform {
             try model.store.edit(person.id) { draft in
-                if name != person.name { draft.set(Field.name, name) }
+                if trimmedName != person.name { draft.set(Field.name, trimmedName) }
                 if organisation != person.organisation ?? "" { draft.set(Field.organisation, organisation) }
                 if jobTitle != person.jobTitle ?? "" { draft.set(Field.jobTitle, jobTitle) }
                 if address != person.address ?? "" { draft.set(Field.address, address) }
@@ -289,8 +306,11 @@ struct DetailsEditor: View {
                 if newBirthday != person.birthday { draft.set(Field.birthday, newBirthday?.text ?? "") }
             }
         }
-        let added = ContactDetails(birthday: newBirthday == person.birthday ? nil : newBirthday, address: address == person.address ?? "" || address.isEmpty ? nil : address)
-        if !added.isEmpty { model.decide(nil, person.name, adding: .init(person: person.id, details: added)) {} }
+        let details = ContactDetails(birthday: newBirthday == person.birthday ? nil : newBirthday, address: address == person.address ?? "" || address.isEmpty ? nil : address)
+        if !details.isEmpty { model.decide(nil, person.name, adding: .init(person: person.id, details: details)) {} }
+        if let identity, owner == nil {
+            model.link(identity, "\(identity.formatted) is \(trimmedName)", adding: .init(person: person.id, details: identity.contactDetails(in: model.graph)))
+        }
     }
 }
 
