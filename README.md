@@ -58,7 +58,7 @@ The bundle ID `com.j23n.people` belongs to the author's team. With another team,
 PEOPLE_BUNDLE_ID = com.example.people
 ```
 
-Sync goes through your own iCloud and needs a paid developer account. Let Xcode create the container under Signing & Capabilities the first time. Without a paid account, add `PEOPLE_CLOUD = NO` to that file, and everything else works on one device.
+Sync goes through your own iCloud and needs a paid developer account. Let Xcode create the container under Signing & Capabilities the first time. Without a paid account, add `PEOPLE_CLOUD = NO` to that file, and everything else works on one device. You can turn iCloud on later. Don't turn it off again on a Mac: a build without iCloud can't read the key that one with it saved, and doesn't open its database.
 
 Then:
 
