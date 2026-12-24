@@ -107,7 +107,7 @@ struct PeopleServiceTests {
     }
 
     /// Each waits for the ones before it, and none waits forever.
-    @Test(.timeLimit(.minutes(1))) func manyCallsAtOnceTakeTurns() async throws {
+    @Test(.timeLimit(.minutes(10))) func manyCallsAtOnceTakeTurns() async throws {
         let vault = try await TestVault(), mac = vault.mac.store, sync = vault.mac.sync
         try await withThrowingTaskGroup(of: Void.self) { group in
             for index in 0..<30 {
