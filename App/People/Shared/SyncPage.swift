@@ -27,12 +27,14 @@ struct SyncPage: View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: 0) {
             PageTitle(title: "Sync").padding(.horizontal, 28).padding(.top, 24)
-            page
+            page.scrollContentBackground(.hidden)
         }
         .background(Theme.page)
         #else
+        // On the system's background, because SyncKit's cards have the
+        // system's color.
         NavigationStack {
-            page.background(Theme.page).toolbar {
+            page.toolbar {
                 if let back { ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "chevron.left", action: back) } }
             }
         }
@@ -40,7 +42,7 @@ struct SyncPage: View {
     }
 
     private var page: some View {
-        SyncView(model: model.syncModel) { questions } options: { options }.scrollContentBackground(.hidden)
+        SyncView(model: model.syncModel) { questions } options: { options }
             // A device may have come or gone.
             .task(id: model.syncModel.isSyncing) { await model.refreshDevices() }
     }
@@ -50,7 +52,7 @@ struct SyncPage: View {
     @ViewBuilder private var questions: some View {
         if model.hadOlderSync, !model.syncModel.isOn {
             Section {
-                TwoLines(title: "Set up sync again", detail: "This version syncs in a new way. Your people, notes and chats are still on this \(AppModel.device). You’ll get a new recovery code, and the old one stops working.")
+                FormLines(title: "Set up sync again", detail: "This version syncs in a new way. Your people, notes and chats are still on this \(AppModel.device). You’ll get a new recovery code, and the old one stops working.")
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -76,6 +78,19 @@ struct SyncPage: View {
     }
 }
 
+/// Two lines in the sizes that SyncKit's rows have.
+private struct FormLines: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// A row of a form that leads to another page.
 private struct PageRow: View {
     let title: String
@@ -85,7 +100,7 @@ private struct PageRow: View {
     var body: some View {
         Button(action: action) {
             HStack {
-                TwoLines(title: title, detail: detail)
+                FormLines(title: title, detail: detail)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }.contentShape(.rect)

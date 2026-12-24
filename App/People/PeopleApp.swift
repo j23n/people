@@ -73,7 +73,7 @@ struct LaunchView<Content: View>: View {
             #if DEBUG
             // For Scripts/screenshots.sh.
             if let picture = UserDefaults.standard.string(forKey: "picture").flatMap(SyncPicture.init) {
-                picture.view(app: .people, icon: Self.icon).tint(Theme.accent).fontDesign(.rounded)
+                picture.view(app: .people, icon: Self.icon).background(Theme.page).tint(Theme.accent).fontDesign(.rounded)
             } else { open(model) }
             #else
             open(model)
