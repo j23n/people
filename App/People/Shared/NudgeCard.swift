@@ -6,21 +6,24 @@ struct NudgeCard: View {
     let nudge: Nudge
     @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
+    @Environment(\.isInColumn) private var isInColumn
 
     var body: some View {
+        // A column is white, so there the card has the person's color.
+        let hue = isInColumn ? Theme.hue(model.graph.resolve(nudge.person) ?? nudge.person) : nil
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(nudge.title).font(.system(size: 19, weight: .bold)).tracking(-0.2)
                 Text(nudge.detail).font(.system(size: 15))
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
-                Button(title, action: act).buttonStyle(.pill(.primary, fills: true))
-                Button("Tomorrow") { model.perform { try model.store.dismiss(nudge, until: model.tomorrow) } }.buttonStyle(.pill(.quiet, fills: true))
+                Button(title, action: act).buttonStyle(.pill(hue.map(PillStyle.Weight.filled) ?? .primary, fills: true))
+                Button("Tomorrow") { model.perform { try model.store.dismiss(nudge, until: model.tomorrow) } }.buttonStyle(.pill(hue.map(PillStyle.Weight.raised) ?? .quiet, fills: true))
             }
         }
-        .foregroundStyle(Theme.ink)
+        .foregroundStyle(hue?.ink ?? Theme.ink)
         .padding(18)
-        .onCard()
+        .onCard(hue?.tint)
         .contextMenu { Button("Dismiss") { model.perform { try model.store.dismiss(nudge) } } }
     }
 

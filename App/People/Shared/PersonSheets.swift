@@ -59,7 +59,7 @@ extension View {
     func reachPopover(_ kind: ReachList.Kind, person: Person, sheet: Binding<PersonSheet?>) -> some View {
         let which: PersonSheet = kind == .call ? .call : .message
         return popover(isPresented: .init(get: { AppModel.isMac && sheet.wrappedValue == which }, set: { if !$0, sheet.wrappedValue == which { sheet.wrappedValue = nil } }), arrowEdge: .bottom) {
-            ReachList(person: person, kind: kind, sheet: sheet).frame(width: 300)
+            ReachList(person: person, kind: kind, sheet: sheet).frame(width: 300).environment(\.isInColumn, false)
         }
     }
 }

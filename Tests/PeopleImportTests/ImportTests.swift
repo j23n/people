@@ -211,6 +211,15 @@ struct ReachingTests {
         #expect(Reaching.callOptions(for: person, lastUsed: nil).compactMap(\.url?.absoluteString) == ["tel:+491712345678", "facetime://+491712345678", "facetime-audio://+491712345678"])
     }
 
+    @Test func eachAccountOpensInItsOwnApps() {
+        func links(_ identity: Identity) -> [String] { Reaching.options(for: identity).compactMap(\.link?.absoluteString) }
+        #expect(links(Identity(.phone, "+491712345678")) == ["sms:+491712345678", "tel:+491712345678"])
+        #expect(links(Identity(.phone, "110")) == ["tel:110"])
+        #expect(links(Identity(.email, "owen@example.com")) == ["mailto:owen@example.com"])
+        #expect(links(Identity(.linkedin, "owen-achebe")) == ["https://www.linkedin.com/in/owen-achebe/"])
+        #expect(links(Identity(.signal, "5d0a2c1e-7f43-4b7e-9a51-3c8e6f20b914")).isEmpty)
+    }
+
     @Test func iconsShowOneWayPerApp() throws {
         let store = try PeopleStore(path: ":memory:", key: nil)
         let old = Identity("+491712345678", region: "DE")!, new = Identity("+491719999999", region: "DE")!, email = Identity(.email, "owen@example.com")

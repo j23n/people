@@ -44,6 +44,19 @@ public enum Reaching {
         return options
     }
 
+    /// The apps that open one number, address or account.
+    public static func options(for identity: Identity) -> [Option] {
+        switch identity.kind {
+        case .phone:
+            let message = identity.value.hasPrefix("+") ? Option(channel: .message, identity: identity, url: nil) : nil
+            let call = URL(string: "tel:\(identity.value)").map { Option(channel: .phone, identity: identity, url: $0) }
+            return [message, call].compactMap { $0 }
+        case .email: return [.init(channel: .email, identity: identity, url: nil)]
+        case .linkedin: return linkedInURL(identity).map { [.init(channel: .linkedin, identity: identity, url: $0)] } ?? []
+        default: return []
+        }
+    }
+
     /// Where a message can be written, with the one last used first.
     public static func messageOptions(for person: Person, lastUsed: Channel?) -> [Option] {
         var options: [Option] = []

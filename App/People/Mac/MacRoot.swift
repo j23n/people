@@ -8,6 +8,8 @@ struct MacRoot: View {
     @State private var navigator = Navigator()
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var isColoured = false
+    /// How wide a list and the person beside it are together.
+    @State private var pageWidth: CGFloat = 0
 
     var body: some View {
         @Bindable var model = model
@@ -68,11 +70,11 @@ struct MacRoot: View {
                 if let subject = navigator.history { HistoryPage(subject: subject).id(subject) } else { list() }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             switch navigator.selected {
-            case let .person(id) where navigator.place == .people: PersonPage(id: id).id(id).frame(width: 340)
+            case let .person(id) where navigator.place == .people: PersonPage(id: id, columnWidth: PersonPage.width(beside: pageWidth)).id(id)
             case let .unnamed(identity) where navigator.place == .review: UnnamedPage(identity: identity).id(identity).frame(width: 340)
             default: EmptyView()
             }
-        }
+        }.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
     }
 
     #if DEBUG
