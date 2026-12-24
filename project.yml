@@ -1,5 +1,5 @@
 # The Xcode project is generated from this file and not kept in git.
-# Run `xcodegen --spec App/project.yml` after pulling or changing it.
+# Run `xcodegen` after pulling or changing it.
 name: People
 options:
   minimumXcodeGenVersion: 2.43.0
@@ -7,18 +7,20 @@ options:
   deploymentTarget:
     iOS: "26.0"
     macOS: "26.0"
+  # In a new clone, the team from J23N_TEAM.
+  preGenCommand: make --no-print-directory signing-default
   # Xcode otherwise picks its own versions of the packages.
   postGenCommand: >-
     mkdir -p People.xcodeproj/project.xcworkspace/xcshareddata/swiftpm &&
-    cp ../Package.resolved People.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+    cp Package.resolved People.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
 packages:
   People:
-    path: ..
+    path: .
 
 configFiles:
-  Debug: Config/Shared.xcconfig
-  Release: Config/Shared.xcconfig
+  Debug: App/Config/Shared.xcconfig
+  Release: App/Config/Shared.xcconfig
 
 settings:
   base:
@@ -33,8 +35,8 @@ targets:
     platform: auto
     supportedDestinations: [iOS, macOS]
     sources:
-      - path: People
-      - path: Config
+      - path: App/People
+      - path: App/Config
         buildPhase: none
     dependencies:
       - package: People
@@ -44,7 +46,7 @@ targets:
     # The number of commits, so that a later build always has a higher one.
     postBuildScripts:
       - name: Build number
-        script: '"$SRCROOT/../.apple-ci/build-number.sh"'
+        script: '"$SRCROOT/.apple-ci/build-number.sh"'
         inputFiles:
           - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
         basedOnDependencyAnalysis: false
@@ -59,7 +61,7 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_FILE: Config/Info.plist
+        INFOPLIST_FILE: App/Config/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: People
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

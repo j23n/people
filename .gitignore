@@ -7,7 +7,7 @@ xcuserdata/
 .DS_Store
 App/Config/Local.xcconfig
 Packages/
-App/People.xcodeproj/
+*.xcodeproj/
 /build/
 /logs/
 /screenshots/
