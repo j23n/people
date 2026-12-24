@@ -84,7 +84,7 @@ struct LogRow: View {
 
     private var twoLines: some View {
         HStack(alignment: .top, spacing: 12) {
-            avatar(40)
+            avatar(Theme.fit(40, iPad: 34, mac: 30))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(entry.name).fontWeight(.semibold).foregroundStyle(Theme.ink)

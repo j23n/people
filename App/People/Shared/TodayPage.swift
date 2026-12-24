@@ -11,6 +11,7 @@ struct TodayPage: View {
     /// Whether the week and the reminders fit beside each other. They always do
     /// on the Mac.
     @State private var isWide = AppModel.isMac
+    @State private var pageWidth: CGFloat = 0
 
     /// A reminder that was just ticked off or put off.
     private struct Settled: Identifiable {
@@ -24,7 +25,7 @@ struct TodayPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 PageTitle(title: "Today", subtitle: model.phrases.full(model.now), isOnOneLine: Theme.isDense)
                 if isWide {
-                    HStack(alignment: .top, spacing: Theme.fit(24, iPad: 18, mac: 16)) {
+                    HStack(alignment: .top, spacing: Self.columnGap) {
                         VStack(alignment: .leading, spacing: 0) {
                             todaysEvents
                             week
@@ -34,7 +35,7 @@ struct TodayPage: View {
                         VStack(alignment: .leading, spacing: 0) {
                             reminderList
                             birthdayList
-                        }.frame(width: Theme.fit(340, iPad: 320, mac: 290))
+                        }.frame(width: Self.sideWidth)
                     }
                 } else {
                     nextEvents
@@ -45,8 +46,8 @@ struct TodayPage: View {
             .pagePadding()
         }
         .background(Theme.page)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { (pageWidth, isWide) = ($0, AppModel.isMac || $0 >= 800) }
         #if os(iOS)
-        .onGeometryChange(for: Bool.self) { $0.size.width >= 800 } action: { isWide = $0 }
         .refreshable { await model.sync() }
         #endif
         .background { if let person = model.graph.person(acting) { Color.clear.modifier(PersonSheets(sheet: $sheet, person: person)) } }
@@ -59,14 +60,30 @@ struct TodayPage: View {
 
     // MARK: In a wide window
 
+    private static let sideWidth: CGFloat = Theme.fit(340, iPad: 310, mac: 290)
+    private static let columnGap: CGFloat = Theme.fit(24, iPad: 18, mac: 16)
     /// Between tiles.
     private static let gap: CGFloat = Theme.fit(10, iPad: 8, mac: 8)
 
+    /// The width of the column with the week.
+    private var mainWidth: CGFloat { pageWidth - 2 * Theme.margin - Self.sideWidth - Self.columnGap }
+
+    /// Columns for tiles that together are as wide as the week. One tile alone
+    /// takes half of it.
+    private func columns(_ count: Int, minimum: CGFloat) -> [GridItem] {
+        let fitting = max(1, Int((mainWidth + Self.gap) / (minimum + Self.gap)))
+        return Array(repeating: GridItem(.flexible(), spacing: Self.gap, alignment: .top), count: min(fitting, max(2, count)))
+    }
+
+    private var todayEvents: [Event] {
+        model.agenda.events.filter { model.phrases.days(from: model.now, to: $0.date) == 0 && ($0.isAllDay || $0.end ?? $0.date > model.now) }
+    }
+
     @ViewBuilder private var todaysEvents: some View {
-        let events = model.agenda.events.filter { model.phrases.days(from: model.now, to: $0.date) == 0 && ($0.isAllDay || $0.end ?? $0.date > model.now) }
+        let events = todayEvents
         if !events.isEmpty {
             SectionTitle("Events")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.fit(200, iPad: 180, mac: 160)), spacing: Self.gap, alignment: .top)], spacing: Self.gap) {
+            LazyVGrid(columns: columns(events.count, minimum: Theme.fit(200, iPad: 180, mac: 160)), spacing: Self.gap) {
                 ForEach(events) { event in
                     VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 8, mac: 8)) {
                         Button { open(event) } label: { card(event) }.buttonStyle(.plain)
@@ -200,7 +217,8 @@ struct TodayPage: View {
         let nudges = model.digest.nudges.filter { $0.kind == .keepInTouch }
         if !nudges.isEmpty {
             SectionTitle("Time to catch up")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.fit(170, iPad: 210, mac: 200)), spacing: Self.gap)], spacing: Self.gap) {
+            // Below the events, in the same columns if there is room.
+            LazyVGrid(columns: columns(max(todayEvents.count, nudges.count), minimum: Theme.fit(170, iPad: 210, mac: 200)), spacing: Self.gap) {
                 ForEach(nudges.prefix(Theme.fit(9, iPad: 12, mac: 12))) { nudge in
                     if let person = model.graph.person(nudge.person) {
                         Button { navigator.open(.person(person.id)) } label: {
@@ -233,7 +251,7 @@ struct TodayPage: View {
     @ViewBuilder private var recent: some View {
         if !model.agenda.recent.isEmpty {
             SectionTitle("Since yesterday")
-            Card { ForEach(model.agenda.recent.prefix(Theme.fit(8, iPad: 14, mac: 14))) { LogRow(entry: $0, isOnOneLine: Theme.isDense) } }
+            Card { ForEach(model.agenda.recent.prefix(Theme.fit(8, iPad: 14, mac: 14))) { LogRow(entry: $0, isOnOneLine: Theme.isDense && mainWidth >= 560) } }
         }
     }
 

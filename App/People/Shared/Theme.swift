@@ -86,6 +86,8 @@ enum Theme {
     static let text: CGFloat = fit(15, iPad: 15, mac: 13)
     static let small: CGFloat = fit(14, iPad: 13, mac: 12)
     static let sectionTitle: CGFloat = fit(17, iPad: 16, mac: 14)
+    /// Left and right of a page.
+    static let margin: CGFloat = fit(16, iPad: 16, mac: 20)
     /// The corners of a card, and of a box inside one.
     static let radius: CGFloat = fit(24, iPad: 18, mac: 14)
     static let innerRadius: CGFloat = fit(16, iPad: 12, mac: 9)
@@ -374,7 +376,7 @@ extension View {
 
     /// The room around a page that the sidebar or a tab opens.
     func pagePadding() -> some View {
-        padding(.horizontal, Theme.fit(16, iPad: 16, mac: 20)).padding(.top, Theme.fit(16, iPad: 4, mac: 16)).padding(.bottom, Theme.fit(28, iPad: 20, mac: 20))
+        padding(.horizontal, Theme.margin).padding(.top, Theme.fit(16, iPad: 4, mac: 16)).padding(.bottom, Theme.fit(28, iPad: 20, mac: 20))
     }
 
     func problemAlert(_ problem: Binding<String?>) -> some View {
