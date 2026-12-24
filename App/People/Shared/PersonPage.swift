@@ -11,8 +11,9 @@ struct PersonPage: View {
     @State private var due: Date?
     @State private var sheet: PersonSheet?
 
-    /// The column gets its full width once the list has enough.
-    static func width(beside page: CGFloat) -> CGFloat { min(420, max(AppModel.isMac ? 340 : 400, page - 640)) }
+    /// The column gets its full width once the list has enough. At its smallest,
+    /// a phone number still fits beside its icons and a Mac's scroll bar.
+    static func width(beside page: CGFloat) -> CGFloat { min(420, max(AppModel.isMac ? 360 : 400, page - 640)) }
 
     var body: some View {
         if let person = model.graph.person(id) {
@@ -558,6 +559,7 @@ func sentence(_ text: String) -> String { text.prefix(1).uppercased() + text.dro
 private struct KeepInTouchCard: View {
     let person: Person
     @Environment(AppModel.self) private var model
+    @Environment(\.isInColumn) private var isInColumn
 
     static let intervals: [(String, Int)] = [
         ("Every 2 weeks", 14), ("Every month", 30), ("Every 6 weeks", 42), ("Every 3 months", 91), ("Every 6 months", 182), ("Every year", 365),
@@ -604,6 +606,8 @@ private struct KeepInTouchCard: View {
             Text(title).accessibilityHidden(true)
             Spacer(minLength: 0)
             Picker(title, selection: selection, content: options).labelsHidden().fixedSize()
+                // The iPad's picker keeps room at its end, which would show without a card.
+                .padding(.trailing, isInColumn && !AppModel.isMac ? -12 : 0)
         }.padding(.horizontal, 16).padding(.vertical, 8)
     }
 
