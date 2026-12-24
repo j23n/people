@@ -402,6 +402,11 @@ extension View {
         padding(.horizontal, Theme.margin).padding(.top, Theme.fit(16, iPad: 4, mac: 16)).padding(.bottom, Theme.fit(28, iPad: 20, mac: 20))
     }
 
+    /// The room around a page that starts with a back button.
+    func backPagePadding() -> some View {
+        padding(.horizontal, Theme.margin).padding(.top, Theme.fit(16, iPad: 16, mac: 8)).padding(.bottom, Theme.fit(16, iPad: 16, mac: 20))
+    }
+
     func colourCard(_ hue: Hue, padding: CGFloat = 20) -> some View {
         self.foregroundStyle(hue.ink).frame(maxWidth: .infinity, alignment: .leading).padding(padding)
             .onCard(hue.tint, hasShadow: false)

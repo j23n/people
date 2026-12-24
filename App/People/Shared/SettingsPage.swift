@@ -176,7 +176,7 @@ struct MissingContactsPage: View {
                 section("Which contact?", contacts.changes.filter { if case .unclear = $0.target { true } else { false } })
             }
             .frame(maxWidth: 640)
-            .padding(Theme.fit(16, iPad: 16, mac: 20))
+            .backPagePadding()
             .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {

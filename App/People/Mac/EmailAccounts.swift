@@ -72,7 +72,7 @@ struct MailboxPage: View {
                 }
                 .frame(maxWidth: 600).frame(maxWidth: .infinity)
             }
-            .padding(32)
+            .backPagePadding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.page)
