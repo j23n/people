@@ -9,7 +9,7 @@ A local-first app for Mac, iPhone and iPad that keeps track of the people in som
 
 - **CI starts only by hand.** No workflow may start on a push, a pull request or a label, except `pages.yml`, which publishes `site/`. Build, test and take pictures on the owner's Mac with the `make` commands below. In a session without a Mac, say what wasn't built.
 - **Not used here:** FeedbackKit, the TestFlight workflow, and Claude's workflows on GitHub.
-- The owner's `App/Config/Local.xcconfig` holds the bundle ID and whether iCloud is on. Never read or change it, or `Signing.xcconfig`.
+- The bundle ID and iCloud are set in `App/Config/Shared.xcconfig`. The owner's `App/Config/Local.xcconfig` can override both. Never read or change it, or `Signing.xcconfig`.
 
 ## Where things go
 

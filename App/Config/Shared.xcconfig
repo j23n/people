@@ -1,13 +1,12 @@
 // Settings for both apps. To change one for yourself, put it in
-// Local.xcconfig next to this file, which git ignores:
+// Local.xcconfig next to this file, which git ignores and which wins:
 //
-//   DEVELOPMENT_TEAM = ABCDE12345
 //   PEOPLE_BUNDLE_ID = com.example.people
-//   PEOPLE_CLOUD = YES
+//   PEOPLE_CLOUD = NO
 
-PEOPLE_BUNDLE_ID = dev.people.app
+PEOPLE_BUNDLE_ID = com.j23n.people
 // iCloud needs a paid developer account. Without it, everything but sync works.
-PEOPLE_CLOUD = NO
+PEOPLE_CLOUD = YES
 PEOPLE_CLOUD_CONTAINER = iCloud.$(PEOPLE_BUNDLE_ID)
 
 PRODUCT_BUNDLE_IDENTIFIER = $(PEOPLE_BUNDLE_ID)
