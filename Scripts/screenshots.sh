@@ -11,6 +11,7 @@ screens=(
   "event-repeating|-tab today -event choir-23"
   "people|-tab people"
   "person|-tab people -person owen-10"
+  "person-end|-tab people -person owen-10 -end YES"
   "person-note|-tab people -person owen-10 -note YES"
   "person-unlinked|-tab people -person owen-10 -unlink YES"
   "person-linked|-tab people -person tobias-3000 -answer YES"

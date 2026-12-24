@@ -65,13 +65,14 @@ private struct Pages<Content: View>: View {
     var showsBeside = false
     @ViewBuilder let content: Content
     @State private var navigator = Navigator()
+    @State private var width: CGFloat = 0
 
     var body: some View {
         @Bindable var navigator = navigator
         NavigationStack(path: $navigator.path) {
             HStack(spacing: 0) {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let selected = navigator.selected { page(selected).id(selected).frame(width: 380) }
+                if let selected = navigator.selected { page(selected, isBeside: true).id(selected).frame(width: PersonPage.width(beside: width)) }
             }
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
@@ -83,7 +84,10 @@ private struct Pages<Content: View>: View {
             }
         }
         // On the stack, because the list isn't measured while a page covers it.
-        .onGeometryChange(for: Bool.self) { $0.size.width >= 800 } action: { navigator.hasRoomBeside = showsBeside && $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            width = $0
+            navigator.hasRoomBeside = showsBeside && $0 >= 800
+        }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
         .environment(navigator)
         #if DEBUG
@@ -97,9 +101,9 @@ private struct Pages<Content: View>: View {
         #endif
     }
 
-    @ViewBuilder private func page(_ subject: PersonSummary.Subject) -> some View {
+    @ViewBuilder private func page(_ subject: PersonSummary.Subject, isBeside: Bool = false) -> some View {
         switch subject {
-        case let .person(id): PersonPage(id: id)
+        case let .person(id): PersonPage(id: id, isBeside: isBeside)
         case let .unnamed(identity): UnnamedPage(identity: identity)
         }
     }

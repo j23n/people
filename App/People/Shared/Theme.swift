@@ -63,6 +63,8 @@ enum Theme {
     static let onInk = Color(light: 0xFFFFFF, dark: 0x241F2C)
     /// Buttons and boxes on a tinted card.
     static let raised = Color(light: 0xFFFFFF, dark: 0xFFFFFF, darkOpacity: 0.12)
+    /// Between the sections of a column, and beside it.
+    static let line = Color(light: 0xE9E4F0, dark: 0x3A3345)
     static let shadow = Color(light: 0x3E2C60, dark: 0x000000, lightOpacity: 0.07, darkOpacity: 0)
     /// Text on a white box that stays white in dark mode, for codes to scan.
     static let onWhite = Color(hex: 0x322B3D)
@@ -139,30 +141,35 @@ struct PillStyle: ButtonStyle {
         case plainDanger
         /// On a card in this hue: the main button, the one beside it, and one that is on.
         case filled(Hue), raised(Hue), marked(Hue)
+        /// On a column, beside a main button in this hue.
+        case tinted(Hue)
     }
     var weight: Weight = .primary
     var fills = false
     /// Left and right of the text.
     var padding: CGFloat = 16
+    var height: CGFloat = AppModel.isMac ? 34 : 44
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isInColumn) private var isInColumn
 
     func makeBody(configuration: Configuration) -> some View {
         let (background, text): (Color, Color) = switch weight {
         case .primary: (Theme.accent, Theme.onInk)
-        case .plain: (Theme.card, Theme.ink)
+        case .plain: (isInColumn ? Theme.quiet : Theme.card, Theme.ink)
         case .quiet: (Hue.plum.tint, Hue.plum.ink)
         case .danger: (Theme.danger, Theme.onInk)
         case .plainDanger: (Theme.card, Theme.danger)
         case let .filled(hue): (hue.ink, Theme.onInk)
         case let .raised(hue): (Theme.raised, hue.ink)
         case let .marked(hue): (hue.mid, hue.ink)
+        case let .tinted(hue): (hue.tint, hue.ink)
         }
         configuration.label
             .font(.system(size: AppModel.isMac ? 14 : 15, weight: .semibold))
             .lineLimit(1)
             .foregroundStyle(text)
             .padding(.horizontal, padding)
-            .frame(maxWidth: fills ? .infinity : nil, minHeight: AppModel.isMac ? 34 : 44)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: height)
             .background(background, in: .capsule)
             .contentShape(.capsule)
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
@@ -175,40 +182,73 @@ extension ButtonStyle where Self == PillStyle {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether the view is in the white column beside a list. Its sections have
+    /// lines between them, not cards around them.
+    @Entry var isInColumn = false
+}
+
 extension View {
     /// Puts the view on a rounded card. A long list goes without the shadow,
     /// which is slow to draw around thousands of rows.
-    func onCard(_ colour: Color = Theme.card, radius: CGFloat = 24, hasShadow: Bool = true) -> some View {
-        background {
-            RoundedRectangle(cornerRadius: radius).fill(colour).shadow(color: hasShadow ? Theme.shadow : .clear, radius: 12, y: 6)
-        }.contentShape(.rect(cornerRadius: radius))
+    func onCard(_ colour: Color? = nil, radius: CGFloat = 24, hasShadow: Bool = true) -> some View {
+        background { CardShape(colour: colour, radius: radius, hasShadow: hasShadow) }.contentShape(.rect(cornerRadius: radius))
     }
 }
 
-/// A white rounded box with rows in it.
-struct Card<Content: View>: View {
-    @ViewBuilder let content: Content
+private struct CardShape: View {
+    let colour: Color?
+    let radius: CGFloat
+    let hasShadow: Bool
+    @Environment(\.isInColumn) private var isInColumn
 
     var body: some View {
+        // A white card wouldn't show on a white column.
+        RoundedRectangle(cornerRadius: radius).fill(colour ?? (isInColumn ? Theme.quiet : Theme.card))
+            .shadow(color: hasShadow && !isInColumn ? Theme.shadow : .clear, radius: 12, y: 6)
+    }
+}
+
+/// A white rounded box with rows in it. In a column, only the rows.
+struct Card<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.isInColumn) private var isInColumn
+
+    var body: some View {
+        if isInColumn {
+            // The rows keep 16 points from the card's edge, which isn't there.
+            rows.padding(.horizontal, -16)
+        } else {
+            rows.padding(.vertical, 6).onCard()
+        }
+    }
+
+    private var rows: some View {
         VStack(spacing: 0) {
             Group(subviews: content) { rows in
                 ForEach(rows) { $0.frame(maxWidth: .infinity, alignment: .leading) }
             }
         }
-        .padding(.vertical, 6)
-        .onCard()
     }
 }
 
 struct SectionTitle: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    /// Whether it goes without a line above it in a column.
+    let isFirst: Bool
+    @Environment(\.isInColumn) private var isInColumn
+    init(_ text: String, isFirst: Bool = false) { (self.text, self.isFirst) = (text, isFirst) }
+
     var body: some View {
         Text(text).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4).padding(.top, 22).padding(.bottom, 8)
+            .padding(.horizontal, isInColumn ? 0 : 4).padding(.top, isInColumn && !isFirst ? 20 : 22).padding(.bottom, 8)
             .accessibilityAddTraits(.isHeader)
+            .overlay(alignment: .top) { if hasLine { Theme.line.frame(height: 1) } }
+            .padding(.top, hasLine ? 24 : 0)
     }
+
+    private var hasLine: Bool { isInColumn && !isFirst }
 }
 
 struct PageTitle: View {
@@ -226,13 +266,34 @@ struct PageTitle: View {
     }
 }
 
-/// A label on the left and a value on the right.
+/// A label on the left and a value on the right. In a column, the values start
+/// below each other.
 struct FactRow: View {
     let label: String
     let value: String
     var url: URL?
+    @Environment(\.isInColumn) private var isInColumn
+
+    /// Where the values start in a column.
+    static let labelWidth: CGFloat = 108
 
     var body: some View {
+        if isInColumn { inColumn } else { acrossCard }
+    }
+
+    private var inColumn: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(label).font(.system(size: 14)).foregroundStyle(Theme.muted).padding(.trailing, 12).frame(width: Self.labelWidth, alignment: .leading)
+            Group {
+                if let url { Link(value, destination: url).foregroundStyle(Theme.accent) } else { Text(value).foregroundStyle(Theme.ink).textSelection(.enabled) }
+            }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.system(size: 15))
+        .padding(.horizontal, 16).padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var acrossCard: some View {
         HStack(alignment: .firstTextBaseline) {
             // Otherwise the row cuts a value that would fit, because its text
             // can be selected.

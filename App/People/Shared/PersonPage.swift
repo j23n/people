@@ -4,52 +4,91 @@ import SwiftUI
 /// A contact card: how to reach someone, and the latest between you.
 struct PersonPage: View {
     let id: EntityID
+    /// Whether it's a column beside a list, not a page of its own.
+    var isBeside = false
     @Environment(AppModel.self) private var model
     @State private var nudges: [Nudge] = []
     @State private var due: Date?
     @State private var sheet: PersonSheet?
 
+    /// The column gets its full width once the list has enough.
+    static func width(beside page: CGFloat) -> CGFloat { min(420, max(AppModel.isMac ? 340 : 380, page - 640)) }
+
     var body: some View {
         if let person = model.graph.person(id) {
-            ScrollView {
-                VStack(spacing: 0) {
-                    PersonHeader(person: person, subtitle: subtitle, sheet: $sheet)
-                    VStack(spacing: 14) {
-                        ReachOutcome(person: person)
-                        ForEach(model.decisions.filter { $0.contact != nil && $0.addition.flatMap { model.graph.resolve($0.person) } == person.id }) { AnsweredCard(decision: $0) }
-                        if let leftover = model.contacts.leftovers[person.id] { LeftoverCard(person: person, leftover: leftover) }
-                        ForEach(nudges) { NudgeCard(nudge: $0, sheet: $sheet) }
-                    }
-                    .padding(.horizontal, 16).padding(.top, 16).frame(maxWidth: 640)
-                    VStack(spacing: 0) {
-                        NotesSection(person: person, sheet: $sheet)
-                        SectionTitle("Contact")
-                        DetailsCard(person: person, sheet: $sheet)
-                        BetweenYou(subject: .person(person.id), last: last)
-                        GroupsSection(person: person)
-                        SectionTitle("Keep in touch")
-                        KeepInTouchCard(person: person)
-                        PersonActions(person: person, sheet: $sheet)
-                    }
-                    .padding(.horizontal, 16).padding(.bottom, 32).frame(maxWidth: 640)
+            Group { if isBeside { column(person) } else { page(person) } }
+                .modifier(PersonSheets(sheet: $sheet, person: person))
+                .task(id: Reload(id: id, revision: model.revision)) { await load() }
+                #if DEBUG
+                // For Scripts/screenshots.sh.
+                .onAppear {
+                    if UserDefaults.standard.bool(forKey: "note") { sheet = .note(nil) }
+                    guard UserDefaults.standard.bool(forKey: "answer") else { return }
+                    for item in model.matches { if case let .knownName(identity, _, match) = item, match.id == id { model.link(identity, to: match, answering: item) } }
                 }
-                .frame(maxWidth: .infinity)
-            }
-            .background(Theme.page)
-            .colouredTop()
-            .modifier(PersonSheets(sheet: $sheet, person: person))
-            .task(id: Reload(id: id, revision: model.revision)) { await load() }
-            #if DEBUG
-            // For Scripts/screenshots.sh.
-            .onAppear {
-                if UserDefaults.standard.bool(forKey: "note") { sheet = .note(nil) }
-                guard UserDefaults.standard.bool(forKey: "answer") else { return }
-                for item in model.matches { if case let .knownName(identity, _, match) = item, match.id == id { model.link(identity, to: match, answering: item) } }
-            }
-            #endif
+                #endif
         } else {
             ContentUnavailableView("Person not found", systemImage: "person")
         }
+    }
+
+    private func page(_ person: Person) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                PersonHeader(person: person, subtitle: subtitle, sheet: $sheet)
+                VStack(spacing: 14) { questions(person) }
+                    .padding(.horizontal, 16).padding(.top, 16).frame(maxWidth: 640)
+                VStack(spacing: 0) {
+                    facts(person)
+                    SectionTitle("Groups")
+                    GroupPills(person: person)
+                    SectionTitle("Keep in touch")
+                    KeepInTouchCard(person: person)
+                    SectionTitle("More")
+                    Card { PersonActions(person: person, sheet: $sheet).buttonStyle(RowButton()) }
+                }
+                .padding(.horizontal, 16).padding(.bottom, 32).frame(maxWidth: 640)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .background(Theme.page)
+        .colouredTop()
+    }
+
+    private func column(_ person: Person) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ColumnHeader(person: person, subtitle: subtitle, sheet: $sheet)
+                VStack(spacing: 14) { questions(person) }.padding(.top, 24)
+                facts(person)
+                VStack(spacing: 0) {
+                    Fold(title: "Groups", value: person.tags.isEmpty ? "None" : person.tags.map(PeopleGraph.title(ofGroup:)).joined(separator: ", ")) { GroupPills(person: person) }
+                    Fold(title: "Keep in touch", value: KeepInTouchCard.name(ofInterval: person.intervalDays)) { KeepInTouchCard(person: person) }
+                }.padding(.top, 24)
+            }
+            .padding(.horizontal, 28).padding(.top, AppModel.isMac ? 32 : 20).padding(.bottom, 28)
+        }
+        #if DEBUG
+        // For Scripts/screenshots.sh.
+        .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "end") ? .bottom : nil)
+        #endif
+        .environment(\.isInColumn, true)
+        .background(Theme.card)
+        .overlay(alignment: .leading) { Theme.line.frame(width: 1).ignoresSafeArea() }
+    }
+
+    /// What the app would like to know, and reasons to get in touch.
+    @ViewBuilder private func questions(_ person: Person) -> some View {
+        ReachOutcome(person: person)
+        ForEach(model.decisions.filter { $0.contact != nil && $0.addition.flatMap { model.graph.resolve($0.person) } == person.id }) { AnsweredCard(decision: $0) }
+        if let leftover = model.contacts.leftovers[person.id] { LeftoverCard(person: person, leftover: leftover) }
+        ForEach(nudges) { NudgeCard(nudge: $0, sheet: $sheet) }
+    }
+
+    @ViewBuilder private func facts(_ person: Person) -> some View {
+        NotesSection(person: person, sheet: $sheet)
+        DetailsSection(person: person, sheet: $sheet)
+        BetweenYou(subject: .person(person.id), last: last)
     }
 
     private struct Reload: Equatable { var id: EntityID; var revision: Int }
@@ -68,12 +107,56 @@ struct PersonPage: View {
     }
 }
 
+/// A section of the column that is closed until someone needs it.
+private struct Fold<Content: View>: View {
+    let title: String
+    let value: String
+    @ViewBuilder let content: Content
+    @State private var isOpen = Self.startsOpen
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Theme.line.frame(height: 1)
+            Button { withAnimation(.snappy(duration: 0.2)) { isOpen.toggle() } } label: {
+                HStack(spacing: 10) {
+                    Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink).fixedSize()
+                    Text(value).font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0)).accessibilityHidden(true)
+                }.padding(.vertical, 18).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine).accessibilityHint(isOpen ? "Closes" : "Opens")
+            if isOpen { content.padding(.bottom, 18) }
+        }
+    }
+
+    private static var startsOpen: Bool {
+        #if DEBUG
+        // For Scripts/screenshots.sh.
+        UserDefaults.standard.bool(forKey: "end")
+        #else
+        false
+        #endif
+    }
+}
+
+private extension SectionTitle {
+    /// Puts a button at the end of the title's line.
+    func action(_ title: String, _ perform: @escaping () -> Void) -> some View {
+        overlay(alignment: .bottomTrailing) {
+            Button(action: perform) { Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.accent).frame(height: 37).contentShape(.rect) }.buttonStyle(.plain)
+        }
+    }
+}
+
 /// What has been going on with someone, in a few lines.
 struct BetweenYou: View {
     let subject: PersonSummary.Subject
     let last: LastContact?
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
+    @Environment(\.isInColumn) private var isInColumn
     @State private var summary: String?
     @State private var amount = ""
 
@@ -81,13 +164,13 @@ struct BetweenYou: View {
 
     var body: some View {
         if let last {
-            SectionTitle("Between you")
+            if isInColumn { SectionTitle("Between you").action("See everything", seeEverything) } else { SectionTitle("Between you") }
             Card {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(summary ?? last.headline).font(.system(size: AppModel.isMac ? 14 : 16, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(5)
                     Text(amount).font(.system(size: 14)).foregroundStyle(Theme.muted)
-                    Button("See everything") { navigator.open(.history(subject)) }.buttonStyle(.pill(.quiet, fills: true)).padding(.top, 6)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 10)
+                    if !isInColumn { Button("See everything", action: seeEverything).buttonStyle(.pill(.quiet, fills: true)).padding(.top, 6) }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, isInColumn ? 0 : 10)
             }
             .task(id: Key(subject: subject, revision: model.revision)) {
                 amount = await model.contactThisYear(subject)
@@ -96,15 +179,16 @@ struct BetweenYou: View {
             }
         }
     }
+
+    private func seeEverything() { navigator.open(.history(subject)) }
 }
 
-private struct GroupsSection: View {
+private struct GroupPills: View {
     let person: Person
     @Environment(AppModel.self) private var model
     @State private var isAdding = false
 
     var body: some View {
-        SectionTitle("Groups")
         Flow(spacing: 6) {
             ForEach(model.graph.groups, id: \.self) { group in
                 let isMember = person.tags.contains(group)
@@ -113,7 +197,7 @@ private struct GroupsSection: View {
             }
             Button("Group", systemImage: "plus") { isAdding = true }.buttonStyle(.pill(.plain))
         }
-        .sheet(isPresented: $isAdding) { GroupEditor(group: nil, firstMember: person.id) }
+        .sheet(isPresented: $isAdding) { GroupEditor(group: nil, firstMember: person.id).environment(\.isInColumn, false) }
     }
 }
 
@@ -122,6 +206,7 @@ private struct NotesSection: View {
     let person: Person
     @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
+    @Environment(\.isInColumn) private var isInColumn
     @State private var showsAll = false
 
     private static let few = 3
@@ -129,17 +214,14 @@ private struct NotesSection: View {
     var body: some View {
         let notes = (model.graph.notes[person.id] ?? []).filter { !$0.text.isEmpty }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
         if !notes.isEmpty {
-            SectionTitle("Notes")
+            SectionTitle("Notes", isFirst: true)
             Card {
                 ForEach(showsAll ? notes : Array(notes.prefix(Self.few))) { note in
                     Button { sheet = .note(note.id) } label: {
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(model.phrases.day(note.date))
-                                Spacer()
-                                if note.channel != nil { Label(note.kind.name, systemImage: note.kind.symbol) }
-                            }.font(.system(size: 13)).foregroundStyle(Theme.muted)
+                            if !isInColumn { origin(note) }
                             Text(note.text).foregroundStyle(Theme.ink).multilineTextAlignment(.leading).lineLimit(showsAll ? nil : 6)
+                            if isInColumn { origin(note) }
                         }
                         .font(.system(size: AppModel.isMac ? 14 : 16))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 9).contentShape(.rect)
@@ -160,6 +242,76 @@ private struct NotesSection: View {
             }
         }
     }
+
+    @ViewBuilder private func origin(_ note: Note) -> some View {
+        let day = model.phrases.day(note.date)
+        Group {
+            if isInColumn {
+                Text(note.channel == nil ? day : "\(day), \(note.kind.name.lowercased())")
+            } else {
+                HStack {
+                    Text(day)
+                    Spacer()
+                    if note.channel != nil { Label(note.kind.name, systemImage: note.kind.symbol) }
+                }
+            }
+        }.font(.system(size: 13)).foregroundStyle(Theme.muted)
+    }
+}
+
+private extension Person {
+    var role: String? {
+        let parts = [jobTitle, organisation == name ? nil : organisation].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+}
+
+/// The top of the column: who it is, and what to do.
+private struct ColumnHeader: View {
+    let person: Person
+    let subtitle: String
+    @Binding var sheet: PersonSheet?
+
+    private static var menu: CGFloat { AppModel.isMac ? 34 : 44 }
+
+    var body: some View {
+        let hue = Theme.hue(person.id)
+        VStack(alignment: .leading, spacing: 24) {
+            HStack(spacing: 18) {
+                Avatar(person, size: 80)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(person.name)
+                        .font(.system(size: 26, weight: .bold)).tracking(-0.4).foregroundStyle(Theme.ink)
+                        .lineLimit(3).minimumScaleFactor(0.6)
+                        .padding(.trailing, Self.menu + 8)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(subtitle).lineSpacing(3)
+                    if let role = person.role { Text(role) }
+                }.font(.system(size: 14)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .overlay(alignment: .topTrailing) { menu }
+            HStack(spacing: 8) {
+                button("Message", "bubble.left", .filled(hue)) { sheet = .message }
+                    .reachPopover(.message, person: person, sheet: $sheet)
+                button("Call", "phone", .tinted(hue)) { sheet = .call }
+                    .reachPopover(.call, person: person, sheet: $sheet)
+                button("Add note", "pencil", .tinted(hue)) { sheet = .note(nil) }
+            }.minimumScaleFactor(0.8)
+        }
+    }
+
+    private var menu: some View {
+        Menu { PersonActions(person: person, sheet: $sheet) } label: {
+            Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold)).foregroundStyle(Hue.plum.ink)
+                .frame(width: Self.menu, height: Self.menu).background(Hue.plum.tint, in: .circle).contentShape(.circle)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel("More")
+    }
+
+    private func button(_ title: String, _ symbol: String, _ weight: PillStyle.Weight, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: symbol, action: action).buttonStyle(PillStyle(weight: weight, fills: true, padding: 6, height: AppModel.isMac ? 40 : 44))
+    }
 }
 
 private struct PersonHeader: View {
@@ -177,7 +329,7 @@ private struct PersonHeader: View {
                         .lineLimit(3).minimumScaleFactor(0.6)
                         .accessibilityAddTraits(.isHeader)
                     Text(subtitle).font(.system(size: AppModel.isMac ? 14 : 15))
-                    if let role { Text(role).font(.system(size: 14)) }
+                    if let role = person.role { Text(role).font(.system(size: 14)) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
@@ -191,11 +343,6 @@ private struct PersonHeader: View {
         }
         .padding(.horizontal, AppModel.isMac ? 16 : 20)
         .pageHeader(Theme.hue(person.id))
-    }
-
-    private var role: String? {
-        let parts = [person.jobTitle, person.organisation == person.name ? nil : person.organisation].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     private func button(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -247,37 +394,34 @@ struct ReachOutcome: View {
 
     var body: some View {
         if let opened = model.opened, model.graph.resolve(opened.person) == person.id {
-            Card {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Did you reach \(person.firstName)?").font(.system(size: 19, weight: .bold))
-                    HStack(spacing: 8) {
-                        Button("Yes") {
-                            model.perform { recorded = try model.store.recordOutreach(to: person.id, by: opened.channel) }
-                            model.opened = nil
-                        }.buttonStyle(.pill(.primary, fills: true))
-                        Button("Not yet") { model.opened = nil }.buttonStyle(.pill(.quiet, fills: true))
-                    }.padding(.top, 8)
-                }.padding(.horizontal, 16).padding(.vertical, 10)
-            }
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Did you reach \(person.firstName)?").font(.system(size: 19, weight: .bold))
+                HStack(spacing: 8) {
+                    Button("Yes") {
+                        model.perform { recorded = try model.store.recordOutreach(to: person.id, by: opened.channel) }
+                        model.opened = nil
+                    }.buttonStyle(.pill(.primary, fills: true))
+                    Button("Not yet") { model.opened = nil }.buttonStyle(.pill(.quiet, fills: true))
+                }
+            }.padding(16).onCard()
         } else if let recorded, model.graph.outreach[person.id]?.contains(where: { $0.id == recorded }) == true {
-            Card {
-                HStack {
-                    Text("Marked as contacted").font(.system(size: 17, weight: .bold))
-                    Spacer()
-                    Button("Undo") {
-                        model.perform { try model.store.delete(recorded) }
-                        self.recorded = nil
-                    }.buttonStyle(.pill(.quiet))
-                }.padding(.horizontal, 16).padding(.vertical, 6)
-            }
+            HStack {
+                Text("Marked as contacted").font(.system(size: 17, weight: .bold))
+                Spacer()
+                Button("Undo") {
+                    model.perform { try model.store.delete(recorded) }
+                    self.recorded = nil
+                }.buttonStyle(.pill(.quiet))
+            }.padding(.horizontal, 16).padding(.vertical, 12).onCard()
         }
     }
 }
 
-private struct DetailsCard: View {
+private struct DetailsSection: View {
     let person: Person
     @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
+    @Environment(\.isInColumn) private var isInColumn
     /// What is about to go to someone else.
     @State private var moving: Identity?
     @State private var unlinked: UnlinkedAccount?
@@ -290,6 +434,7 @@ private struct DetailsCard: View {
     }
 
     var body: some View {
+        if isInColumn { SectionTitle("Contact").action("Edit") { sheet = .details } } else { SectionTitle("Contact") }
         Card {
             ForEach(person.identities, id: \.self) { account($0) }
             if let unlinked, let decision = model.decisions.first(where: { $0.id == unlinked.decision }) {
@@ -309,9 +454,11 @@ private struct DetailsCard: View {
                 if let other = model.graph.person(relationship.other) { FactRow(label: relationship.type.capitalized, value: other.name) }
             }
             ForEach([Field.name, Field.organisation, Field.jobTitle].filter { person.conflicts[$0] != nil }, id: \.self) { conflict(name($0), $0) }
-            Button("Edit details") { sheet = .details }
-                .buttonStyle(.plain).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.accent)
-                .padding(.horizontal, 16).padding(.vertical, 11)
+            if !isInColumn {
+                Button("Edit details") { sheet = .details }
+                    .buttonStyle(.plain).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+            }
         }
         .sheet(isPresented: .init(get: { moving != nil }, set: { if !$0 { moving = nil } })) {
             PersonPicker(title: "Whose is it?", excluding: person.id) { other in
@@ -325,9 +472,19 @@ private struct DetailsCard: View {
     }
 
     private func account(_ identity: Identity) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
+        let ways = isInColumn ? Reaching.options(for: identity) : []
+        // A long address needs the icons' room.
+        return ViewThatFits(in: .horizontal) {
+            if !ways.isEmpty { account(identity, ways) }
+            account(identity, [])
+        }
+    }
+
+    private func account(_ identity: Identity, _ ways: [Reaching.Option]) -> some View {
+        HStack(alignment: isInColumn ? .center : .firstTextBaseline, spacing: 0) {
             FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: identity.kind == .linkedin ? identity.formatted : model.graph.name(of: identity),
                     url: identity.kind == .linkedin ? Reaching.linkedInURL(identity) : nil)
+            if !ways.isEmpty { WayIcons(name: person.name, ways: ways).padding(.leading, -8) }
             Menu {
                 Button("Belongs to someone else…", systemImage: "arrow.right") { moving = identity }
                 Button("Unlink from \(person.firstName)", systemImage: "minus.circle") { unlink(identity) }
@@ -338,7 +495,7 @@ private struct DetailsCard: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("Change \(Self.label(identity))")
             // The row ends with room for it.
-            .padding(.leading, AppModel.isMac ? -12 : -16).padding(.trailing, AppModel.isMac ? 8 : 4)
+            .padding(.leading, !ways.isEmpty ? 0 : AppModel.isMac ? -12 : -16).padding(.trailing, AppModel.isMac ? 8 : 4)
         }
     }
 
@@ -364,6 +521,7 @@ private struct DetailsCard: View {
 
     /// Shows the value in use, and the one another device gave it.
     @ViewBuilder private func conflict(_ label: String, _ key: String) -> some View {
+        let hue = Theme.hue(person.id)
         if let versions = person.conflicts[key], let shown = versions.first {
             VStack(spacing: 0) {
                 FactRow(label: label, value: text(shown))
@@ -374,12 +532,13 @@ private struct DetailsCard: View {
                             Text(text(other)).font(.system(size: 14, weight: .bold))
                         }
                         Spacer()
-                        Button("Use this") { model.perform { try model.store.use(other, for: key, of: person.id) } }.buttonStyle(.pill(.filled(Theme.hue(person.id))))
+                        Button("Use this") { model.perform { try model.store.use(other, for: key, of: person.id) } }.buttonStyle(.pill(isInColumn ? .tinted(hue) : .filled(hue)))
                     }
-                    .foregroundStyle(Theme.hue(person.id).ink)
-                    .padding(12)
-                    .background(Theme.hue(person.id).tint, in: .rect(cornerRadius: 16))
-                    .padding(.horizontal, 12).padding(.bottom, 12)
+                    .foregroundStyle(hue.ink)
+                    .padding(isInColumn ? 0 : 12)
+                    .background(isInColumn ? .clear : hue.tint, in: .rect(cornerRadius: 16))
+                    // In a column, below the value in use.
+                    .padding(.leading, isInColumn ? 16 + FactRow.labelWidth : 12).padding(.trailing, isInColumn ? 16 : 12).padding(.bottom, 12)
                 }
             }
         }
@@ -398,12 +557,17 @@ private struct KeepInTouchCard: View {
         ("Every 2 weeks", 14), ("Every month", 30), ("Every 6 weeks", 42), ("Every 3 months", 91), ("Every 6 months", 182), ("Every year", 365),
     ]
 
+    static func name(ofInterval days: Int?) -> String {
+        guard let days, days > 0 else { return "Never" }
+        return intervals.first { $0.1 == days }?.0 ?? "Every \(days) days"
+    }
+
     var body: some View {
         Card {
             choice("Remind me", interval) {
                 Text("Never").tag(0)
                 ForEach(Self.intervals, id: \.1) { Text($0.0).tag($0.1) }
-                if let days = person.intervalDays, !Self.intervals.contains(where: { $0.1 == days }) { Text("Every \(days) days").tag(days) }
+                if let days = person.intervalDays, !Self.intervals.contains(where: { $0.1 == days }) { Text(Self.name(ofInterval: days)).tag(days) }
             }
             if person.birthday != nil {
                 choice("Before their birthday", lead) {
@@ -454,26 +618,25 @@ private struct KeepInTouchCard: View {
     }
 }
 
+/// What is seldom needed: rows on a page, and a menu in the column.
 private struct PersonActions: View {
     let person: Person
     @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        SectionTitle("More")
-        Card {
-            row("Log interaction") { sheet = .log }
-            row("Merge with…") { sheet = .merge }
-            ForEach(person.members.filter { $0 != person.id }, id: \.self) { member in
-                row("Undo merge") { model.perform { try model.store.separate(member) } }
-            }
+        Button("Log interaction") { sheet = .log }
+        Button("Merge with…") { sheet = .merge }
+        ForEach(person.members.filter { $0 != person.id }, id: \.self) { member in
+            Button("Undo merge") { model.perform { try model.store.separate(member) } }
         }
     }
+}
 
-    private func row(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-        }
-        .buttonStyle(.plain).font(.system(size: 15)).foregroundStyle(Theme.ink).padding(.horizontal, 16).padding(.vertical, 11)
+private struct RowButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 15)).foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 11)
+            .contentShape(.rect).opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
