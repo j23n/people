@@ -1,7 +1,7 @@
 import Foundation
 
-/// What unlinking an account changed, so that it can be undone.
-public struct Unlinked: Sendable {
+/// What linking or unlinking an account changed, so that it can be undone.
+public struct LinkChange: Sendable {
     public let identity: Identity
     /// The fields it changed, as they were before.
     fileprivate var before: [EntityID: [String: FieldValue?]] = [:]
@@ -10,6 +10,21 @@ public struct Unlinked: Sendable {
 }
 
 extension PeopleStore {
+    /// Gives a number, an address or an account to someone, or takes it from
+    /// everyone. Whoever it was taken off before can have it again.
+    @discardableResult
+    public func link(_ identity: Identity, to person: EntityID?) throws -> LinkChange {
+        var fields: [String: FieldValue?] = [Field.person: .string(person?.rawValue ?? "")]
+        for member in try graph().person(person)?.members ?? [] { fields[Field.isNot(member)] = .some(nil) }
+        var result = LinkChange(identity: identity)
+        try change {
+            let known = try entities.record(identity.linkID)?.fields ?? [:]
+            result.before[identity.linkID] = Dictionary(uniqueKeysWithValues: fields.keys.map { ($0, known[$0]) })
+            try entities.edit(identity.linkID) { draft in for (field, value) in fields.sorted(by: { $0.key < $1.key }) { draft.set(field, to: value) } }
+        }
+        return result
+    }
+
     /// Takes a number, an address or an account off the person it was linked to
     /// by mistake, and gives it to `other` if that is known. History belongs to
     /// the account, so it goes along and nothing is deleted. Without `other`,
@@ -18,9 +33,9 @@ extension PeopleStore {
     /// The link's record stays and says who it isn't. No import links it again
     /// then, and no name suggests the same person.
     @discardableResult
-    public func unlink(_ identity: Identity, movingTo other: EntityID? = nil) throws -> Unlinked {
+    public func unlink(_ identity: Identity, movingTo other: EntityID? = nil) throws -> LinkChange {
         let graph = try graph()
-        var result = Unlinked(identity: identity)
+        var result = LinkChange(identity: identity)
         guard let person = graph.person(graph.owner(of: identity)), graph.resolve(other) != person.id else { return result }
         let new = graph.person(other)
         try change {
@@ -57,12 +72,12 @@ extension PeopleStore {
         return result
     }
 
-    public func undo(_ unlinked: Unlinked) throws {
+    public func undo(_ made: LinkChange) throws {
         try change {
-            for (id, fields) in unlinked.before.sorted(by: { $0.key < $1.key }) where try entities.record(id) != nil {
+            for (id, fields) in made.before.sorted(by: { $0.key < $1.key }) where try entities.record(id) != nil {
                 try entities.edit(id) { draft in for (field, value) in fields.sorted(by: { $0.key < $1.key }) { draft.set(field, to: value) } }
             }
-            if unlinked.wasIgnored { try ignore(unlinked.identity) }
+            if made.wasIgnored { try ignore(made.identity) }
         }
     }
 }

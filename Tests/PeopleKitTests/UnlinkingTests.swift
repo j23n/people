@@ -106,6 +106,20 @@ struct UnlinkingTests {
         #expect(try store.graph().owner(of: profile) == mara)
     }
 
+    @Test func undoingALinkRemembersWhoItIsNot() throws {
+        let store = try makeStore()
+        // No message with it would show it otherwise.
+        let mara = try store.addPerson(named: "Mara Lindqvist", identities: [profile]), owen = try store.addPerson(named: "Owen Achebe")
+        try store.history.saveNames([profile: "Mara Lindqvist"])
+        try store.unlink(profile)
+        for person in [mara, owen] {
+            try store.undo(store.link(profile, to: person))
+            #expect(try store.graph().owner(of: profile) == nil)
+            #expect(try store.unnamed(now: now).map(\.id) == [.unnamed(profile)])
+            #expect(try store.reviewItems().isEmpty)
+        }
+    }
+
     @Test func leavesEveryoneThePersonWasMergedWith() throws {
         let (store, mara) = try wrong()
         let other = try store.addPerson(named: "Mara L.")
