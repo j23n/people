@@ -23,7 +23,7 @@ struct PersonRow: View {
         /// What a list this wide has room for. The icons are larger where
         /// fingers tap them.
         static func fitting(_ width: CGFloat) -> Style {
-            if width >= Theme.fit(900, iPad: 900, mac: 700) { return .full }
+            if width >= Theme.fit(900, iPad: 800, mac: 700) { return .full }
             guard Theme.isDense else { return .twoLines }
             return width >= Theme.fit(580, iPad: 580, mac: 480) ? .line : .short
         }

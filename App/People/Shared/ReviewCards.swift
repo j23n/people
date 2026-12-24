@@ -16,7 +16,7 @@ struct ReviewCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.fit(16, iPad: 14, mac: 12))
+        .padding(.horizontal, 16).padding(.vertical, Theme.fit(16, iPad: 14, mac: 12))
         .onCard()
     }
 
@@ -274,7 +274,7 @@ private struct UnnamedCard: View {
             }.buttonStyle(.plain)
             NamingForm(identity: identity)
         }
-        .padding(Theme.fit(16, iPad: 14, mac: 12))
+        .padding(.horizontal, 16).padding(.vertical, Theme.fit(16, iPad: 14, mac: 12))
         .onCard()
     }
 }
