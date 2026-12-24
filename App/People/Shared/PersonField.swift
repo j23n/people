@@ -24,6 +24,7 @@ struct PersonField<Nobody: View>: View {
     }
 
     private static var most: Int { 4 }
+    private static var circle: CGFloat { Theme.fit(36, iPad: 32, mac: 26) }
     private var name: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -41,7 +42,7 @@ struct PersonField<Nobody: View>: View {
                         }
                         Button { add(name) } label: { newRow(name) }.buttonStyle(.plain)
                     }
-                    .padding(.vertical, 4).background(Theme.quiet, in: .rect(cornerRadius: 16))
+                    .padding(.vertical, 4).background(Theme.quiet, in: .rect(cornerRadius: Theme.innerRadius))
                 }
             }
         }
@@ -59,24 +60,24 @@ struct PersonField<Nobody: View>: View {
                 Button("Clear", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.muted)
             }
         }
-        .padding(.horizontal, 14).frame(minHeight: AppModel.isMac ? 34 : 44)
+        .padding(.horizontal, Theme.fit(14, iPad: 12, mac: 10)).frame(minHeight: Theme.fit(44, iPad: 38, mac: 28))
         .overlay { Capsule().strokeBorder(Theme.muted, lineWidth: 1) }
     }
 
     private func row(_ person: Person) -> some View {
         HStack(spacing: 12) {
-            Avatar(person, size: 36)
+            Avatar(person, size: Self.circle)
             TwoLines(title: person.name, detail: detail(person))
             Spacer(minLength: 0)
-        }.padding(.horizontal, 12).padding(.vertical, 8).contentShape(.rect)
+        }.padding(.horizontal, 12).padding(.vertical, Theme.row(8)).contentShape(.rect)
     }
 
     private func newRow(_ name: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "plus").fontWeight(.semibold).foregroundStyle(Hue.plum.ink).frame(width: 36, height: 36).background(Hue.plum.tint, in: .circle).accessibilityHidden(true)
+            Image(systemName: "plus").fontWeight(.semibold).foregroundStyle(Hue.plum.ink).frame(width: Self.circle, height: Self.circle).background(Hue.plum.tint, in: .circle).accessibilityHidden(true)
             TwoLines(title: "Someone new", detail: "Add \(name)")
             Spacer(minLength: 0)
-        }.padding(.horizontal, 12).padding(.vertical, 8).contentShape(.rect)
+        }.padding(.horizontal, 12).padding(.vertical, Theme.row(8)).contentShape(.rect)
     }
 
     /// Tells two people with the same name apart.

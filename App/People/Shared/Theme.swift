@@ -72,6 +72,26 @@ enum Theme {
     /// `PersonSummary.colour(of:)` picks from these, so their order stays.
     static let people: [Hue] = [.orange, .green, .yellow, .blue, .pink, .lime, .violet, .sky]
 
+    // MARK: Sizes
+
+    /// The Mac and the iPad fit more on the screen than the iPhone.
+    static func fit<Value>(_ iPhone: Value, iPad: Value, mac: Value) -> Value {
+        switch AppModel.device { case "Mac": mac; case "iPad": iPad; default: iPhone }
+    }
+
+    /// Whether the app is on a Mac or an iPad.
+    static let isDense = AppModel.device != "iPhone"
+
+    /// Most text, and the text below or beside it.
+    static let text: CGFloat = fit(15, iPad: 15, mac: 13)
+    static let small: CGFloat = fit(14, iPad: 13, mac: 12)
+    static let sectionTitle: CGFloat = fit(17, iPad: 16, mac: 14)
+    /// The corners of a card, and of a box inside one.
+    static let radius: CGFloat = fit(24, iPad: 18, mac: 14)
+    static let innerRadius: CGFloat = fit(16, iPad: 12, mac: 9)
+    /// Above and below a row in a card, from what the iPhone has there.
+    static func row(_ iPhone: CGFloat) -> CGFloat { fit(iPhone, iPad: iPhone - 2, mac: iPhone - 4) }
+
     static func hue(_ person: EntityID) -> Hue { people[PersonSummary.colour(of: person)] }
     static func hue(_ summary: PersonSummary) -> Hue { summary.colour.map { people[$0] } ?? .grey }
 }
@@ -80,10 +100,12 @@ enum Theme {
 struct Avatar: View {
     let initials: String
     let hue: Hue
-    var size: CGFloat = 44
+    var size: CGFloat = Self.normal
     var photo: Photo?
     @Environment(AppModel.self) private var model
     @State private var loaded: (photo: Photo, image: CGImage)?
+
+    static let normal: CGFloat = Theme.fit(44, iPad: 38, mac: 32)
 
     var body: some View {
         Text(initials)
@@ -106,8 +128,8 @@ struct Avatar: View {
 }
 
 extension Avatar {
-    init(_ person: Person, size: CGFloat = 44) { self.init(initials: person.initials, hue: Theme.hue(person.id), size: size, photo: person.photo) }
-    init(_ summary: PersonSummary, size: CGFloat = 44) { self.init(initials: summary.initials, hue: Theme.hue(summary), size: size, photo: summary.photo) }
+    init(_ person: Person, size: CGFloat = Avatar.normal) { self.init(initials: person.initials, hue: Theme.hue(person.id), size: size, photo: person.photo) }
+    init(_ summary: PersonSummary, size: CGFloat = Avatar.normal) { self.init(initials: summary.initials, hue: Theme.hue(summary), size: size, photo: summary.photo) }
 }
 
 /// Photos that were shown lately, in memory only.
@@ -147,10 +169,12 @@ struct PillStyle: ButtonStyle {
     var weight: Weight = .primary
     var fills = false
     /// Left and right of the text.
-    var padding: CGFloat = 16
-    var height: CGFloat = AppModel.isMac ? 34 : 44
+    var padding: CGFloat = Self.normalPadding
+    var height: CGFloat = Theme.fit(44, iPad: 38, mac: 28)
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isInColumn) private var isInColumn
+
+    static let normalPadding: CGFloat = Theme.fit(16, iPad: 14, mac: 12)
 
     func makeBody(configuration: Configuration) -> some View {
         let (background, text): (Color, Color) = switch weight {
@@ -165,7 +189,7 @@ struct PillStyle: ButtonStyle {
         case let .tinted(hue): (hue.tint, hue.ink)
         }
         configuration.label
-            .font(.system(size: AppModel.isMac ? 14 : 15, weight: .semibold))
+            .font(.system(size: Theme.text, weight: .semibold))
             .lineLimit(1)
             .foregroundStyle(text)
             .padding(.horizontal, padding)
@@ -177,7 +201,7 @@ struct PillStyle: ButtonStyle {
 }
 
 extension ButtonStyle where Self == PillStyle {
-    static func pill(_ weight: PillStyle.Weight = .primary, fills: Bool = false, padding: CGFloat = 16) -> PillStyle {
+    static func pill(_ weight: PillStyle.Weight = .primary, fills: Bool = false, padding: CGFloat = PillStyle.normalPadding) -> PillStyle {
         PillStyle(weight: weight, fills: fills, padding: padding)
     }
 }
@@ -191,7 +215,7 @@ extension EnvironmentValues {
 extension View {
     /// Puts the view on a rounded card. A long list goes without the shadow,
     /// which is slow to draw around thousands of rows.
-    func onCard(_ colour: Color? = nil, radius: CGFloat = 24, hasShadow: Bool = true) -> some View {
+    func onCard(_ colour: Color? = nil, radius: CGFloat = Theme.radius, hasShadow: Bool = true) -> some View {
         background { CardShape(colour: colour, radius: radius, hasShadow: hasShadow) }.contentShape(.rect(cornerRadius: radius))
     }
 }
@@ -219,7 +243,7 @@ struct Card<Content: View>: View {
             // The rows keep 16 points from the card's edge, which isn't there.
             rows.padding(.horizontal, -16)
         } else {
-            rows.padding(.vertical, 6).onCard()
+            rows.padding(.vertical, Theme.fit(6, iPad: 5, mac: 4)).onCard()
         }
     }
 
@@ -240,26 +264,32 @@ struct SectionTitle: View {
     init(_ text: String, isFirst: Bool = false) { (self.text, self.isFirst) = (text, isFirst) }
 
     var body: some View {
-        Text(text).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
+        Text(text).font(.system(size: Theme.sectionTitle, weight: .bold)).foregroundStyle(Theme.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, isInColumn ? 0 : 4).padding(.top, isInColumn && !isFirst ? 20 : 22).padding(.bottom, 8)
+            .padding(.horizontal, isInColumn ? 0 : 4)
+            .padding(.top, hasLine ? Theme.fit(20, iPad: 16, mac: 14) : Theme.fit(22, iPad: 18, mac: 16))
+            .padding(.bottom, Self.bottom)
             .accessibilityAddTraits(.isHeader)
             .overlay(alignment: .top) { if hasLine { Theme.line.frame(height: 1) } }
-            .padding(.top, hasLine ? 24 : 0)
+            .padding(.top, hasLine ? Theme.fit(24, iPad: 18, mac: 14) : 0)
     }
 
+    static let bottom: CGFloat = Theme.fit(8, iPad: 6, mac: 5)
     private var hasLine: Bool { isInColumn && !isFirst }
 }
 
 struct PageTitle: View {
     let title: String
     var subtitle: String?
+    /// Puts the subtitle beside the title, not below it.
+    var isOnOneLine = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: AppModel.isMac ? 28 : 34, weight: .bold)).tracking(-0.3).foregroundStyle(Theme.ink)
+        let layout = isOnOneLine ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+        layout {
+            Text(title).font(.system(size: Theme.fit(34, iPad: 28, mac: 22), weight: .bold)).tracking(-0.3).foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
-            if let subtitle { Text(subtitle).foregroundStyle(Theme.muted) }
+            if let subtitle { Text(subtitle).foregroundStyle(Theme.muted).lineLimit(isOnOneLine ? 1 : nil) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
@@ -283,13 +313,13 @@ struct FactRow: View {
 
     private var inColumn: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(label).font(.system(size: 14)).foregroundStyle(Theme.muted).padding(.trailing, 12).frame(width: Self.labelWidth, alignment: .leading)
+            Text(label).font(.system(size: Theme.fit(14, iPad: 14, mac: 13))).foregroundStyle(Theme.muted).padding(.trailing, 12).frame(width: Self.labelWidth, alignment: .leading)
             Group {
                 if let url { Link(value, destination: url).foregroundStyle(Theme.accent) } else { Text(value).foregroundStyle(Theme.ink).textSelection(.enabled) }
             }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 15))
-        .padding(.horizontal, 16).padding(.vertical, 11)
+        .font(.system(size: Theme.text))
+        .padding(.horizontal, 16).padding(.vertical, Theme.row(11))
         .accessibilityElement(children: .combine)
     }
 
@@ -303,8 +333,8 @@ struct FactRow: View {
                 Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing).textSelection(.enabled)
             }
         }
-        .font(.system(size: 15))
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .font(.system(size: Theme.text))
+        .padding(.horizontal, 16).padding(.vertical, Theme.row(10))
         .accessibilityElement(children: .combine)
     }
 }
@@ -322,7 +352,7 @@ struct LinkRow: View {
                 Spacer(minLength: 0)
                 Text(value).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
-            }.padding(.horizontal, 16).padding(.vertical, 12).contentShape(.rect)
+            }.padding(.horizontal, 16).padding(.vertical, Theme.row(12)).contentShape(.rect)
         }.buttonStyle(.plain)
     }
 }
@@ -331,17 +361,20 @@ struct TwoLines: View {
     let title: String
     let detail: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.fit(2, iPad: 1, mac: 1)) {
             Text(title).fontWeight(.semibold).foregroundStyle(Theme.ink)
-            if !detail.isEmpty { Text(detail).font(.system(size: 14)).foregroundStyle(Theme.muted) }
+            if !detail.isEmpty { Text(detail).font(.system(size: Theme.small)).foregroundStyle(Theme.muted) }
         }
     }
 }
 
 extension View {
+    /// Makes text without a size of its own smaller on the iPad.
+    func denseText() -> some View { font(AppModel.device == "iPad" ? .subheadline : nil) }
+
     /// The room around a page that the sidebar or a tab opens.
     func pagePadding() -> some View {
-        padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
+        padding(.horizontal, Theme.fit(16, iPad: 16, mac: 20)).padding(.top, Theme.fit(16, iPad: 4, mac: 16)).padding(.bottom, Theme.fit(28, iPad: 20, mac: 20))
     }
 
     func problemAlert(_ problem: Binding<String?>) -> some View {

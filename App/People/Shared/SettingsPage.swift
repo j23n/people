@@ -41,6 +41,7 @@ struct SettingsPage: View {
             .frame(maxWidth: .infinity)
         }
         .background(Theme.page)
+        .denseText()
         .task { await model.contacts.refresh() }
     }
 }
@@ -60,7 +61,7 @@ private struct ContactsSection: View {
                     Picker("Save to Contacts", selection: $contacts.saving) {
                         ForEach(ContactsModel.Saving.allCases, id: \.self) { Text($0.title).tag($0) }
                     }.labelsHidden().fixedSize()
-                }.padding(.horizontal, 16).padding(.vertical, 10)
+                }.padding(.horizontal, 16).padding(.vertical, Theme.row(10))
                 if contacts.permission == .allowed {
                     LinkRow(title: "Not in Contacts", value: ContactChange.count(contacts.changes), action: showMissing)
                 } else {
@@ -68,12 +69,12 @@ private struct ContactsSection: View {
                         Text("Not in Contacts").fontWeight(.semibold).foregroundStyle(Theme.ink)
                         Spacer(minLength: 0)
                         Button("Allow access") { Task { await contacts.allow() } }.buttonStyle(.pill(.quiet))
-                    }.padding(.horizontal, 16).padding(.vertical, 8)
+                    }.padding(.horizontal, 16).padding(.vertical, Theme.row(8))
                 }
                 if let copy = contacts.copy { CopyRow(copy: copy) }
             }
             Text("Adds people, numbers, emails, addresses, birthdays, LinkedIn profiles and photos. Never changes or deletes what’s there.")
-                .font(.system(size: 14)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
+                .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
         }
     }
 }
@@ -87,7 +88,7 @@ private struct PhotosSection: View {
             Toggle(isOn: .init(get: { model.usesPhotos }, set: { model.usesPhotos = $0 })) {
                 TwoLines(title: "Use photos", detail: "From Contacts, Signal and LinkedIn").frame(maxWidth: .infinity, alignment: .leading)
             }
-            .tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, 10)
+            .tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
             #if os(macOS)
             .toggleStyle(.switch)
             #endif
@@ -108,7 +109,7 @@ private struct CopyRow: View {
             #else
             ShareLink("Share", item: copy).buttonStyle(.pill(.quiet))
             #endif
-        }.padding(.horizontal, 16).padding(.vertical, 10)
+        }.padding(.horizontal, 16).padding(.vertical, Theme.row(10))
     }
 }
 
@@ -119,7 +120,7 @@ struct NoContactsAccess: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("No access to Contacts").font(.system(size: 18, weight: .bold))
-                Text("Allow full access to save people there. New names and numbers stay in this app until then.").font(.system(size: 15))
+                Text("Allow full access to save people there. New names and numbers stay in this app until then.").font(.system(size: Theme.text))
             }
             Button("Open Settings") { if let url = Self.settings { openURL(url) } }.buttonStyle(.pill(.filled(.yellow)))
         }.colourCard(.yellow, padding: 16)
@@ -175,7 +176,7 @@ struct MissingContactsPage: View {
                 section("Which contact?", contacts.changes.filter { if case .unclear = $0.target { true } else { false } })
             }
             .frame(maxWidth: 640)
-            .padding(AppModel.isMac ? 32 : 16)
+            .padding(Theme.fit(16, iPad: 16, mac: 20))
             .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -186,6 +187,7 @@ struct MissingContactsPage: View {
             }
         }
         .background(Theme.page)
+        .denseText()
         .task { await contacts.refresh() }
     }
 
@@ -238,7 +240,7 @@ struct MissingContactsPage: View {
             // These couldn't be undone, and are no longer in the lists below.
             ForEach(contacts.lastSaved.sorted { $0.value.name < $1.value.name }, id: \.key) { person, contact in
                 if let problem = contacts.problems[person] {
-                    Text("\(contact.name): \(ContactsModel.explain(problem))").font(.system(size: 14)).foregroundStyle(Theme.danger).padding(.horizontal, 4).padding(.top, 8)
+                    Text("\(contact.name): \(ContactsModel.explain(problem))").font(.system(size: Theme.small)).foregroundStyle(Theme.danger).padding(.horizontal, 4).padding(.top, 8)
                 }
             }
         }
@@ -263,8 +265,8 @@ struct MissingContactsPage: View {
                 }.contentShape(.rect)
             }.buttonStyle(.plain).accessibilityAddTraits(isOn ? .isSelected : [])
             if case let .unclear(contacts) = change.target { picker(change, contacts) }
-            if let problem = contacts.problems[change.person] { Text(ContactsModel.explain(problem)).font(.system(size: 14)).foregroundStyle(Theme.danger) }
-        }.padding(.horizontal, 16).padding(.vertical, 9)
+            if let problem = contacts.problems[change.person] { Text(ContactsModel.explain(problem)).font(.system(size: Theme.small)).foregroundStyle(Theme.danger) }
+        }.padding(.horizontal, 16).padding(.vertical, Theme.row(9))
     }
 
     private func toggle(_ change: ContactChange, _ isOn: Bool) {

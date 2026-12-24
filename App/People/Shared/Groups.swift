@@ -6,7 +6,7 @@ struct Chips<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
     /// Left and right of each title.
-    var padding: CGFloat = 16
+    var padding: CGFloat = PillStyle.normalPadding
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -59,12 +59,12 @@ struct RoundButton: View {
     init(_ title: String, symbol: String, action: @escaping () -> Void) { (self.title, self.symbol, self.action) = (title, symbol, action) }
 
     /// On the Mac as high as the search field beside it.
-    private var size: CGFloat { AppModel.isMac ? 34 : 46 }
+    static let size: CGFloat = Theme.fit(46, iPad: 38, mac: 28)
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: AppModel.isMac ? 15 : 19, weight: .semibold)).foregroundStyle(Hue.plum.ink)
-                .frame(width: size, height: size).background(Hue.plum.tint, in: .circle).contentShape(.circle)
+            Image(systemName: symbol).font(.system(size: Theme.fit(19, iPad: 17, mac: 13), weight: .semibold)).foregroundStyle(Hue.plum.ink)
+                .frame(width: Self.size, height: Self.size).background(Hue.plum.tint, in: .circle).contentShape(.circle)
         }.buttonStyle(.plain).accessibilityLabel(title)
     }
 }
