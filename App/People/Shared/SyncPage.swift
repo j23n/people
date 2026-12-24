@@ -8,6 +8,9 @@ struct SyncPage: View {
     var back: (() -> Void)?
     @Environment(AppModel.self) private var model
     @State private var place = Place.overview
+    #if os(macOS)
+    @State private var width: CGFloat = 0
+    #endif
 
     private enum Place { case overview, conflicts, settled }
 
@@ -25,13 +28,14 @@ struct SyncPage: View {
 
     @ViewBuilder private var overview: some View {
         #if os(macOS)
-        VStack(alignment: .leading, spacing: 0) {
-            PageTitle(title: "Sync").frame(maxWidth: 640).padding(.horizontal, 32).padding(.top, 24)
-            // The form insets its cards by 20, so they are as wide as the
-            // title and the cards on Settings.
-            page.scrollContentBackground(.hidden).frame(maxWidth: 680).padding(.horizontal, 12)
+        VStack(spacing: 0) {
+            PageTitle(title: "Sync").frame(maxWidth: 640).padding(.horizontal, 32).padding(.top, 24).frame(maxWidth: .infinity)
+            // The form insets its cards by 20 itself. With this margin they
+            // are as wide as the title and the cards on Settings, and the
+            // scroll bar stays at the window's edge.
+            page.scrollContentBackground(.hidden).contentMargins(.horizontal, max(12, (width - 680) / 2), for: .scrollContent)
         }
-        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.page)
         #else
         // On the system's background, because SyncKit's cards have the
@@ -105,7 +109,7 @@ private struct PageRow: View {
             HStack {
                 FormLines(title: title, detail: detail)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }.contentShape(.rect)
         }.buttonStyle(.plain)
     }
