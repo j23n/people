@@ -26,9 +26,12 @@ struct SyncPage: View {
     @ViewBuilder private var overview: some View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: 0) {
-            PageTitle(title: "Sync").padding(.horizontal, 28).padding(.top, 24)
-            page.scrollContentBackground(.hidden)
+            PageTitle(title: "Sync").frame(maxWidth: 640).padding(.horizontal, 32).padding(.top, 24)
+            // The form insets its cards by 20, so they are as wide as the
+            // title and the cards on Settings.
+            page.scrollContentBackground(.hidden).frame(maxWidth: 680).padding(.horizontal, 12)
         }
+        .frame(maxWidth: .infinity)
         .background(Theme.page)
         #else
         // On the system's background, because SyncKit's cards have the
