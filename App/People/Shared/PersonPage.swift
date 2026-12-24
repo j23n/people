@@ -4,19 +4,19 @@ import SwiftUI
 /// A contact card: how to reach someone, and the latest between you.
 struct PersonPage: View {
     let id: EntityID
-    /// Whether it's a column beside a list, not a page of its own.
-    var isBeside = false
+    /// Set where it's a column beside a list, not a page of its own.
+    var columnWidth: CGFloat?
     @Environment(AppModel.self) private var model
     @State private var nudges: [Nudge] = []
     @State private var due: Date?
     @State private var sheet: PersonSheet?
 
     /// The column gets its full width once the list has enough.
-    static func width(beside page: CGFloat) -> CGFloat { min(420, max(AppModel.isMac ? 340 : 380, page - 640)) }
+    static func width(beside page: CGFloat) -> CGFloat { min(420, max(AppModel.isMac ? 340 : 400, page - 640)) }
 
     var body: some View {
         if let person = model.graph.person(id) {
-            Group { if isBeside { column(person) } else { page(person) } }
+            Group { if let columnWidth { column(person, columnWidth) } else { page(person) } }
                 .modifier(PersonSheets(sheet: $sheet, person: person))
                 .task(id: Reload(id: id, revision: model.revision)) { await load() }
                 #if DEBUG
@@ -55,10 +55,12 @@ struct PersonPage: View {
         .colouredTop()
     }
 
-    private func column(_ person: Person) -> some View {
-        ScrollView {
+    private func column(_ person: Person, _ width: CGFloat) -> some View {
+        // In a small window on the Mac.
+        let isNarrow = width < 400
+        return ScrollView {
             VStack(spacing: 0) {
-                ColumnHeader(person: person, subtitle: subtitle, sheet: $sheet)
+                ColumnHeader(person: person, subtitle: subtitle, isNarrow: isNarrow, sheet: $sheet)
                 VStack(spacing: 14) { questions(person) }.padding(.top, 24)
                 facts(person)
                 VStack(spacing: 0) {
@@ -66,7 +68,7 @@ struct PersonPage: View {
                     Fold(title: "Keep in touch", value: KeepInTouchCard.name(ofInterval: person.intervalDays)) { KeepInTouchCard(person: person) }
                 }.padding(.top, 24)
             }
-            .padding(.horizontal, 28).padding(.top, AppModel.isMac ? 32 : 20).padding(.bottom, 28)
+            .padding(.horizontal, isNarrow ? 20 : 28).padding(.top, AppModel.isMac ? 32 : 20).padding(.bottom, 28)
         }
         #if DEBUG
         // For Scripts/screenshots.sh.
@@ -75,6 +77,7 @@ struct PersonPage: View {
         .environment(\.isInColumn, true)
         .background(Theme.card)
         .overlay(alignment: .leading) { Theme.line.frame(width: 1).ignoresSafeArea() }
+        .frame(width: width)
     }
 
     /// What the app would like to know, and reasons to get in touch.
@@ -270,6 +273,8 @@ private extension Person {
 private struct ColumnHeader: View {
     let person: Person
     let subtitle: String
+    /// Whether the buttons have no room for their icons.
+    let isNarrow: Bool
     @Binding var sheet: PersonSheet?
 
     private static var menu: CGFloat { AppModel.isMac ? 34 : 44 }
@@ -296,7 +301,7 @@ private struct ColumnHeader: View {
                 button("Call", "phone", .tinted(hue)) { sheet = .call }
                     .reachPopover(.call, person: person, sheet: $sheet)
                 button("Add note", "pencil", .tinted(hue)) { sheet = .note(nil) }
-            }.minimumScaleFactor(0.8)
+            }
         }
     }
 
@@ -310,7 +315,8 @@ private struct ColumnHeader: View {
     }
 
     private func button(_ title: String, _ symbol: String, _ weight: PillStyle.Weight, action: @escaping () -> Void) -> some View {
-        Button(title, systemImage: symbol, action: action).buttonStyle(PillStyle(weight: weight, fills: true, padding: 6, height: AppModel.isMac ? 40 : 44))
+        Button(action: action) { if isNarrow { Text(title) } else { Label(title, systemImage: symbol) } }
+            .buttonStyle(PillStyle(weight: weight, fills: true, padding: 6, height: AppModel.isMac ? 40 : 44))
     }
 }
 
@@ -484,13 +490,13 @@ private struct DetailsSection: View {
         HStack(alignment: isInColumn ? .center : .firstTextBaseline, spacing: 0) {
             FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: identity.kind == .linkedin ? identity.formatted : model.graph.name(of: identity),
                     url: identity.kind == .linkedin ? Reaching.linkedInURL(identity) : nil)
-            if !ways.isEmpty { WayIcons(name: person.name, ways: ways).padding(.leading, -8) }
+            if !ways.isEmpty { WayIcons(name: person.name, ways: ways).padding(.leading, -16) }
             Menu {
                 Button("Belongs to someone else…", systemImage: "arrow.right") { moving = identity }
                 Button("Unlink from \(person.firstName)", systemImage: "minus.circle") { unlink(identity) }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
-                    .frame(width: AppModel.isMac ? 28 : 44, height: AppModel.isMac ? 24 : 40).contentShape(.rect)
+                    .frame(width: AppModel.isMac ? 28 : ways.isEmpty ? 44 : 36, height: AppModel.isMac ? 24 : 40).contentShape(.rect)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("Change \(Self.label(identity))")
@@ -582,7 +588,7 @@ private struct KeepInTouchCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Spot questions and plans")
                     Text(readingStatus).font(.system(size: 13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
             .disabled(OnDeviceModel.problem != nil && !person.readsMessages).padding(.horizontal, 16).padding(.vertical, 10)
         }

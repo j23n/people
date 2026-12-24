@@ -72,7 +72,7 @@ private struct Pages<Content: View>: View {
         NavigationStack(path: $navigator.path) {
             HStack(spacing: 0) {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let selected = navigator.selected { page(selected, isBeside: true).id(selected).frame(width: PersonPage.width(beside: width)) }
+                if let selected = navigator.selected { page(selected, columnWidth: PersonPage.width(beside: width)).id(selected) }
             }
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
@@ -101,10 +101,10 @@ private struct Pages<Content: View>: View {
         #endif
     }
 
-    @ViewBuilder private func page(_ subject: PersonSummary.Subject, isBeside: Bool = false) -> some View {
+    @ViewBuilder private func page(_ subject: PersonSummary.Subject, columnWidth: CGFloat? = nil) -> some View {
         switch subject {
-        case let .person(id): PersonPage(id: id, isBeside: isBeside)
-        case let .unnamed(identity): UnnamedPage(identity: identity)
+        case let .person(id): PersonPage(id: id, columnWidth: columnWidth)
+        case let .unnamed(identity): UnnamedPage(identity: identity).frame(maxWidth: columnWidth ?? .infinity)
         }
     }
 }

@@ -275,7 +275,7 @@ struct FactRow: View {
     @Environment(\.isInColumn) private var isInColumn
 
     /// Where the values start in a column.
-    static let labelWidth: CGFloat = 108
+    static let labelWidth: CGFloat = 96
 
     var body: some View {
         if isInColumn { inColumn } else { acrossCard }

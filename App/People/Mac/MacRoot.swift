@@ -70,7 +70,7 @@ struct MacRoot: View {
                 if let subject = navigator.history { HistoryPage(subject: subject).id(subject) } else { list() }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             switch navigator.selected {
-            case let .person(id) where navigator.place == .people: PersonPage(id: id, isBeside: true).id(id).frame(width: PersonPage.width(beside: pageWidth))
+            case let .person(id) where navigator.place == .people: PersonPage(id: id, columnWidth: PersonPage.width(beside: pageWidth)).id(id)
             case let .unnamed(identity) where navigator.place == .review: UnnamedPage(identity: identity).id(identity).frame(width: 340)
             default: EmptyView()
             }
