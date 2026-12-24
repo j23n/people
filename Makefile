@@ -2,8 +2,8 @@
 
 SHELL := /bin/bash
 
-PROJECT_SPEC := App/project.yml
-XCODEPROJ := App/People.xcodeproj
+PROJECT_SPEC := project.yml
+XCODEPROJ := People.xcodeproj
 SCHEME := People
 PLATFORMS := ios mac
 SWIFT_PACKAGES := .

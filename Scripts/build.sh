@@ -17,7 +17,7 @@ settings=("${@:3}")
 failed=0
 
 { sw_vers; xcodebuild -version; xcodegen --version; git rev-parse HEAD; } > logs/versions.log 2>&1
-xcodegen --spec App/project.yml 2>&1 | tee logs/xcodegen.log || exit 1
+xcodegen 2>&1 | tee logs/xcodegen.log || exit 1
 
 for platform in ${1:-Mac iPhone}; do
   case $platform in
@@ -27,7 +27,7 @@ for platform in ${1:-Mac iPhone}; do
   esac
   log=logs/build-$platform.log
   echo "Building the $platform app ($configuration). The full output goes to $log."
-  if xcodebuild build -project App/People.xcodeproj -scheme People -configuration "$configuration" -destination "$destination" \
+  if xcodebuild build -project People.xcodeproj -scheme People -configuration "$configuration" -destination "$destination" \
     -derivedDataPath build ONLY_ACTIVE_ARCH=YES ARCHS="$(uname -m)" "${settings[@]}" > "$log" 2>&1; then
     echo "  It built."
   else

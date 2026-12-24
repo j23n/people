@@ -8,7 +8,6 @@ A local-first app for Mac, iPhone and iPad that keeps track of the people in som
 ## What differs from the shared rules
 
 - **CI starts only by hand.** No workflow may start on a push, a pull request or a label, except `pages.yml`, which publishes `site/`. Build, test and take pictures on the owner's Mac with the `make` commands below. In a session without a Mac, say what wasn't built.
-- **The spec is `App/project.yml`,** and XcodeGen writes `App/People.xcodeproj` next to it. The project lists every file, so run `make project` after adding or removing one.
 - **Not used here:** FeedbackKit, the TestFlight workflow, and Claude's workflows on GitHub.
 - The owner's `App/Config/Local.xcconfig` holds the bundle ID and whether iCloud is on. Never read or change it, or `Signing.xcconfig`.
 
