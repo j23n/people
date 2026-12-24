@@ -60,7 +60,7 @@ struct TodayPage: View {
 
     // MARK: In a wide window
 
-    private static let sideWidth: CGFloat = Theme.fit(340, iPad: 310, mac: 290)
+    private static let sideWidth: CGFloat = Theme.fit(340, iPad: 320, mac: 290)
     private static let columnGap: CGFloat = Theme.fit(24, iPad: 18, mac: 16)
     /// Between tiles.
     private static let gap: CGFloat = Theme.fit(10, iPad: 8, mac: 8)
