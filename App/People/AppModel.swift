@@ -355,6 +355,8 @@ final class AppModel {
         /// Nil when it was about an event, or someone without a name.
         let item: ReviewItem?
         let text: String
+        /// The number or account it was about.
+        var identity: Identity?
         /// What was added to someone, which Contacts may not have.
         var addition: Addition?
         /// Nil when there is nothing to save to Contacts.
@@ -391,18 +393,24 @@ final class AppModel {
     enum ContactAnswer { case save, onlyHere }
 
     private(set) var decisions: [Decision] = []
+    /// Without earlier answers about the same number or account. They no
+    /// longer hold, until the later one is taken back.
+    var standing: [Decision] {
+        var seen: Set<Identity> = []
+        return decisions.filter { $0.identity.map { seen.insert($0).inserted } ?? true }
+    }
     /// Questions that were answered and asked again.
     private var reopened: [ReviewItem] = []
 
     /// `adding` is what this gives a person, to save to Contacts as well.
     /// Returns the decision's identifier, unless there is nothing to take back.
     @discardableResult
-    func decide(_ item: ReviewItem?, _ text: String, adding addition: Addition? = nil, answer: ContactAnswer? = nil, _ action: () throws -> Void, undo: (() throws -> Void)? = nil) -> UUID? {
+    func decide(_ item: ReviewItem?, _ text: String, about identity: Identity? = nil, adding addition: Addition? = nil, answer: ContactAnswer? = nil, _ action: () throws -> Void, undo: (() throws -> Void)? = nil) -> UUID? {
         var made: UUID?
         perform {
             try action()
             reopened.removeAll { $0.id == item?.id }
-            var decision = Decision(item: item, text: text, addition: addition, undo: undo)
+            var decision = Decision(item: item, text: text, identity: identity, addition: addition, undo: undo)
             let saves = addition?.details.isEmpty == false && contacts.saving != .never && contacts.permission != .denied
             if saves { decision.contact = answer == .onlyHere ? .onlyHere : .looking }
             if !saves, decision.isOnlyForContacts { return }
@@ -423,7 +431,7 @@ final class AppModel {
     func link(_ identity: Identity, answering item: ReviewItem? = nil, _ text: String, adding addition: Addition) {
         let store = store
         var linked: LinkChange?
-        decide(item, text, adding: addition) {
+        decide(item, text, about: identity, adding: addition) {
             linked = try store.link(identity, to: addition.person)
         } undo: {
             if let linked { try store.undo(linked) }
@@ -435,7 +443,7 @@ final class AppModel {
     func unlink(_ identity: Identity, from person: Person, movingTo other: Person? = nil) -> UUID? {
         let name = graph.name(of: identity), store = store
         var unlinked: LinkChange?
-        return decide(nil, other.map { "\(name) is \($0.name)" } ?? "\(name) isn’t \(person.name)", adding: other.map { Addition(person: $0.id, details: identity.contactDetails(in: graph)) }) {
+        return decide(nil, other.map { "\(name) is \($0.name)" } ?? "\(name) isn’t \(person.name)", about: identity, adding: other.map { Addition(person: $0.id, details: identity.contactDetails(in: graph)) }) {
             unlinked = try store.unlink(identity, movingTo: other?.id)
         } undo: {
             if let unlinked { try store.undo(unlinked) }

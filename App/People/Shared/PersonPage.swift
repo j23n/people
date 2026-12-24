@@ -84,7 +84,7 @@ struct PersonPage: View {
     /// What the app would like to know, and reasons to get in touch.
     @ViewBuilder private func questions(_ person: Person) -> some View {
         ReachOutcome(person: person)
-        ForEach(model.decisions.filter { $0.contact != nil && $0.addition.flatMap { model.graph.resolve($0.person) } == person.id }) { AnsweredCard(decision: $0) }
+        ForEach(model.standing.filter { $0.contact != nil && $0.addition.flatMap { model.graph.resolve($0.person) } == person.id }) { AnsweredCard(decision: $0) }
         if let leftover = model.contacts.leftovers[person.id] { LeftoverCard(person: person, leftover: leftover) }
         ForEach(nudges) { NudgeCard(nudge: $0, sheet: $sheet) }
     }
@@ -444,7 +444,7 @@ private struct DetailsSection: View {
         if isInColumn { SectionTitle("Contact").action("Edit") { sheet = .details } } else { SectionTitle("Contact") }
         Card {
             ForEach(person.identities, id: \.self) { account($0) }
-            if let unlinked, let decision = model.decisions.first(where: { $0.id == unlinked.decision }) {
+            if let unlinked, let decision = model.standing.first(where: { $0.id == unlinked.decision }) {
                 HStack(spacing: 12) {
                     TwoLines(title: unlinked.title, detail: unlinked.detail)
                     Spacer(minLength: 0)
