@@ -9,6 +9,8 @@ struct LogPage: View {
     @State private var limit = Self.page
     @State private var hasLoaded = false
     @State private var isAdding = false
+    /// Whether a row fits on one line.
+    @State private var isWide = AppModel.isMac
 
     private static let page = 60
     private struct Key: Equatable { var kind: TimelineEntry.Kind?; var limit: Int; var revision: Int }
@@ -24,11 +26,11 @@ struct LogPage: View {
                     RoundButton("Log interaction", symbol: "plus") { isAdding = true }
                     #endif
                 }
-                Chips(options: TimelineEntry.Kind.filters, selection: $kind).padding(.top, 12)
+                Chips(options: TimelineEntry.Kind.filters, selection: $kind).padding(.top, Theme.fit(12, iPad: 10, mac: 8))
                 if hasLoaded, timeline.entries.isEmpty { Text("Nothing yet").foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 22) }
                 ForEach(timeline.entries.byDay(model.phrases)) { day in
                     SectionTitle(day.title)
-                    Card { ForEach(day.entries) { LogRow(entry: $0) } }
+                    Card { ForEach(day.entries) { LogRow(entry: $0, isOnOneLine: isWide) } }
                 }
                 if timeline.hasMore {
                     ProgressView().frame(maxWidth: .infinity).padding(20).id(timeline.entries.count).onAppear { limit = timeline.entries.count + Self.page }
@@ -37,6 +39,7 @@ struct LogPage: View {
             .pagePadding()
         }
         .background(Theme.page)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 500 } action: { isWide = Theme.isDense && $0 }
         .task(id: Key(kind: kind, limit: limit, revision: model.revision)) {
             let found = await model.log(kind, limit: limit)
             if !Task.isCancelled { (timeline, hasLoaded) = (found, true) }
@@ -51,6 +54,7 @@ struct LogPage: View {
 
 struct LogRow: View {
     let entry: TimelineEntry
+    var isOnOneLine = false
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @State private var topics: String?
@@ -59,17 +63,8 @@ struct LogRow: View {
         Button {
             if let event = entry.event { navigator.event = OpenedEvent(id: event) } else { navigator.open(.subject(entry.subject)) }
         } label: {
-            HStack(alignment: .top, spacing: 12) {
-                avatar
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(entry.name).fontWeight(.semibold).foregroundStyle(Theme.ink)
-                        Spacer(minLength: 0)
-                        Label(entry.amount, systemImage: entry.kind.symbol).font(.system(size: 14)).foregroundStyle(Theme.muted).layoutPriority(1)
-                    }.lineLimit(1)
-                    if !detail.isEmpty { Text(detail).font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(1) }
-                }
-            }.padding(.horizontal, 14).padding(.vertical, 9).contentShape(.rect)
+            Group { if isOnOneLine { oneLine } else { twoLines } }
+                .padding(.horizontal, 14).padding(.vertical, Theme.fit(9, iPad: isOnOneLine ? 6 : 7, mac: 3)).contentShape(.rect)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -78,10 +73,37 @@ struct LogRow: View {
         .task(id: entry.conversation) { if let conversation = entry.conversation { topics = await model.topics(of: conversation) } }
     }
 
+    private var oneLine: some View {
+        HStack(spacing: 10) {
+            avatar(Theme.fit(40, iPad: 28, mac: 22))
+            Text(entry.name).fontWeight(.semibold).foregroundStyle(Theme.ink).frame(width: Theme.fit(150, iPad: 160, mac: 140), alignment: .leading)
+            Text(detail).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
+            amount
+        }.lineLimit(1)
+    }
+
+    private var twoLines: some View {
+        HStack(alignment: .top, spacing: 12) {
+            avatar(40)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(entry.name).fontWeight(.semibold).foregroundStyle(Theme.ink)
+                    Spacer(minLength: 0)
+                    amount
+                }.lineLimit(1)
+                if !detail.isEmpty { Text(detail).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).lineLimit(1) }
+            }
+        }
+    }
+
+    private var amount: some View {
+        Label(entry.amount, systemImage: entry.kind.symbol).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).layoutPriority(1)
+    }
+
     private var detail: String { (topics.map(sentence) ?? entry.detail).replacingOccurrences(of: "\n", with: " ") }
 
-    @ViewBuilder private var avatar: some View {
-        if case let .person(id) = entry.subject, let person = model.graph.person(id) { Avatar(person, size: 40) } else { Avatar(initials: "?", hue: .grey, size: 40) }
+    @ViewBuilder private func avatar(_ size: CGFloat) -> some View {
+        if case let .person(id) = entry.subject, let person = model.graph.person(id) { Avatar(person, size: size) } else { Avatar(initials: "?", hue: .grey, size: size) }
     }
 }
 
