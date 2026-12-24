@@ -56,11 +56,14 @@ struct TypedStreamTests {
     }
 
     #if os(macOS)
-    /// Checks against an archive written by macOS itself.
+    /// Checks against an archive written by macOS itself. Messages still uses
+    /// this old class, which Swift would warn about by name.
     @Test(arguments: ["Hi", "Grüße 👋", String(repeating: "long ", count: 100), String(repeating: "x", count: 70_000)])
-    func readsWhatMacOSWrites(text: String) {
+    func readsWhatMacOSWrites(text: String) throws {
+        let archiver = try #require(NSClassFromString("NSArchiver") as AnyObject?)
         for string in [NSAttributedString(string: text), NSMutableAttributedString(string: text)] {
-            #expect(TypedStream.text(in: NSArchiver.archivedData(withRootObject: string)) == text)
+            let archive = try #require(archiver.perform(NSSelectorFromString("archivedDataWithRootObject:"), with: string)?.takeUnretainedValue() as? Data)
+            #expect(TypedStream.text(in: archive) == text)
         }
     }
     #endif

@@ -41,6 +41,30 @@ private struct SearchTask: ViewModifier {
     }
 }
 
+extension View {
+    /// Keeps a part of this scroll view in sight, such as the field that
+    /// someone types in. The keyboard and what appears below the field would
+    /// hide it. Nil leaves the scrolling alone, and so does a part that fits.
+    func keepsInSight(_ part: String?, anchor: UnitPoint? = nil) -> some View { modifier(KeepsInSight(part: part, anchor: anchor)) }
+}
+
+private struct KeepsInSight: ViewModifier {
+    let part: String?
+    let anchor: UnitPoint?
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .onChange(of: part) { scroll(proxy) }
+                .onScrollGeometryChange(for: CGSize.self) { CGSize(width: $0.visibleRect.height.rounded(), height: $0.contentSize.height.rounded()) } action: { _, _ in scroll(proxy) }
+        }
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy) {
+        if let part { withAnimation { proxy.scrollTo(part, anchor: anchor) } }
+    }
+}
+
 /// People, notes, events and messages that match, with the match marked.
 struct SearchResultList: View {
     let query: String

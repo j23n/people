@@ -158,6 +158,10 @@ struct EventSheet: View {
     @State private var event: Event?
     @State private var guests: [Guest] = []
     @State private var everyTime = true
+    @FocusState private var isNaming: Bool
+
+    /// The part to keep in sight while someone types in it.
+    private static let name = "name"
 
     private enum Guest: Hashable {
         case known(EntityID)
@@ -170,6 +174,8 @@ struct EventSheet: View {
             ScrollView {
                 if let event { content(event).padding(20) }
             }
+            // At the top, because the names that match appear below it.
+            .keepsInSight(isNaming ? Self.name : nil, anchor: .top)
             HStack(spacing: 8) {
                 Button("Cancel") { dismiss() }.buttonStyle(.pill(.plain, fills: true)).keyboardShortcut(.cancelAction)
                 // Return adds the name in the field, so saving takes more.
@@ -202,6 +208,7 @@ struct EventSheet: View {
             }
             // A new field for the next name.
             PersonField(prompt: "Add a name", excluding: Set(known)) { guests.append(.known($0)) } add: { guests.append(.new($0)) }.id(guests)
+                .focused($isNaming).id(Self.name)
             if let recurrence = event.recurrence {
                 let title = "Same \(model.phrases.every(recurrence, from: event.date))"
                 HStack {

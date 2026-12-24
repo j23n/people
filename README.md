@@ -14,6 +14,8 @@ Numbers and addresses without a name wait under To review.
 
 If a number, an address, or a LinkedIn or Signal account is linked to the wrong person, open the menu beside it on their page. You can unlink it or say whose it is. Its messages go with it, nothing is deleted, and the app doesn't link it to them again by itself. Apple Contacts stays as it is.
 
+Edit details adds a phone number or an email address by hand. To delete someone, open the menu at the top of their page, or More at its end. Their notes, reminders and details go on all your devices. Messages and calls stay in the log, the next import doesn't bring them back, and Apple Contacts stays as it is.
+
 Events are linked to the people invited. For the others, the app suggests people whose names are in the title, and To review asks who was there once an event is over. An answer can count for every repeat of an event. All of this is kept in the app, and the calendar never changes.
 
 The app never writes a message for you. It opens the right place with only the recipient filled in.

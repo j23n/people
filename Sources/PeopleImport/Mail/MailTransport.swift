@@ -102,7 +102,7 @@ public final class NetworkTransport: MailTransport, @unchecked Sendable {
         lock.withLock { self.connection = connection }
         try await patiently(connection) {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                self.queue.async {
+                self.queue.async { [self, connection] in
                     self.opening = continuation
                     connection.stateUpdateHandler = { [weak self, weak connection] state in
                         if let connection { self?.changed(to: state, connection) }
@@ -226,7 +226,7 @@ public final class NetworkTransport: MailTransport, @unchecked Sendable {
 private final class StartTLS: NWProtocolFramerImplementation {
     static let label = "STARTTLS"
     static let key = "encryption"
-    nonisolated(unsafe) static let definition = NWProtocolFramer.Definition(implementation: StartTLS.self)
+    static let definition = NWProtocolFramer.Definition(implementation: StartTLS.self)
     private static let longestLine = 8192
     /// How long to wait for the hello, in milliseconds. A server that encrypts
     /// from the start never says it.

@@ -21,6 +21,8 @@ struct NoteEditor: View {
     @State private var text: String
     @FocusState private var isWriting: Bool
 
+    /// The part to keep in sight while writing.
+    private static let words = "words"
     private static let suggestions = 5
     private static let kinds: [(Channel?, String)] = ([nil, .inPerson, .phone, .message, .email] as [Channel?]).map { ($0, ($0.map(TimelineEntry.Kind.init) ?? .note).name) }
 
@@ -52,6 +54,7 @@ struct NoteEditor: View {
                     }
                 }.padding(20)
             }
+            .keepsInSight(isWriting ? Self.words : nil)
             HStack(spacing: 8) {
                 Button("Cancel") { dismiss() }.buttonStyle(.pill(.plain, fills: true)).keyboardShortcut(.cancelAction)
                 Button("Save", action: save).buttonStyle(.pill(fills: true)).disabled(!isReady)
@@ -95,6 +98,7 @@ struct NoteEditor: View {
             }
             .accessibilityLabel("Note")
             .padding(AppModel.isMac ? 12 : 8).background(Theme.card, in: .rect(cornerRadius: 16))
+            .id(Self.words)
     }
 
     @ViewBuilder private var what: some View {

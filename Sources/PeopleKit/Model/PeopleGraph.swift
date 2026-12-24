@@ -196,7 +196,12 @@ public struct PeopleGraph: Sendable {
             if let first = record[entity: Field.person], let second = record[entity: Field.other] { distinct.insert([first, second]) }
         }
         exclusions = Set((byKind[.exclusion] ?? []).map(\.id.name))
-        for record in byKind[.event] ?? [] { events[record.id.name] = EventAnswer(record) }
+        for record in byKind[.event] ?? [] {
+            var answer = EventAnswer(record)
+            // Whoever was added may be deleted since.
+            answer.changes = answer.changes.filter { $0.key.kind != nil || owner[$0.key] != nil }
+            events[record.id.name] = answer
+        }
     }
 
     /// The person a record belongs to now, following merges.
