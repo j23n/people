@@ -640,12 +640,13 @@ private struct PersonActions: View {
         ForEach(person.members.filter { $0 != person.id }, id: \.self) { member in
             Button("Undo merge") { model.perform { try model.store.separate(member) } }
         }
+        Button("Delete…", role: .destructive) { sheet = .delete }
     }
 }
 
 private struct RowButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 15)).foregroundStyle(Theme.ink)
+        configuration.label.font(.system(size: 15)).foregroundStyle(configuration.role == .destructive ? Theme.danger : Theme.ink)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 11)
             .contentShape(.rect).opacity(configuration.isPressed ? 0.6 : 1)
     }

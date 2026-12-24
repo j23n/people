@@ -450,6 +450,14 @@ final class AppModel {
         }
     }
 
+    /// Deletes someone from this app. Contacts keeps them.
+    func delete(_ person: Person) {
+        perform {
+            try store.deletePerson(person.id)
+            decisions.removeAll { $0.addition.map { person.members.contains($0.person) } ?? false }
+        }
+    }
+
     func undo(_ decision: Decision) {
         guard case let .saved(saved) = decision.contact, let person = decision.addition?.person else {
             takeBack(decision)

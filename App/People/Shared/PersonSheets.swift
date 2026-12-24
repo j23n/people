@@ -6,6 +6,8 @@ enum PersonSheet: Identifiable, Hashable {
     /// A new note, or an existing one to edit.
     case note(EntityID?)
     case log, details, merge
+    /// Asks before deleting the person.
+    case delete
     /// Picks a day for a plan someone suggested.
     case plan(Nudge)
     #if os(iOS)
@@ -15,6 +17,8 @@ enum PersonSheet: Identifiable, Hashable {
     var id: Self { self }
     /// Shown as a popover on the Mac instead.
     var isPopover: Bool { AppModel.isMac && (self == .message || self == .call) }
+    /// Whether something else than a sheet shows it.
+    var isElsewhere: Bool { isPopover || self == .delete }
 }
 
 /// Everything that can open on top of a person's page.
@@ -22,9 +26,10 @@ struct PersonSheets: ViewModifier {
     @Binding var sheet: PersonSheet?
     let person: Person
     @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
 
     func body(content: Content) -> some View {
-        content.sheet(item: .init(get: { sheet?.isPopover == true ? nil : sheet }, set: { sheet = $0 })) { sheet in
+        content.sheet(item: .init(get: { sheet?.isElsewhere == true ? nil : sheet }, set: { sheet = $0 })) { sheet in
             switch sheet {
             case .message: ReachList(person: person, kind: .message, sheet: $sheet).presentationDetents([.medium, .large])
             case .call: ReachList(person: person, kind: .call, sheet: $sheet).presentationDetents([.medium, .large])
@@ -43,8 +48,16 @@ struct PersonSheets: ViewModifier {
                 if let identifier { model.perform { try model.store.linkNewEvent(identifier, to: person.id) } }
             }.ignoresSafeArea()
             #endif
+            case .delete: EmptyView()
             }
         }
+        .alert("Delete \(person.name)?", isPresented: .init(get: { sheet == .delete }, set: { if !$0, sheet == .delete { sheet = nil } })) {
+            Button("Delete", role: .destructive) {
+                model.delete(person)
+                navigator.leave()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Deletes their notes, reminders and details in this app, on all your devices. Messages and calls stay in the log, and Contacts stays as it is.") }
     }
 
     /// Apple's sheets say whether Send was pressed, so the nudge can clear.
