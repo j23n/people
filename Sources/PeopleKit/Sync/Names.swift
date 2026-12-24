@@ -19,3 +19,7 @@ public typealias FolderObjectStore = SyncKit.FolderObjectStore
 public typealias CloudKitObjectStore = SyncKit.CloudKitObjectStore
 public typealias CloudDataCleared = SyncKit.CloudDataCleared
 public typealias CloudAccountChanged = SyncKit.CloudAccountChanged
+
+#if canImport(Security)
+public typealias KeychainSecretStore = SyncKit.KeychainSecretStore
+#endif

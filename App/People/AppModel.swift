@@ -123,7 +123,9 @@ final class AppModel {
         if ProcessInfo.processInfo.arguments.contains("-demo") { return try DemoData.model() }
         #endif
         let bundle = Bundle.main.bundleIdentifier ?? "people"
-        let secrets = KeychainSecretStore(service: bundle)
+        // Every build says that it can fall back, so that each knows where
+        // the others keep the keys.
+        let secrets = KeychainSecretStore(service: bundle, fallsBackToLoginKeychain: true)
         var folder = URL.applicationSupportDirectory.appending(path: bundle)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // The database is useless on another device, so keep it out of backups.
