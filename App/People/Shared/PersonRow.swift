@@ -5,51 +5,72 @@ import SwiftUI
 /// that reaches them.
 struct PersonRow: View {
     let person: PersonSummary
-    /// Whether everything fits on one line, which it does on the Mac and on a wide iPad.
-    var isWide = false
+    var style = Style.twoLines
     var isSelected = false
     let open: () -> Void
     @Environment(AppModel.self) private var model
 
+    enum Style {
+        /// The icons are below the name.
+        case twoLines
+        /// Everything on one line, with the latest message.
+        case full
+        /// One line without the message.
+        case line
+        /// One line without the icons.
+        case short
+
+        /// What a list this wide has room for. The icons are larger where
+        /// fingers tap them.
+        static func fitting(_ width: CGFloat) -> Style {
+            if width >= Theme.fit(900, iPad: 800, mac: 700) { return .full }
+            guard Theme.isDense else { return .twoLines }
+            return width >= Theme.fit(580, iPad: 580, mac: 480) ? .line : .short
+        }
+    }
+
     var body: some View {
-        if isWide { wide } else { narrow }
+        if style == .twoLines { twoLines } else { oneLine }
     }
 
     private var ways: [Reaching.Option] { model.ways(for: person) }
     private var ago: String { person.lastContact.map { model.phrases.ago($0.date) } ?? "Never" }
     private var headline: String { person.lastContact?.headline.replacingOccurrences(of: "\n", with: " ") ?? "" }
 
-    private var wide: some View {
-        HStack(spacing: 12) {
-            Button(action: open) {
-                HStack(spacing: 12) {
-                    HStack(spacing: 12) {
-                        Avatar(person, size: 36)
-                        Text(person.name).fontWeight(.semibold)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    Text(ago).frame(width: 110, alignment: .leading)
-                    Text(headline).foregroundStyle(Theme.muted)
-                        // Up to the first icon.
-                        .padding(.trailing, -WayIcons.width * CGFloat(max(0, WayIcons.most - ways.count)))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+    /// As wide as "23 months ago".
+    private static let agoWidth: CGFloat = Theme.fit(110, iPad: 108, mac: 94)
+
+    private var oneLine: some View {
+        let ways = style == .short ? [] : ways
+        let icons = WayIcons.width * CGFloat(ways.count), mostIcons = WayIcons.width * CGFloat(WayIcons.most)
+        return Button(action: open) {
+            HStack(spacing: 10) {
+                Avatar(person, size: Theme.fit(36, iPad: 30, mac: 24))
+                Text(person.name).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
+                if style == .full {
+                    // Up to the first icon. The messages start below each other.
+                    Text(headline).foregroundStyle(Theme.muted).padding(.trailing, icons - mostIcons).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.system(size: 14)).lineLimit(1)
-                .contentShape(.rect)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }.buttonStyle(.plain)
-            WayIcons(name: person.name, ways: ways).frame(width: WayIcons.width * CGFloat(WayIcons.most), alignment: .trailing)
+                if style != .short { Color.clear.frame(width: style == .full ? mostIcons : icons, height: 1) }
+                Text(ago).foregroundStyle(Theme.muted).frame(width: Self.agoWidth, alignment: .trailing)
+            }
+            .font(.system(size: Theme.fit(14, iPad: 15, mac: 13))).lineLimit(1)
+            .padding(.leading, 8).padding(.trailing, 10).padding(.vertical, Theme.fit(6, iPad: 6, mac: 3))
+            .background(isSelected ? Theme.hue(person).tint : .clear, in: .rect(cornerRadius: Theme.fit(18, iPad: 12, mac: 9)))
+            .contentShape(.rect)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .background(isSelected ? Theme.hue(person).tint : .clear, in: .rect(cornerRadius: 18))
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) { WayIcons(name: person.name, ways: ways).padding(.trailing, 20 + Self.agoWidth) }
         .padding(.horizontal, 6)
     }
 
     /// The icons lie on top of the button, because a button can't hold others.
-    private var narrow: some View {
+    private var twoLines: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                Avatar(person)
+                Avatar(person, size: 44)
                 VStack(spacing: 0) {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(person.name).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
@@ -82,9 +103,9 @@ struct WayIcons: View {
     /// The rows in a list keep room for this many.
     static let most = 6
     /// The circles are smaller than what can be tapped.
-    static var width: CGFloat { AppModel.isMac ? 30 : 42 }
-    static var height: CGFloat { AppModel.isMac ? 32 : 42 }
-    static var circle: CGFloat { AppModel.isMac ? 26 : 34 }
+    static var width: CGFloat { Theme.fit(42, iPad: 38, mac: 26) }
+    static var height: CGFloat { Theme.fit(42, iPad: 42, mac: 28) }
+    static var circle: CGFloat { Theme.fit(34, iPad: 30, mac: 22) }
 
     var body: some View {
         HStack(spacing: 0) {

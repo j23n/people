@@ -38,10 +38,10 @@ private struct ContactOffer: View {
                 Avatar(person)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(person.name).fontWeight(.semibold)
-                    Text(model.phrases.details(addition.details, isPlain: true)).font(.system(size: 14))
+                    Text(model.phrases.details(addition.details, isPlain: true)).font(.system(size: Theme.small))
                 }
                 Spacer(minLength: 0)
-                if decision.undo != nil { Button("Undo") { model.undo(decision) }.buttonStyle(.plain).fontWeight(.semibold).frame(minHeight: 44) }
+                if decision.undo != nil { Button("Undo") { model.undo(decision) }.buttonStyle(.plain).fontWeight(.semibold).frame(minHeight: Theme.fit(44, iPad: 38, mac: 28)) }
             }
             switch decision.contact {
             case let .offered(change): offer(change, hue)
@@ -50,7 +50,7 @@ private struct ContactOffer: View {
             default: EmptyView()
             }
         }
-        .colourCard(hue, padding: 16)
+        .colourCard(hue, padding: Theme.fit(16, iPad: 14, mac: 12))
     }
 
     private func waiting(_ text: String) -> some View {
@@ -86,18 +86,18 @@ private struct ContactOffer: View {
         }
     }
 
-    private func title(_ text: String) -> some View { Text(text).font(.system(size: 19, weight: .bold)) }
+    private func title(_ text: String) -> some View { Text(text).font(.system(size: Theme.fit(19, iPad: 17, mac: 15), weight: .bold)) }
 
     private func box(_ symbol: String, _ title: String, _ detail: String, _ hue: Hue) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(width: 24).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.semibold)
-                Text(detail).font(.system(size: 14)).multilineTextAlignment(.leading)
+                Text(detail).font(.system(size: Theme.small)).multilineTextAlignment(.leading)
             }
             Spacer(minLength: 0)
         }
-        .padding(12).background(Theme.raised, in: .rect(cornerRadius: 16)).contentShape(.rect)
+        .padding(Theme.fit(12, iPad: 10, mac: 9)).background(Theme.raised, in: .rect(cornerRadius: Theme.innerRadius)).contentShape(.rect)
     }
 
     private func what(_ details: ContactDetails) -> String {
@@ -119,15 +119,15 @@ struct LeftoverCard: View {
         let hue = Theme.hue(person.id)
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Also take it out of Contacts?").font(.system(size: 19, weight: .bold))
-                Text("\(model.phrases.details(leftover.details)) on \(person.firstName)’s contact").font(.system(size: 14))
+                Text("Also take it out of Contacts?").font(.system(size: Theme.fit(19, iPad: 17, mac: 15), weight: .bold))
+                Text("\(model.phrases.details(leftover.details)) on \(person.firstName)’s contact").font(.system(size: Theme.small))
             }
             HStack(spacing: 8) {
                 Button("Take out") { Task { await model.remove(leftover) } }.buttonStyle(.pill(.filled(hue), fills: true))
                 Button("Keep") { model.perform { try model.store.keepLeftover(leftover) } }.buttonStyle(.pill(.raised(hue), fills: true))
             }.disabled(model.contacts.isSaving)
         }
-        .colourCard(hue, padding: 16)
+        .colourCard(hue, padding: Theme.fit(16, iPad: 14, mac: 12))
     }
 }
 
@@ -143,7 +143,7 @@ struct NewContactBox: View {
                 Image(systemName: "person.text.rectangle").font(.system(size: 17, weight: .medium)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Save as a new contact?").fontWeight(.semibold)
-                    Text("\(name), \(identity.formatted)").font(.system(size: 14))
+                    Text("\(name), \(identity.formatted)").font(.system(size: Theme.small))
                 }
             }
             HStack(spacing: 8) {
@@ -152,6 +152,6 @@ struct NewContactBox: View {
             }
         }
         .foregroundStyle(Hue.plum.ink).padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Hue.plum.tint, in: .rect(cornerRadius: 16))
+        .background(Hue.plum.tint, in: .rect(cornerRadius: Theme.innerRadius))
     }
 }

@@ -11,10 +11,10 @@ struct NudgeCard: View {
     var body: some View {
         // A column is white, so there the card has the person's color.
         let hue = isInColumn ? Theme.hue(model.graph.resolve(nudge.person) ?? nudge.person) : nil
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(nudge.title).font(.system(size: 19, weight: .bold)).tracking(-0.2)
-                Text(nudge.detail).font(.system(size: 15))
+        VStack(alignment: .leading, spacing: Theme.fit(16, iPad: 12, mac: 10)) {
+            VStack(alignment: .leading, spacing: Theme.fit(4, iPad: 2, mac: 2)) {
+                Text(nudge.title).font(.system(size: Theme.fit(19, iPad: 17, mac: 15), weight: .bold)).tracking(-0.2)
+                Text(nudge.detail).font(.system(size: Theme.text))
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 Button(title, action: act).buttonStyle(.pill(hue.map(PillStyle.Weight.filled) ?? .primary, fills: true))
@@ -22,7 +22,7 @@ struct NudgeCard: View {
             }
         }
         .foregroundStyle(hue?.ink ?? Theme.ink)
-        .padding(18)
+        .padding(Theme.fit(18, iPad: 14, mac: 12))
         .onCard(hue?.tint)
         .contextMenu { Button("Dismiss") { model.perform { try model.store.dismiss(nudge) } } }
     }

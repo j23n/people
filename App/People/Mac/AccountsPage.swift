@@ -32,14 +32,14 @@ struct AccountsPage: View {
     private var overview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    PageTitle(title: "Accounts", subtitle: model.importedSoFar == nil ? model.lastUpdated(model.importedAt) : "Updating…")
+                HStack {
+                    PageTitle(title: "Accounts", subtitle: model.importedSoFar == nil ? model.lastUpdated(model.importedAt) : "Updating…", isOnOneLine: true)
                     if isImporter {
                         Button("Update now") { Task { await model.importNow(isAsked: true) } }.buttonStyle(.pill()).disabled(model.importedSoFar != nil)
                     }
                 }
                 if isImporter {
-                    HStack(alignment: .top, spacing: 28) {
+                    HStack(alignment: .top, spacing: 20) {
                         ThisMac().frame(maxWidth: .infinity)
                         VStack(spacing: 0) {
                             EmailAccounts { mailbox = $0 }
@@ -73,17 +73,17 @@ struct AccountRow<Action: View>: View {
     @ViewBuilder let action: Action
 
     var body: some View {
-        HStack(spacing: 12) {
-            Group { if let channel { ChannelIcon(channel: channel, size: 17) } else { Image(systemName: symbol).font(.system(size: 17, weight: .medium)) } }
+        HStack(spacing: 10) {
+            Group { if let channel { ChannelIcon(channel: channel, size: 14) } else { Image(systemName: symbol).font(.system(size: 14, weight: .medium)) } }
                 .foregroundStyle(needsYou ? Hue.yellow.ink : Hue.plum.ink)
-                .frame(width: 42, height: 42)
-                .background(needsYou ? Hue.yellow.mid : Hue.plum.tint, in: .rect(cornerRadius: 14))
+                .frame(width: 30, height: 30)
+                .background(needsYou ? Hue.yellow.mid : Hue.plum.tint, in: .rect(cornerRadius: 9))
             TwoLines(title: title, detail: detail)
             Spacer(minLength: 0)
             action
             if opens { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true) }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, 14).padding(.vertical, 6)
         .contentShape(.rect)
     }
 }

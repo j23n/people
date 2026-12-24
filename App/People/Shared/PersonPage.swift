@@ -10,6 +10,8 @@ struct PersonPage: View {
     @State private var nudges: [Nudge] = []
     @State private var due: Date?
     @State private var sheet: PersonSheet?
+    /// Whether a page of its own has room for two columns.
+    @State private var isWide = false
 
     /// The column gets its full width once the list has enough. At its smallest,
     /// a phone number still fits beside its icons and a Mac's scroll bar.
@@ -36,40 +38,62 @@ struct PersonPage: View {
     private func page(_ person: Person) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                PersonHeader(person: person, subtitle: subtitle, sheet: $sheet)
-                VStack(spacing: 14) { questions(person) }
-                    .padding(.horizontal, 16).padding(.top, 16).frame(maxWidth: 640)
-                VStack(spacing: 0) {
-                    facts(person)
-                    SectionTitle("Groups")
-                    GroupPills(person: person)
-                    SectionTitle("Keep in touch")
-                    KeepInTouchCard(person: person)
-                    SectionTitle("More")
-                    Card { PersonActions(person: person, sheet: $sheet).buttonStyle(RowButton()) }
+                PersonHeader(person: person, subtitle: subtitle, isWide: isWide, sheet: $sheet)
+                if isWide {
+                    HStack(alignment: .top, spacing: 18) {
+                        VStack(spacing: 0) {
+                            VStack(spacing: 10) { questions(person) }.padding(.top, 14)
+                            facts(person)
+                        }
+                        VStack(spacing: 0) {
+                            between(person)
+                            rest(person)
+                        }.padding(.top, 14).frame(width: 360)
+                    }
+                    .padding(.horizontal, 16).padding(.bottom, 24).frame(maxWidth: PersonHeader.wideWidth)
+                } else {
+                    VStack(spacing: 14) { questions(person) }
+                        .padding(.horizontal, 16).padding(.top, 16).frame(maxWidth: 640)
+                    VStack(spacing: 0) {
+                        facts(person)
+                        between(person)
+                        rest(person)
+                    }
+                    .padding(.horizontal, 16).padding(.bottom, 32).frame(maxWidth: 640)
                 }
-                .padding(.horizontal, 16).padding(.bottom, 32).frame(maxWidth: 640)
             }
             .frame(maxWidth: .infinity)
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 800 } action: { isWide = Theme.isDense && $0 }
         .background(Theme.page)
         .colouredTop()
+    }
+
+    @ViewBuilder private func rest(_ person: Person) -> some View {
+        SectionTitle("Groups")
+        GroupPills(person: person)
+        SectionTitle("Keep in touch")
+        KeepInTouchCard(person: person)
+        SectionTitle("More")
+        Card { PersonActions(person: person, sheet: $sheet).buttonStyle(RowButton()) }
     }
 
     private func column(_ person: Person, _ width: CGFloat) -> some View {
         // In a small window on the Mac.
         let isNarrow = width < 400
+        let gap: CGFloat = Theme.fit(24, iPad: 18, mac: 16)
         return ScrollView {
             VStack(spacing: 0) {
                 ColumnHeader(person: person, subtitle: subtitle, isNarrow: isNarrow, sheet: $sheet)
-                VStack(spacing: 14) { questions(person) }.padding(.top, 24)
+                VStack(spacing: 14) { questions(person) }.padding(.top, gap)
                 facts(person)
+                between(person)
                 VStack(spacing: 0) {
                     Fold(title: "Groups", value: person.tags.isEmpty ? "None" : person.tags.map(PeopleGraph.title(ofGroup:)).joined(separator: ", ")) { GroupPills(person: person) }
                     Fold(title: "Keep in touch", value: KeepInTouchCard.name(ofInterval: person.intervalDays)) { KeepInTouchCard(person: person) }
-                }.padding(.top, 24)
+                }.padding(.top, gap)
             }
-            .padding(.horizontal, isNarrow ? 20 : 28).padding(.top, AppModel.isMac ? 32 : 20).padding(.bottom, 28)
+            .padding(.horizontal, isNarrow ? 20 : Theme.fit(28, iPad: 26, mac: 24)).padding(.top, Theme.fit(20, iPad: 16, mac: 20)).padding(.bottom, 24)
         }
         #if DEBUG
         // For Scripts/screenshots.sh.
@@ -92,8 +116,9 @@ struct PersonPage: View {
     @ViewBuilder private func facts(_ person: Person) -> some View {
         NotesSection(person: person, sheet: $sheet)
         DetailsSection(person: person, sheet: $sheet)
-        BetweenYou(subject: .person(person.id), last: last)
     }
+
+    private func between(_ person: Person) -> some View { BetweenYou(subject: .person(person.id), last: last) }
 
     private struct Reload: Equatable { var id: EntityID; var revision: Int }
 
@@ -123,15 +148,15 @@ private struct Fold<Content: View>: View {
             Theme.line.frame(height: 1)
             Button { withAnimation(.snappy(duration: 0.2)) { isOpen.toggle() } } label: {
                 HStack(spacing: 10) {
-                    Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink).fixedSize()
-                    Text(value).font(.system(size: 14)).foregroundStyle(Theme.muted).lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(title).font(.system(size: Theme.sectionTitle, weight: .bold)).foregroundStyle(Theme.ink).fixedSize()
+                    Text(value).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
                     Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
                         .rotationEffect(.degrees(isOpen ? 90 : 0)).accessibilityHidden(true)
-                }.padding(.vertical, 18).contentShape(.rect)
+                }.padding(.vertical, Theme.fit(18, iPad: 14, mac: 11)).contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine).accessibilityHint(isOpen ? "Closes" : "Opens")
-            if isOpen { content.padding(.bottom, 18) }
+            if isOpen { content.padding(.bottom, Theme.fit(18, iPad: 14, mac: 12)) }
         }
     }
 
@@ -149,7 +174,8 @@ private extension SectionTitle {
     /// Puts a button at the end of the title's line.
     func action(_ title: String, _ perform: @escaping () -> Void) -> some View {
         overlay(alignment: .bottomTrailing) {
-            Button(action: perform) { Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.accent).frame(height: 37).contentShape(.rect) }.buttonStyle(.plain)
+            Button(action: perform) { Text(title).font(.system(size: Theme.fit(14, iPad: 14, mac: 13), weight: .semibold)).foregroundStyle(Theme.accent)
+                    .frame(height: Theme.fit(21, iPad: 20, mac: 17) + 2 * SectionTitle.bottom).contentShape(.rect) }.buttonStyle(.plain)
         }
     }
 }
@@ -171,8 +197,8 @@ struct BetweenYou: View {
             if isInColumn { SectionTitle("Between you").action("See everything", seeEverything) } else { SectionTitle("Between you") }
             Card {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(summary ?? last.headline).font(.system(size: AppModel.isMac ? 14 : 16, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(5)
-                    Text(amount).font(.system(size: 14)).foregroundStyle(Theme.muted)
+                    Text(summary ?? last.headline).font(.system(size: Theme.fit(16, iPad: 15, mac: 13), weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(5)
+                    Text(amount).font(.system(size: Theme.small)).foregroundStyle(Theme.muted)
                     if !isInColumn { Button("See everything", action: seeEverything).buttonStyle(.pill(.quiet, fills: true)).padding(.top, 6) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, isInColumn ? 0 : 10)
             }
@@ -227,8 +253,8 @@ private struct NotesSection: View {
                             Text(note.text).foregroundStyle(Theme.ink).multilineTextAlignment(.leading).lineLimit(showsAll ? nil : 6)
                             if isInColumn { origin(note) }
                         }
-                        .font(.system(size: AppModel.isMac ? 14 : 16))
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 9).contentShape(.rect)
+                        .font(.system(size: Theme.fit(16, iPad: 15, mac: 13)))
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(9)).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
@@ -240,8 +266,8 @@ private struct NotesSection: View {
                 if notes.count > Self.few, !showsAll {
                     Button { showsAll = true } label: {
                         Text("Show all \(notes.count)").fontWeight(.semibold).foregroundStyle(Theme.accent)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 9).contentShape(.rect)
-                    }.buttonStyle(.plain).font(.system(size: 15))
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(9)).contentShape(.rect)
+                    }.buttonStyle(.plain).font(.system(size: Theme.text))
                 }
             }
         }
@@ -259,7 +285,7 @@ private struct NotesSection: View {
                     if note.channel != nil { Label(note.kind.name, systemImage: note.kind.symbol) }
                 }
             }
-        }.font(.system(size: 13)).foregroundStyle(Theme.muted)
+        }.font(.system(size: Theme.fit(13, iPad: 13, mac: 12))).foregroundStyle(Theme.muted)
     }
 }
 
@@ -278,22 +304,22 @@ private struct ColumnHeader: View {
     let isNarrow: Bool
     @Binding var sheet: PersonSheet?
 
-    private static var menu: CGFloat { AppModel.isMac ? 34 : 44 }
+    private static var menu: CGFloat { Theme.fit(44, iPad: 38, mac: 28) }
 
     var body: some View {
         let hue = Theme.hue(person.id)
-        VStack(alignment: .leading, spacing: 24) {
-            HStack(spacing: 18) {
-                Avatar(person, size: 80)
-                VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: Theme.fit(24, iPad: 18, mac: 14)) {
+            HStack(spacing: Theme.fit(18, iPad: 14, mac: 14)) {
+                Avatar(person, size: Theme.fit(80, iPad: 68, mac: 60))
+                VStack(alignment: .leading, spacing: Theme.fit(5, iPad: 3, mac: 3)) {
                     Text(person.name)
-                        .font(.system(size: 26, weight: .bold)).tracking(-0.4).foregroundStyle(Theme.ink)
+                        .font(.system(size: Theme.fit(26, iPad: 23, mac: 20), weight: .bold)).tracking(-0.4).foregroundStyle(Theme.ink)
                         .lineLimit(3).minimumScaleFactor(0.6)
                         .padding(.trailing, Self.menu + 8)
                         .accessibilityAddTraits(.isHeader)
-                    Text(subtitle).lineSpacing(3)
+                    Text(subtitle).lineSpacing(Theme.fit(3, iPad: 2, mac: 1))
                     if let role = person.role { Text(role) }
-                }.font(.system(size: 14)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
+                }.font(.system(size: Theme.small)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
             }
             .overlay(alignment: .topTrailing) { menu }
             HStack(spacing: 8) {
@@ -317,26 +343,32 @@ private struct ColumnHeader: View {
 
     private func button(_ title: String, _ symbol: String, _ weight: PillStyle.Weight, action: @escaping () -> Void) -> some View {
         Button(action: action) { if isNarrow { Text(title) } else { Label(title, systemImage: symbol) } }
-            .buttonStyle(PillStyle(weight: weight, fills: true, padding: 6, height: AppModel.isMac ? 40 : 44))
+            .buttonStyle(PillStyle(weight: weight, fills: true, padding: 6, height: Theme.fit(44, iPad: 38, mac: 30)))
     }
 }
 
 private struct PersonHeader: View {
     let person: Person
     let subtitle: String
+    /// Whether the buttons fit beside the name.
+    let isWide: Bool
     @Binding var sheet: PersonSheet?
 
+    /// How wide a page with two columns gets.
+    static let wideWidth: CGFloat = 1040
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: AppModel.isMac ? 14 : 16) {
-                Avatar(person, size: AppModel.isMac ? 60 : 76)
+        let layout = isWide ? AnyLayout(HStackLayout(spacing: 18)) : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.fit(18, iPad: 14, mac: 14)))
+        layout {
+            HStack(spacing: Theme.fit(16, iPad: 14, mac: 14)) {
+                Avatar(person, size: Theme.fit(76, iPad: 64, mac: 60))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(person.name)
-                        .font(.system(size: AppModel.isMac ? 24 : 30, weight: .bold)).tracking(-0.3)
+                        .font(.system(size: Theme.fit(30, iPad: 25, mac: 24), weight: .bold)).tracking(-0.3)
                         .lineLimit(3).minimumScaleFactor(0.6)
                         .accessibilityAddTraits(.isHeader)
-                    Text(subtitle).font(.system(size: AppModel.isMac ? 14 : 15))
-                    if let role = person.role { Text(role).font(.system(size: 14)) }
+                    Text(subtitle).font(.system(size: Theme.fit(15, iPad: 14, mac: 14)))
+                    if let role = person.role { Text(role).font(.system(size: Theme.small)) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
@@ -346,10 +378,10 @@ private struct PersonHeader: View {
                     .reachPopover(.call, person: person, sheet: $sheet)
                 button("Add note", "pencil") { sheet = .note(nil) }
             }
-            .padding(.top, 18)
+            .frame(width: isWide ? 360 : nil)
         }
-        .padding(.horizontal, AppModel.isMac ? 16 : 20)
-        .pageHeader(Theme.hue(person.id))
+        .padding(.horizontal, isWide || AppModel.isMac ? 16 : 20)
+        .pageHeader(Theme.hue(person.id), width: isWide ? Self.wideWidth : 640)
     }
 
     private func button(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -358,8 +390,8 @@ private struct PersonHeader: View {
                 Image(systemName: symbol).font(.system(size: 18, weight: .medium)).frame(height: 22)
                 Text(title).font(.system(size: AppModel.isMac ? 12 : 14, weight: .semibold))
             }
-            .frame(maxWidth: .infinity, minHeight: AppModel.isMac ? 52 : 62)
-            .background(Theme.raised, in: .rect(cornerRadius: 20))
+            .frame(maxWidth: .infinity, minHeight: Theme.fit(62, iPad: 54, mac: 52))
+            .background(Theme.raised, in: .rect(cornerRadius: Theme.fit(20, iPad: 15, mac: 14)))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -368,12 +400,13 @@ private struct PersonHeader: View {
 
 extension View {
     /// The top of a page about one person, in their colour up to the edges.
-    func pageHeader(_ hue: Hue) -> some View {
-        self.foregroundStyle(hue.ink)
-            .frame(maxWidth: 640, alignment: .leading)
+    func pageHeader(_ hue: Hue, width: CGFloat = 640) -> some View {
+        let radius: CGFloat = Theme.fit(36, iPad: 24, mac: 18)
+        return self.foregroundStyle(hue.ink)
+            .frame(maxWidth: width, alignment: .leading)
             .frame(maxWidth: .infinity)
-            .padding(.bottom, 20).padding(.top, AppModel.isMac ? 28 : 124)
-            .background(hue.tint, in: .rect(bottomLeadingRadius: AppModel.isMac ? 28 : 36, bottomTrailingRadius: AppModel.isMac ? 28 : 36))
+            .padding(.bottom, Theme.fit(20, iPad: 16, mac: 16)).padding(.top, Theme.fit(124, iPad: 92, mac: 24))
+            .background(hue.tint, in: .rect(bottomLeadingRadius: radius, bottomTrailingRadius: radius))
     }
 
     /// Lets a page's header reach the top of the iPhone's screen.
@@ -402,7 +435,7 @@ struct ReachOutcome: View {
     var body: some View {
         if let opened = model.opened, model.graph.resolve(opened.person) == person.id {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Did you reach \(person.firstName)?").font(.system(size: 19, weight: .bold))
+                Text("Did you reach \(person.firstName)?").font(.system(size: Theme.fit(19, iPad: 17, mac: 15), weight: .bold))
                 HStack(spacing: 8) {
                     Button("Yes") {
                         model.perform { recorded = try model.store.recordOutreach(to: person.id, by: opened.channel) }
@@ -419,7 +452,7 @@ struct ReachOutcome: View {
                     model.perform { try model.store.delete(recorded) }
                     self.recorded = nil
                 }.buttonStyle(.pill(.quiet))
-            }.padding(.horizontal, 16).padding(.vertical, 12).onCard()
+            }.padding(.horizontal, 16).padding(.vertical, Theme.row(12)).onCard()
         }
     }
 }
@@ -449,7 +482,7 @@ private struct DetailsSection: View {
                     TwoLines(title: unlinked.title, detail: unlinked.detail)
                     Spacer(minLength: 0)
                     Button("Undo") { model.undo(decision) }.buttonStyle(.pill(.quiet))
-                }.padding(.horizontal, 16).padding(.vertical, 8)
+                }.padding(.horizontal, 16).padding(.vertical, Theme.row(8))
             }
             field("Address", Field.address, person.address)
             field("Birthday", Field.birthday, person.birthday.map { birthday in
@@ -463,8 +496,8 @@ private struct DetailsSection: View {
             ForEach([Field.name, Field.organisation, Field.jobTitle].filter { person.conflicts[$0] != nil }, id: \.self) { conflict(name($0), $0) }
             if !isInColumn {
                 Button("Edit details") { sheet = .details }
-                    .buttonStyle(.plain).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .buttonStyle(.plain).font(.system(size: Theme.text, weight: .semibold)).foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 16).padding(.vertical, Theme.row(11))
             }
         }
         .sheet(isPresented: .init(get: { moving != nil }, set: { if !$0 { moving = nil } })) {
@@ -497,7 +530,7 @@ private struct DetailsSection: View {
                 Button("Unlink from \(person.firstName)", systemImage: "minus.circle") { unlink(identity) }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
-                    .frame(width: AppModel.isMac ? 28 : ways.isEmpty ? 44 : 36, height: AppModel.isMac ? 24 : 40).contentShape(.rect)
+                    .frame(width: AppModel.isMac ? 28 : ways.isEmpty ? 44 : 36, height: Theme.fit(40, iPad: 34, mac: 24)).contentShape(.rect)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("Change \(Self.label(identity))")
@@ -535,15 +568,15 @@ private struct DetailsSection: View {
                 ForEach(versions.dropFirst(), id: \.self) { other in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("On \(model.deviceName(other.device))").font(.system(size: 14))
-                            Text(text(other)).font(.system(size: 14, weight: .bold))
+                            Text("On \(model.deviceName(other.device))").font(.system(size: Theme.small))
+                            Text(text(other)).font(.system(size: Theme.small, weight: .bold))
                         }
                         Spacer()
                         Button("Use this") { model.perform { try model.store.use(other, for: key, of: person.id) } }.buttonStyle(.pill(isInColumn ? .tinted(hue) : .filled(hue)))
                     }
                     .foregroundStyle(hue.ink)
                     .padding(isInColumn ? 0 : 12)
-                    .background(isInColumn ? .clear : hue.tint, in: .rect(cornerRadius: 16))
+                    .background(isInColumn ? .clear : hue.tint, in: .rect(cornerRadius: Theme.innerRadius))
                     // In a column, below the value in use.
                     .padding(.leading, isInColumn ? 16 + FactRow.labelWidth : 12).padding(.trailing, isInColumn ? 16 : 12).padding(.bottom, 12)
                 }
@@ -589,12 +622,12 @@ private struct KeepInTouchCard: View {
             Toggle(isOn: reads) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Spot questions and plans")
-                    Text(readingStatus).font(.system(size: 13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    Text(readingStatus).font(.system(size: Theme.fit(13, iPad: 13, mac: 12))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            .disabled(OnDeviceModel.problem != nil && !person.readsMessages).padding(.horizontal, 16).padding(.vertical, 10)
+            .disabled(OnDeviceModel.problem != nil && !person.readsMessages).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
         }
-        .font(.system(size: 15)).foregroundStyle(Theme.ink).tint(Theme.accent)
+        .font(.system(size: Theme.text)).foregroundStyle(Theme.ink).tint(Theme.accent)
         #if os(macOS)
         .toggleStyle(.switch)
         #endif
@@ -608,7 +641,7 @@ private struct KeepInTouchCard: View {
             Picker(title, selection: selection, content: options).labelsHidden().fixedSize()
                 // The iPad's picker keeps room at its end, which would show without a card.
                 .padding(.trailing, isInColumn && !AppModel.isMac ? -12 : 0)
-        }.padding(.horizontal, 16).padding(.vertical, 8)
+        }.padding(.horizontal, 16).padding(.vertical, Theme.row(8))
     }
 
     private func set(_ body: @escaping (EntityStore.Draft) throws -> Void) { model.perform { try model.store.edit(person.id, body) } }
@@ -646,8 +679,8 @@ private struct PersonActions: View {
 
 private struct RowButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 15)).foregroundStyle(configuration.role == .destructive ? Theme.danger : Theme.ink)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 11)
+        configuration.label.font(.system(size: Theme.text)).foregroundStyle(configuration.role == .destructive ? Theme.danger : Theme.ink)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(11))
             .contentShape(.rect).opacity(configuration.isPressed ? 0.6 : 1)
     }
 }

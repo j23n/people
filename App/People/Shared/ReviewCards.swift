@@ -16,12 +16,12 @@ struct ReviewCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
+        .padding(.horizontal, 16).padding(.vertical, Theme.fit(16, iPad: 14, mac: 12))
         .onCard()
     }
 
-    private func title(_ text: String) -> some View { Text(text).font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink) }
-    private func explain(_ text: String) -> some View { Text(text).font(.system(size: 15)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
+    private func title(_ text: String) -> some View { Text(text).font(.system(size: Theme.fit(19, iPad: 17, mac: 15), weight: .bold)).foregroundStyle(Theme.ink) }
+    private func explain(_ text: String) -> some View { Text(text).font(.system(size: Theme.text)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
 
     private func name(_ identity: Identity) -> String { model.graph.name(of: identity) }
     /// Keeps a phone number on one line.
@@ -41,11 +41,11 @@ struct ReviewCard: View {
                 model.decide(item, "\(name(identity)) is \(choice.person.name)") { try model.store.link(identity, to: choice.person.id) }
             } label: {
                 HStack(spacing: 12) {
-                    Avatar(choice.person, size: 40)
+                    Avatar(choice.person, size: Theme.fit(40, iPad: 34, mac: 28))
                     TwoLines(title: choice.person.name, detail: "On \(model.deviceName(choice.device)), \(model.phrases.moment(choice.changedAt))")
                     Spacer(minLength: 0)
                 }
-                .padding(12).background(Theme.quiet, in: .rect(cornerRadius: 16)).contentShape(.rect)
+                .padding(Theme.fit(12, iPad: 10, mac: 9)).background(Theme.quiet, in: .rect(cornerRadius: Theme.innerRadius)).contentShape(.rect)
             }.buttonStyle(.plain)
         }
         Button("Neither") { model.decide(item, "\(name(identity)) belongs to neither") { try model.store.link(identity, to: nil) } }
@@ -55,9 +55,9 @@ struct ReviewCard: View {
     @ViewBuilder private func deletionCard(_ id: EntityID, _ heading: String, _ preview: String, _ dispute: DeletionDispute, _ person: EntityID?) -> some View {
         title(heading)
         explain("Deleted on \(model.deviceName(dispute.deletedOn)), edited on \(model.deviceName(dispute.editedOn))")
-        Text(preview).font(.system(size: 16, weight: .medium)).foregroundStyle((person.map { Theme.hue($0) } ?? .grey).ink)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            .background((person.map { Theme.hue($0) } ?? .grey).tint, in: .rect(cornerRadius: 16))
+        Text(preview).font(.system(size: Theme.fit(16, iPad: 15, mac: 13), weight: .medium)).foregroundStyle((person.map { Theme.hue($0) } ?? .grey).ink)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(Theme.fit(14, iPad: 11, mac: 10))
+            .background((person.map { Theme.hue($0) } ?? .grey).tint, in: .rect(cornerRadius: Theme.innerRadius))
         HStack(spacing: 8) {
             Button("Keep it") { model.decide(item, "Kept “\(preview)”") { try model.store.keep(id) } }.buttonStyle(.pill(.primary, fills: true))
             Button("Delete it") {
@@ -85,12 +85,12 @@ struct ReviewCard: View {
     private func summary(_ person: Person) -> some View {
         let last = model.people.first { $0.id == .person(person.id) }?.lastContact
         let facts = person.identities.prefix(3).map(name) + [person.organisation, last.map { model.phrases.lastContacted($0) }].compactMap { $0 }
-        return VStack(alignment: .leading, spacing: 6) {
-            Avatar(person, size: 40)
+        return VStack(alignment: .leading, spacing: Theme.fit(6, iPad: 4, mac: 3)) {
+            Avatar(person, size: Theme.fit(40, iPad: 34, mac: 28))
             Text(person.name).fontWeight(.semibold).foregroundStyle(Theme.ink)
-            ForEach(facts, id: \.self) { Text($0).font(.system(size: 14)).foregroundStyle(Theme.muted) }
+            ForEach(facts, id: \.self) { Text($0).font(.system(size: Theme.small)).foregroundStyle(Theme.muted) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(Theme.quiet, in: .rect(cornerRadius: 16))
+        .frame(maxWidth: .infinity, alignment: .leading).padding(Theme.fit(12, iPad: 10, mac: 9)).background(Theme.quiet, in: .rect(cornerRadius: Theme.innerRadius))
     }
 
     @ViewBuilder private func knownNameCard(_ identity: Identity, _ name: String, _ person: Person) -> some View {
@@ -136,10 +136,10 @@ struct DecisionList: View {
             Card {
                 ForEach(decisions) { decision in
                     HStack {
-                        Text(decision.text).font(.system(size: 15)).foregroundStyle(Theme.ink)
+                        Text(decision.text).font(.system(size: Theme.text)).foregroundStyle(Theme.ink)
                         Spacer()
                         Button("Undo") { model.undo(decision) }.buttonStyle(.pill(.quiet))
-                    }.padding(.horizontal, 16).padding(.vertical, 8)
+                    }.padding(.horizontal, 16).padding(.vertical, Theme.row(8))
                 }
             }
         }
@@ -161,7 +161,7 @@ struct ConflictsPage: View {
                 DecisionList()
             }
             .frame(maxWidth: 640)
-            .padding(AppModel.isMac ? 32 : 16)
+            .backPagePadding()
             .frame(maxWidth: .infinity)
         }
         .background(Theme.page)
@@ -182,8 +182,8 @@ struct ReviewPage: View {
                 unnamed
                 DecisionList()
             }
-            .frame(maxWidth: 640)
-            .padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 0).padding(.bottom, 28)
+            .frame(maxWidth: Theme.fit(640, iPad: 1000, mac: 1000))
+            .padding(.horizontal, Theme.fit(16, iPad: 16, mac: 20)).padding(.top, Theme.fit(0, iPad: 0, mac: 16)).padding(.bottom, Theme.fit(28, iPad: 20, mac: 20))
             .frame(maxWidth: .infinity)
         }
         .background(Theme.page)
@@ -195,11 +195,16 @@ struct ReviewPage: View {
     @ViewBuilder private var matches: some View {
         if !model.matches.isEmpty || !answered.isEmpty {
             SectionTitle("Same person?")
-            LazyVStack(spacing: 12) {
+            cards {
                 ForEach(answered) { AnsweredCard(decision: $0) }
                 ForEach(model.matches) { ReviewCard(item: $0) }
             }
         }
+    }
+
+    /// Beside each other where there is room.
+    private func cards(@ViewBuilder _ content: () -> some View) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 12, alignment: .top)], spacing: 12, content: content)
     }
 
     /// Someone without a name, or the answer that took their place.
@@ -233,7 +238,7 @@ struct ReviewPage: View {
         let entries = entries
         if !entries.isEmpty {
             SectionTitle("Who is this?")
-            LazyVStack(spacing: 12) {
+            cards {
                 ForEach(entries) { entry in
                     switch entry {
                     case let .open(person, identity): UnnamedCard(person: person, identity: identity)
@@ -252,9 +257,9 @@ private struct UnnamedCard: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 10, mac: 8)) {
             Button { navigator.open(.subject(person.id)) } label: {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 10, mac: 8)) {
                     HStack(spacing: 12) {
                         Avatar(person)
                         TwoLines(title: person.name, detail: model.phrases.lastContacted(person.lastContact))
@@ -262,14 +267,14 @@ private struct UnnamedCard: View {
                     }
                     if let last = person.lastContact {
                         Text(last.headline).foregroundStyle(Theme.ink).lineLimit(3)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(Theme.quiet, in: .rect(cornerRadius: 16))
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.fit(14, iPad: 12, mac: 10)).padding(.vertical, Theme.row(10))
+                            .background(Theme.quiet, in: .rect(cornerRadius: Theme.innerRadius))
                     }
                 }.contentShape(.rect)
             }.buttonStyle(.plain)
             NamingForm(identity: identity)
         }
-        .padding(16)
+        .padding(.horizontal, 16).padding(.vertical, Theme.fit(16, iPad: 14, mac: 12))
         .onCard()
     }
 }
@@ -336,8 +341,8 @@ struct UnnamedPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.graph.name(of: identity)).font(.system(size: 30, weight: .bold)).tracking(-0.3).minimumScaleFactor(0.6).textSelection(.enabled)
-                    Text(model.phrases.lastContacted(last)).font(.system(size: AppModel.isMac ? 14 : 16, weight: .medium))
+                    Text(model.graph.name(of: identity)).font(.system(size: Theme.fit(30, iPad: 25, mac: 20), weight: .bold)).tracking(-0.3).minimumScaleFactor(0.6).textSelection(.enabled)
+                    Text(model.phrases.lastContacted(last)).font(.system(size: Theme.fit(16, iPad: 15, mac: 13), weight: .medium))
                 }
                 .padding(.horizontal, 20)
                 .pageHeader(.grey)

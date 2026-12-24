@@ -46,7 +46,7 @@ struct AcknowledgmentsPage: View {
                 content()
             }
             .frame(maxWidth: 640)
-            .padding(AppModel.isMac ? 32 : 16)
+            .backPagePadding()
             .frame(maxWidth: .infinity)
         }
         .background(Theme.page)

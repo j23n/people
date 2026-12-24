@@ -66,7 +66,7 @@ struct LinkedInPage: View {
                 }
             }
             .foregroundStyle(Theme.ink)
-            .padding(32)
+            .backPagePadding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.page)

@@ -18,7 +18,7 @@ struct EmailAccounts: View {
                     row(account).onTapGesture { open(account) }
                         .accessibilityAction(named: "Details") { open(account) }
                 }
-                Button("Add email") { form = .init() }.buttonStyle(.pill(.quiet)).padding(.horizontal, 14).padding(.vertical, 12)
+                Button("Add email") { form = .init() }.buttonStyle(.pill(.quiet)).padding(.horizontal, 14).padding(.vertical, 8)
             }
         }
         .sheet(item: $form) { MailForm(start: $0) }
@@ -72,7 +72,7 @@ struct MailboxPage: View {
                 }
                 .frame(maxWidth: 600).frame(maxWidth: .infinity)
             }
-            .padding(32)
+            .backPagePadding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.page)

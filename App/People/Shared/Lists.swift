@@ -13,7 +13,7 @@ struct SearchField: View {
                 Button("Clear", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.muted)
             }
         }
-        .padding(.horizontal, 14).frame(minHeight: AppModel.isMac ? 34 : 44)
+        .padding(.horizontal, Theme.fit(14, iPad: 12, mac: 10)).frame(minHeight: Theme.fit(44, iPad: 38, mac: 28))
         .background(Theme.card, in: .capsule)
     }
 }
@@ -69,17 +69,17 @@ private struct KeepsInSight: ViewModifier {
 struct SearchResultList: View {
     let query: String
     let results: SearchResults
-    var isWide = false
+    var style = PersonRow.Style.twoLines
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
         let count = results.people.count + results.notes.count + results.events.count + results.messages.count
-        Text(count == 0 ? "No results" : "\(count) result\(count == 1 ? "" : "s")").font(.system(size: 15)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 14)
+        Text(count == 0 ? "No results" : "\(count) result\(count == 1 ? "" : "s")").font(.system(size: Theme.text)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, Theme.fit(14, iPad: 10, mac: 10))
         if !results.people.isEmpty {
             SectionTitle("People")
             Card {
                 ForEach(results.people.prefix(8)) { person in
-                    PersonRow(person: person, isWide: isWide) { navigator.open(.subject(person.id)) }
+                    PersonRow(person: person, style: style) { navigator.open(.subject(person.id)) }
                 }
             }
         }
@@ -96,7 +96,7 @@ struct SearchResultList: View {
                     if let open { Button { open(hit) } label: { row(hit) }.buttonStyle(.plain) }
                     else if let person = hit.person { Button { navigator.open(.subject(person)) } label: { row(hit) }.buttonStyle(.plain) } else { row(hit) }
                 }
-            }.padding(.vertical, 6).onCard(hasShadow: false)
+            }.padding(.vertical, Theme.fit(6, iPad: 5, mac: 4)).onCard(hasShadow: false)
         }
     }
 
@@ -105,10 +105,10 @@ struct SearchResultList: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(marked(hit.name, query)).fontWeight(.semibold).foregroundStyle(Theme.ink)
                 Spacer()
-                Text(hit.detail).font(.system(size: 14)).foregroundStyle(Theme.muted)
+                Text(hit.detail).font(.system(size: Theme.small)).foregroundStyle(Theme.muted)
             }
-            if !hit.text.isEmpty { Text(marked(excerpt(hit.text), query)).foregroundStyle(Theme.ink).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading) }
-        }.padding(.horizontal, 16).padding(.vertical, 11).contentShape(.rect)
+            if !hit.text.isEmpty { Text(marked(excerpt(hit.text), query)).foregroundStyle(Theme.ink).lineLimit(Theme.fit(3, iPad: 2, mac: 2)).frame(maxWidth: .infinity, alignment: .leading) }
+        }.padding(.horizontal, 16).padding(.vertical, Theme.row(11)).contentShape(.rect)
     }
 
     /// Long messages start a little before the first match.
