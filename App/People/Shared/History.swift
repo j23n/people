@@ -50,7 +50,8 @@ struct HistoryPage: View {
                     }
                 }
                 if timeline.hasMore {
-                    ProgressView().frame(maxWidth: .infinity).padding(20).id(timeline.entries.count).onAppear { limit = timeline.entries.count + Self.page }
+                    // Once more after each load, for as long as it's in sight.
+                    ProgressView().frame(maxWidth: .infinity).padding(20).task(id: timeline.entries.count) { limit = timeline.entries.count + Self.page }
                 }
             }
             .padding(.horizontal, Theme.fit(16, iPad: 16, mac: 20)).padding(.top, Theme.fit(0, iPad: 0, mac: 8)).padding(.bottom, Theme.fit(28, iPad: 20, mac: 20))

@@ -40,7 +40,8 @@ struct LogPage: View {
                     }
                 }
                 if timeline.hasMore {
-                    ProgressView().frame(maxWidth: .infinity).padding(20).id(timeline.entries.count).onAppear { limit = timeline.entries.count + Self.page }
+                    // Once more after each load, for as long as it's in sight.
+                    ProgressView().frame(maxWidth: .infinity).padding(20).task(id: timeline.entries.count) { limit = timeline.entries.count + Self.page }
                 }
             }
             .pagePadding()
