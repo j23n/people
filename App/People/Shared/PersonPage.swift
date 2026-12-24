@@ -509,7 +509,7 @@ private struct DetailsSection: View {
     private func unlink(_ identity: Identity, movingTo other: Person? = nil) {
         // It may be on their contact, and nobody agreed to change that.
         let contacts = person.contactIdentities.contains(identity) ? ". Contacts stays as it is." : ""
-        let detail = (other.map { "Now with \($0.name)" } ?? "Under To review, with its messages") + contacts
+        let detail = (other.map { "Now with \($0.name)" } ?? "Now under To review, with its messages") + contacts
         guard let decision = model.unlink(identity, from: person, movingTo: other) else { return }
         unlinked = UnlinkedAccount(title: "\(Self.label(identity)) unlinked", detail: detail, decision: decision)
     }

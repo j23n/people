@@ -37,7 +37,7 @@ struct SettingsPage: View {
                 Card { LinkRow(title: "Acknowledgments", value: "") { place = .acknowledgments } }
             }
             .frame(maxWidth: 640)
-            .padding(AppModel.isMac ? 32 : 16)
+            .pagePadding()
             .frame(maxWidth: .infinity)
         }
         .background(Theme.page)

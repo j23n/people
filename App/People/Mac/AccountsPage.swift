@@ -51,7 +51,7 @@ struct AccountsPage: View {
                     Text("Your other Mac reads these.").foregroundStyle(Theme.muted).padding(4).padding(.top, 14)
                 }
             }
-            .padding(32)
+            .pagePadding()
         }
         .background(Theme.page)
     }

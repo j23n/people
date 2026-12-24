@@ -40,7 +40,7 @@ struct SyncPage: View {
                 if model.syncStatus.isJoined { joined } else { notJoined.frame(maxWidth: 560) }
             }
             .frame(maxWidth: AppModel.isMac ? .infinity : 640, alignment: .leading)
-            .padding(AppModel.isMac ? 32 : 16)
+            .pagePadding()
             .frame(maxWidth: .infinity)
         }
         .background(Theme.page)
@@ -113,7 +113,8 @@ struct SyncPage: View {
                 if model.conflicts.isEmpty && model.decisions.isEmpty {
                     Card { Text("No conflicts").foregroundStyle(Theme.muted).padding(.horizontal, 16).padding(.vertical, 10) }.padding(.top, 22)
                 } else {
-                    if !model.conflicts.isEmpty { SectionTitle(needs(model.conflicts.count)) }
+                    // As far above its cards as the titles on the right.
+                    if !model.conflicts.isEmpty { SectionTitle(needs(model.conflicts.count)).padding(.bottom, -14) }
                     ForEach(model.conflicts) { ReviewCard(item: $0) }
                     DecisionList()
                 }

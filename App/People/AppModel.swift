@@ -415,15 +415,26 @@ final class AppModel {
 
     /// Says yes to whether an account belongs to someone.
     func link(_ identity: Identity, to person: Person, answering item: ReviewItem) {
+        let addition = Addition(person: person.id, details: identity.contactDetails(in: graph))
+        link(identity, answering: item, "\(graph.name(of: identity)) is \(person.name)", adding: addition)
+    }
+
+    /// Gives an account to the person in `addition`.
+    func link(_ identity: Identity, answering item: ReviewItem? = nil, _ text: String, adding addition: Addition) {
         let store = store
-        decide(item, "\(graph.name(of: identity)) is \(person.name)", adding: .init(person: person.id, details: identity.contactDetails(in: graph))) { try store.link(identity, to: person.id) } undo: { try store.link(identity, to: nil) }
+        var linked: LinkChange?
+        decide(item, text, adding: addition) {
+            linked = try store.link(identity, to: addition.person)
+        } undo: {
+            if let linked { try store.undo(linked) }
+        }
     }
 
     /// Takes an account off someone it was linked to by mistake. `other` is
     /// whose it is, if that is known. Returns the decision's identifier.
     func unlink(_ identity: Identity, from person: Person, movingTo other: Person? = nil) -> UUID? {
         let name = graph.name(of: identity), store = store
-        var unlinked: Unlinked?
+        var unlinked: LinkChange?
         return decide(nil, other.map { "\(name) is \($0.name)" } ?? "\(name) isn’t \(person.name)", adding: other.map { Addition(person: $0.id, details: identity.contactDetails(in: graph)) }) {
             unlinked = try store.unlink(identity, movingTo: other?.id)
         } undo: {

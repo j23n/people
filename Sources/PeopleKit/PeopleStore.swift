@@ -390,17 +390,6 @@ public final class PeopleStore: Sendable {
         try change { _ = try entities.edit(id, body) }
     }
 
-    public func link(_ identity: Identity, to person: EntityID?) throws {
-        let members = try graph().person(person)?.members ?? []
-        try change {
-            _ = try entities.edit(identity.linkID) { draft in
-                draft.set(Field.person, person?.rawValue ?? "")
-                // It was unlinked from them before, and is theirs after all.
-                for member in members { draft.set(Field.isNot(member), to: nil) }
-            }
-        }
-    }
-
     /// Moves history to an identity that turned out to be the same one, and
     /// links it to the same person unless it already has one or was taken off
     /// them.

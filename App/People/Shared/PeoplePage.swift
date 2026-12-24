@@ -32,7 +32,7 @@ struct PeoplePage: View {
                         list
                     } else if let results { SearchResultList(query: query, results: results, isWide: isWide) }
                 }
-                .padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
+                .pagePadding()
                 .foregroundStyle(Theme.ink)
             }
             // The icons are larger where fingers tap them.
@@ -56,10 +56,11 @@ struct PeoplePage: View {
         }
         .alert("New person", isPresented: $isAdding) {
             TextField("Name", text: $newName)
+            let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
             Button("Add") {
-                model.perform { navigator.open(.person(try model.store.addPerson(named: newName))) }
+                model.perform { navigator.open(.person(try model.store.addPerson(named: name))) }
                 newName = ""
-            }.disabled(newName.isEmpty)
+            }.disabled(name.isEmpty)
             Button("Cancel", role: .cancel) { newName = "" }
         }
         #if DEBUG

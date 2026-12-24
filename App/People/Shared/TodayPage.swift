@@ -42,7 +42,7 @@ struct TodayPage: View {
                     reminderList
                 }
             }
-            .padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
+            .pagePadding()
         }
         .background(Theme.page)
         #if os(iOS)
@@ -175,8 +175,8 @@ struct TodayPage: View {
     private func chip(_ title: String, _ detail: String, _ hue: Hue?, isOpen: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).fontWeight(.semibold).lineLimit(3)
-                if !detail.isEmpty { Text(detail).lineLimit(1) }
+                Text(title).fontWeight(.semibold).lineLimit(4)
+                if !detail.isEmpty { Text(detail).lineLimit(2) }
             }
             .font(.system(size: 12)).foregroundStyle(hue?.ink ?? Theme.ink)
             .padding(.horizontal, 7).padding(.vertical, 5)

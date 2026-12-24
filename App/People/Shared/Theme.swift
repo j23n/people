@@ -339,6 +339,11 @@ struct TwoLines: View {
 }
 
 extension View {
+    /// The room around a page that the sidebar or a tab opens.
+    func pagePadding() -> some View {
+        padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
+    }
+
     func problemAlert(_ problem: Binding<String?>) -> some View {
         alert("Something went wrong", isPresented: .init(get: { problem.wrappedValue != nil }, set: { if !$0 { problem.wrappedValue = nil } })) {
             Button("OK") {}

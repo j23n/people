@@ -34,7 +34,7 @@ struct LogPage: View {
                     ProgressView().frame(maxWidth: .infinity).padding(20).id(timeline.entries.count).onAppear { limit = timeline.entries.count + Self.page }
                 }
             }
-            .padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
+            .pagePadding()
         }
         .background(Theme.page)
         .task(id: Key(kind: kind, limit: limit, revision: model.revision)) {

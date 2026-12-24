@@ -314,8 +314,7 @@ private struct NamingForm: View {
     }
 
     private func link(_ person: EntityID) {
-        let store = model.store, identity = identity
-        model.decide(nil, "\(label) is \(model.graph.person(person)?.name ?? "")", adding: addition(to: person)) { try store.link(identity, to: person) } undo: { try store.link(identity, to: nil) }
+        model.link(identity, "\(label) is \(model.graph.person(person)?.name ?? "")", adding: addition(to: person))
         onLinked(person)
     }
 
