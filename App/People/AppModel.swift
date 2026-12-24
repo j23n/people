@@ -131,7 +131,8 @@ final class AppModel {
         values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
         try keepCopy(in: folder)
-        let store = try PeopleStore(path: folder.appending(path: "people.db").path, key: secrets.databaseKey())
+        let database = folder.appending(path: "people.db")
+        let store = try PeopleStore(path: database.path, key: secrets.databaseKey(for: database))
         let syncFolder = folder.appending(path: "sync")
         if withoutSyncCopy { try PeopleSync.setCopyAside(store, folder: syncFolder) }
         let cloud = cloudObjects(folder: syncFolder, secrets: secrets)

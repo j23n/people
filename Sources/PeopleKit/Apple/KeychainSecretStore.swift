@@ -15,8 +15,10 @@ public struct KeychainSecretStore: SyncKit.SecretStore {
 
     public init(service: String) { self.service = service }
 
-    /// The current Keychain first. A Mac app built without a developer team may
-    /// not use that one, and gets the older login keychain instead.
+    /// The current Keychain first. A Mac app may use that one only with a
+    /// provisioning profile, which a build without iCloud doesn't have, and gets
+    /// the older login keychain instead. Reading looks in both, so a build with
+    /// iCloud finds what one without it saved. The other way around it can't.
     private var places: [Bool] {
         #if os(macOS)
         [true, false]
@@ -59,16 +61,6 @@ public struct KeychainSecretStore: SyncKit.SecretStore {
             let status = SecItemDelete(query(name, modern: modern) as CFDictionary)
             guard [errSecSuccess, errSecItemNotFound, errSecMissingEntitlement].contains(status) else { throw KeychainError(status: status) }
         }
-    }
-
-    /// The key for the local database, made on first use.
-    public func databaseKey() throws -> Data {
-        if let key = try read("database-key") { return key }
-        var bytes = [UInt8](repeating: 0, count: 32)
-        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        guard status == errSecSuccess else { throw KeychainError(status: status) }
-        try write("database-key", Data(bytes))
-        return Data(bytes)
     }
 }
 #endif
