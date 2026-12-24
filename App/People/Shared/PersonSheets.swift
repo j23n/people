@@ -323,29 +323,33 @@ struct PersonPicker: View {
     @State private var query = ""
 
     var body: some View {
-        NavigationStack {
-            List(matches) { person in
-                Button {
-                    pick(person.id)
-                    dismiss()
-                } label: {
-                    HStack(spacing: 12) {
-                        Avatar(person, size: 36)
-                        Text(person.name).foregroundStyle(Theme.ink)
-                        Spacer()
-                    }.contentShape(.rect)
-                }.buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.system(size: 26, weight: .bold)).tracking(-0.2).accessibilityAddTraits(.isHeader)
+            SearchField(prompt: "Search people", text: $query)
+            ScrollView {
+                LazyVStack(spacing: 0) { ForEach(matches) { row($0) } }.padding(.vertical, 6).onCard(hasShadow: false)
             }
-            .searchable(text: $query, prompt: "Search people")
-            .navigationTitle(title)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            Button("Cancel") { dismiss() }.buttonStyle(.pill(.plain, fills: true)).keyboardShortcut(.cancelAction)
         }
+        .padding(20)
+        .foregroundStyle(Theme.ink)
+        .background(Theme.page)
         #if os(macOS)
-        .frame(width: 420, height: 480)
+        .frame(width: 440, height: 560)
         #endif
+    }
+
+    private func row(_ person: Person) -> some View {
+        Button {
+            pick(person.id)
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                Avatar(person, size: 36)
+                Text(person.name)
+                Spacer()
+            }.padding(.horizontal, 14).padding(.vertical, 7).contentShape(.rect)
+        }.buttonStyle(.plain)
     }
 
     private var matches: [Person] {
