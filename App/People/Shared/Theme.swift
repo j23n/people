@@ -389,7 +389,7 @@ struct BackButton: View {
     var body: some View {
         Button(title, systemImage: "chevron.left", action: action)
             .buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.ink)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: Theme.fit(44, iPad: 40, mac: 28), alignment: .leading)
     }
 }
 

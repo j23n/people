@@ -29,7 +29,7 @@ struct SyncPage: View {
     @ViewBuilder private var overview: some View {
         #if os(macOS)
         VStack(spacing: 0) {
-            PageTitle(title: "Sync").frame(maxWidth: 640).padding(.horizontal, 32).padding(.top, 24).frame(maxWidth: .infinity)
+            PageTitle(title: "Sync").frame(maxWidth: 640).padding(.horizontal, 32).padding(.top, 16).frame(maxWidth: .infinity)
             // The form insets its cards by 20 itself. With this margin they
             // are as wide as the title and the cards on Settings, and the
             // scroll bar stays at the window's edge.
