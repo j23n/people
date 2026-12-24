@@ -36,7 +36,7 @@ struct HistorySyncTests {
         try expectSameHistory([vault.mac, vault.iphone])
 
         let before = await vault.objects.all
-        for device in [vault.mac, vault.iphone] { try await device.sync.sync() }
+        for device in [vault.mac, vault.iphone] { try await device.sync.syncWithFiles() }
         #expect(await vault.objects.all == before, "a quiet sync sends nothing")
     }
 
@@ -112,7 +112,7 @@ struct HistorySyncTests {
             try mac.history.save([text("\(calls)", owen, "Message \(calls)", at: date(2026, 11, day)), text("last", owen, "Seen \(calls)", at: date(2026, 12, 1))])
             for device in [vault.mac, vault.iphone] {
                 await vault.objects.setFailAfter(calls)
-                _ = try? await device.sync.sync()
+                _ = try? await device.sync.syncWithFiles()
             }
             await vault.objects.setFailAfter(nil)
         }
@@ -201,7 +201,7 @@ struct HistorySyncTests {
                 default:
                     let device = Bool.random(using: &random) ? vault.mac : vault.iphone
                     if Bool.random(using: &random) { await vault.objects.setFailAfter(Int.random(in: 0..<25, using: &random)) }
-                    _ = try? await device.sync.sync()
+                    _ = try? await device.sync.syncWithFiles()
                     await vault.objects.setFailAfter(nil)
                 }
             }
@@ -229,14 +229,14 @@ struct HistorySyncTests {
                 })
             }
         })
-        print("first sync, Mac", try await clock.measure { try await vault.mac.sync.sync() })
+        print("first sync, Mac", try await clock.measure { try await vault.mac.sync.syncWithFiles() })
         let sizes = await vault.objects.all.mapValues(\.count)
         print("store", sizes.count, "objects,", sizes.values.reduce(0, +) / 1_000_000, "MB")
-        print("first sync, iPhone", try await clock.measure { try await vault.iphone.sync.sync() })
-        print("quiet sync, Mac", try await clock.measure { try await vault.mac.sync.sync() })
+        print("first sync, iPhone", try await clock.measure { try await vault.iphone.sync.syncWithFiles() })
+        print("quiet sync, Mac", try await clock.measure { try await vault.mac.sync.syncWithFiles() })
         try mac.history.save([text("new", people[0], "One more", at: date(2026, 12, 21))])
-        print("one message, Mac", try await clock.measure { try await vault.mac.sync.sync() })
-        print("one message, iPhone", try await clock.measure { try await vault.iphone.sync.sync() })
+        print("one message, Mac", try await clock.measure { try await vault.mac.sync.syncWithFiles() })
+        print("one message, iPhone", try await clock.measure { try await vault.iphone.sync.syncWithFiles() })
         #expect(try vault.iphone.store.history.count == count + 1)
     }
 }

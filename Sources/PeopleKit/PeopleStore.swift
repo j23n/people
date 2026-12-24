@@ -143,6 +143,14 @@ public final class PeopleStore: Sendable {
 
     // MARK: Reading
 
+    /// Whether nothing was added or imported yet.
+    public var isEmpty: Bool {
+        get throws {
+            let graph = try self.graph()
+            return try graph.people.isEmpty && graph.notes.isEmpty && history.count == 0
+        }
+    }
+
     public func graph() throws -> PeopleGraph {
         let (known, generation) = cache.lock.withLock { (cache.graph, cache.generation) }
         if let known { return known }

@@ -6,8 +6,6 @@ import SwiftUI
 struct PhoneRoot: View {
     @Environment(AppModel.self) private var model
     @State private var tab = Tabs.today
-    @State private var putsOffJoining = false
-    @State private var isJoining = false
 
     enum Tabs: String { case today, people, log, settings }
 
@@ -23,20 +21,6 @@ struct PhoneRoot: View {
         .tabViewStyle(.sidebarAdaptable)
         .tint(Theme.accent)
         .problemAlert($model.problem)
-        .fullScreenCover(isPresented: $isJoining) {
-            JoinFlow {
-                isJoining = false
-                tab = .today
-            }
-            .problemAlert($model.problem)
-            .overlay(alignment: .topTrailing) {
-                if model.syncStatus == .found { Button("Not now") { isJoining = false }.fontWeight(.semibold).foregroundStyle(Hue.plum.ink).padding(20) }
-            }
-        }
-        .onChange(of: model.syncStatus, initial: true) { _, status in
-            // Offer it once, and leave it on the Sync page after that.
-            if status == .found, !putsOffJoining { (isJoining, putsOffJoining) = (true, true) }
-        }
         #if DEBUG
         .onAppear {
             let name = UserDefaults.standard.string(forKey: "tab") ?? ""

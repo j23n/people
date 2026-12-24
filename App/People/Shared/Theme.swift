@@ -381,6 +381,18 @@ struct TwoLines: View {
     }
 }
 
+struct BackButton: View {
+    let title: String
+    let action: () -> Void
+    init(_ title: String, action: @escaping () -> Void) { (self.title, self.action) = (title, action) }
+
+    var body: some View {
+        Button(title, systemImage: "chevron.left", action: action)
+            .buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+}
+
 extension View {
     /// Makes text without a size of its own smaller on the iPad.
     func denseText() -> some View { font(AppModel.device == "iPad" ? .subheadline : nil) }
@@ -388,6 +400,11 @@ extension View {
     /// The room around a page that the sidebar or a tab opens.
     func pagePadding() -> some View {
         padding(.horizontal, Theme.margin).padding(.top, Theme.fit(16, iPad: 4, mac: 16)).padding(.bottom, Theme.fit(28, iPad: 20, mac: 20))
+    }
+
+    func colourCard(_ hue: Hue, padding: CGFloat = 20) -> some View {
+        self.foregroundStyle(hue.ink).frame(maxWidth: .infinity, alignment: .leading).padding(padding)
+            .onCard(hue.tint, hasShadow: false)
     }
 
     func problemAlert(_ problem: Binding<String?>) -> some View {

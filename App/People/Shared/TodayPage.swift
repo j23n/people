@@ -24,6 +24,10 @@ struct TodayPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageTitle(title: "Today", subtitle: model.phrases.full(model.now), isOnOneLine: Theme.isDense)
+                Group {
+                    SyncOfferView(model: model.syncModel).padding(.top, model.syncModel.offersSync ? 14 : 0)
+                    SyncProgressView(model: model.syncModel).padding(.top, 14)
+                }.frame(maxWidth: 640)
                 if isWide {
                     HStack(alignment: .top, spacing: Self.columnGap) {
                         VStack(alignment: .leading, spacing: 0) {

@@ -1,10 +1,8 @@
 #if os(iOS)
-import AVFoundation
 import EventKitUI
 import MessageUI
 import PeopleKit
 import SwiftUI
-import VisionKit
 
 /// Apple's own message sheet. Only the recipient is filled in.
 struct MessageComposer: UIViewControllerRepresentable {
@@ -81,63 +79,6 @@ struct EventEditor: UIViewControllerRepresentable {
         init(_ onFinish: @escaping (String?) -> Void) { self.onFinish = onFinish }
         func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
             onFinish(action == .saved ? controller.event?.calendarItemExternalIdentifier : nil)
-        }
-    }
-}
-
-struct ScanPage: View {
-    let onCode: (PairingCode) -> Void
-    let typeInstead: () -> Void
-    let cancel: () -> Void
-    @State private var canScan: Bool?
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Button("Cancel", action: cancel).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            Group {
-                if canScan == true { Scanner(onCode: onCode) } else if canScan == false {
-                    Text("Allow the camera in Settings, or type the code.").multilineTextAlignment(.center).padding(24)
-                } else { Color.clear }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.1)).clipShape(.rect(cornerRadius: 26))
-            Text("Scan the code").font(.system(size: 26, weight: .bold))
-            Text("On your other device, open Sync and choose Add a device.")
-            Button("Type the code", action: typeInstead).buttonStyle(.pill(.raised(.plum), fills: true))
-        }
-        .foregroundStyle(.white).padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0x17141C))
-        .task {
-            _ = await AVCaptureDevice.requestAccess(for: .video)
-            canScan = DataScannerViewController.isSupported && DataScannerViewController.isAvailable
-        }
-    }
-}
-
-private struct Scanner: UIViewControllerRepresentable {
-    let onCode: (PairingCode) -> Void
-
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let controller = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
-        controller.delegate = context.coordinator
-        try? controller.startScanning()
-        return controller
-    }
-
-    func updateUIViewController(_ controller: DataScannerViewController, context: Context) {}
-    static func dismantleUIViewController(_ controller: DataScannerViewController, coordinator: Coordinator) { controller.stopScanning() }
-    func makeCoordinator() -> Coordinator { Coordinator(onCode) }
-
-    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        let onCode: (PairingCode) -> Void
-        private var isDone = false
-        init(_ onCode: @escaping (PairingCode) -> Void) { self.onCode = onCode }
-
-        func dataScanner(_ scanner: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]) {
-            for case let .barcode(barcode) in added {
-                guard !isDone, let code = barcode.payloadStringValue.flatMap({ PairingCode($0) }) else { continue }
-                isDone = true
-                onCode(code)
-            }
         }
     }
 }

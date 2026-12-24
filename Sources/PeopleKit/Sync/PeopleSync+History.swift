@@ -118,11 +118,10 @@ extension PeopleSync {
 
     /// Loads the packs that aren't here yet, the newest first. Those that
     /// aren't in the store yet come another time.
-    func loadHistory(_ progress: (@Sendable (HistoryProgress) -> Void)?) async throws {
-        try await list()
-        let importsHistory = try await importsHistory, missing = try packs.missing()
-        if !missing.isEmpty { progress?(try packs.progress()) }
-        for pack in missing {
+    func loadHistory() async throws {
+        try await listHistory()
+        let importsHistory = try await importsHistory
+        for pack in try packs.missing() {
             guard let reference = pack.reference.flatMap({ BlobReference($0) }) else { continue }
             do {
                 try await engine.download(reference)
@@ -134,17 +133,35 @@ extension PeopleSync {
                     try packs.load(pack, Wire.decode([HistoryItem].self, from: content), importsHistory: importsHistory)
                 }
                 store.didChange()
-                progress?(try packs.progress())
             } catch SyncKit.SyncError.notUploadedYet {
                 // It never comes when the device that wrote it is gone.
                 if importsHistory, let writer = pack.reference?.split(separator: "/").first, await !engine.devices().contains(where: { $0.id == writer }) { try await drop(pack) }
             } catch is SyncKit.SyncError {} catch is DecodingError {}
         }
         if try packs.dropWhatIsGone(importsHistory: importsHistory) { store.didChange() }
+        let progress = try historyProgress()
+        if progress.isReady, !progress.months.isEmpty { try store.setSetting(Self.arrived, to: true) }
     }
 
+    /// Set once all of the history was here. After that, only new messages
+    /// come, which is nothing to tell the person about.
+    private static let arrived = "history.arrived"
+
+    /// How much of the history is here, on a device that gets it for the first
+    /// time.
+    var firstHistory: HistoryProgress? {
+        get throws {
+            guard try store.setting(Self.arrived, as: Bool.self) != true else { return nil }
+            let progress = try historyProgress()
+            return progress.isReady ? nil : progress
+        }
+    }
+
+    /// This device gets the history of another library.
+    func expectHistory() throws { try store.setSetting(Self.arrived, to: nil as Bool?) }
+
     /// Finds out which packs there are.
-    private func list() async throws {
+    func listHistory() async throws {
         let ids = try await engine.entities(kind: Self.kind), known = try packs.known()
         for id in ids where !known.contains(id.name) {
             let month = try await engine.read(id) { document -> String? in

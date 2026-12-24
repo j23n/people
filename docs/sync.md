@@ -12,6 +12,7 @@ People keeps what the screens show in its own encrypted database (`PeopleStore`)
 2. `handOver()` has SyncKit make the edits in its documents. That works offline, and also before sync is on.
 3. `sync()` sends them, and fetches what other devices did.
 4. What came is written to the store, with edits that SyncKit doesn't have yet on top.
+5. `transfer()` sends and fetches the imported history and the photos. It can take long the first time, and edits go on syncing meanwhile.
 
 The app can stop after any step. A batch of edits stays the same until SyncKit has it, and making it twice changes nothing.
 
@@ -52,14 +53,22 @@ The names that sources gave to numbers and addresses are a pack of their own.
 
 A message disappears here when you delete or unsend it, but not when macOS cleans up old messages by itself.
 
-## What the app asks
+## The screens
 
-SyncKit reports what it can't decide, and `SyncOverview.questions` turns that into questions on the sync page: a removed device that is still there, devices that disagree, two devices that set up sync at once, one that hasn't synced for 90 days, and a recovery code that changed.
+SyncKit has them, in its library `SyncKitUI`, and its [README](https://github.com/j23n/synckit#the-screens) says what each does: the first launch, turning on sync, adding a device, the recovery code, and a card for everything that only the person can decide about the devices. `PeopleService` connects them to `PeopleSync`.
 
-Devices disagree when two of them removed each other, or when the recovery code was changed on two at once. SyncKit doesn't tell which it is, so the app asks:
+- The first launch's screen comes only on a device without people, notes and history. The Mac starts importing after it.
+- `SyncPage` adds what the devices disagree about, which Mac imports, and what was merged this week.
+- What was deleted on one device and edited on another is a conflict of the app's own, not a card. The answer is an edit, so it counts on every device.
+- A device that joins gets the people, notes and reminders first, then the history by month. Today shows how far it is until all of it was there once.
 
-- *They removed each other.* The recovery code settles which devices stay.
-- *Both changed the code.* The person picks the code of one device, adds the devices with the other code there again, and removes their old entries. "Keep this code" gives up what is left of the other side (`PeopleSync.keepThisCode()`).
+## Where it syncs
+
+Only through iCloud. A build with `PEOPLE_CLOUD = NO` has no sync, and says so on the sync page. The test apps that `Scripts/try-sync.sh` builds sync through a folder instead.
+
+The keys are in the device's Keychain, under the app's bundle ID. A Mac build without iCloud may use only the older login keychain. A build with iCloud moves the keys from there into the device's Keychain the first time it reads them. A build without iCloud doesn't open the database after that.
+
+An app from Xcode and one from TestFlight or the App Store don't see each other's data in iCloud. Before the first TestFlight build, sync once from Xcode with more than 200 KB of messages, then choose Deploy Schema Changes in the CloudKit Console.
 
 ## Photos
 
@@ -69,7 +78,7 @@ What the app puts on a contact is noted on the person: a photo by its look and i
 
 ## Another iCloud account
 
-When someone signs in to another iCloud account on the device, sync stops and nothing goes into that account. Sync goes on by itself once the old account is back. "Use this account" puts everything into the new one instead. The other devices then need that account too. A device that isn't in sync has nothing in the old account, so it uses the new one without asking.
+When someone signs in to another iCloud account on the device, sync stops and nothing goes into that account. Sync goes on by itself once the old account is back. "Use This Account" puts everything into the new one instead. The other devices then need that account too. A device that isn't in sync has nothing in the old account, so it uses the new one without asking.
 
 ## A copy that can't be read
 
@@ -77,7 +86,7 @@ SyncKit's database can be damaged, lack its key, or be from a format that it no 
 
 ## A lost recovery code
 
-Changing the code needs the current one. Without it, "Set up sync again" on the recovery code's page gives this device a new vault, with a new code and everything the device has. It removes the other devices from the old one first. They say so, and are added again like new ones, with what they have. The old vault stays in iCloud, encrypted.
+Changing the code needs the current one. Without it, setting sync up again on the recovery code's page gives this device a new vault, with a new code and everything the device has. It removes the other devices from the old one first. They say so, and are added again like new ones, with what they have. The old vault stays in iCloud, encrypted.
 
 ## Coming from the app's own sync
 
