@@ -59,9 +59,16 @@ public struct Phrases: Sendable {
     public func full(_ date: Date) -> String { format(.dateTime.weekday(.wide).day().month(.wide), date).replacingOccurrences(of: ",", with: "") }
     /// "Today", "Yesterday", "Tuesday 1 December", with the year when it isn't this one.
     public func day(_ date: Date) -> String {
+        dated(full(date), date)
+    }
+    /// "Today", "Yesterday", "Tue 1 Dec", with the year when it isn't this one.
+    public func shortDay(_ date: Date) -> String {
+        dated(format(.dateTime.weekday(.abbreviated).day().month(.abbreviated), date).replacingOccurrences(of: ",", with: ""), date)
+    }
+    private func dated(_ name: String, _ date: Date) -> String {
         let days = days(from: date, to: now)
         if (0...1).contains(days) { return ago(date) }
-        return full(date) + (calendar.isDate(date, equalTo: now, toGranularity: .year) || days < 0 ? "" : " \(calendar.component(.year, from: date))")
+        return name + (calendar.isDate(date, equalTo: now, toGranularity: .year) || days < 0 ? "" : " \(calendar.component(.year, from: date))")
     }
     /// "Today", "Tomorrow", "Thursday", "14 February"
     public func ahead(_ date: Date) -> String {

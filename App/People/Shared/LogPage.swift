@@ -65,8 +65,8 @@ struct LogPage: View {
         LazyVStack(spacing: 0) {
             ForEach(days) { day in
                 HStack(alignment: .top, spacing: 0) {
-                    Text(day.title).font(.system(size: Theme.fit(14, iPad: 14, mac: 12), weight: .bold)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(width: Theme.fit(160, iPad: 160, mac: 144), height: LogRow.height, alignment: .leading).padding(.leading, 14)
+                    Text(day.shortTitle).font(.system(size: Theme.fit(14, iPad: 14, mac: 12), weight: .bold)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(width: Theme.fit(126, iPad: 126, mac: 108), height: LogRow.height, alignment: .leading).padding(.leading, 14)
                         .accessibilityAddTraits(.isHeader)
                     VStack(spacing: 0) { ForEach(day.entries) { LogRow(entry: $0, isOnOneLine: true) } }
                 }
@@ -152,6 +152,8 @@ extension TimelineEntry.Kind {
 struct TimelineDay: Identifiable {
     /// "Yesterday" or "Tuesday 1 December", which no other day has.
     let title: String
+    /// "Tue Dec 1"
+    let shortTitle: String
     var entries: [TimelineEntry]
     var id: String { title }
 }
@@ -162,7 +164,7 @@ extension [TimelineEntry] {
         var days: [TimelineDay] = []
         for entry in self {
             let title = phrases.day(entry.date)
-            if days.last?.title == title { days[days.count - 1].entries.append(entry) } else { days.append(TimelineDay(title: title, entries: [entry])) }
+            if days.last?.title == title { days[days.count - 1].entries.append(entry) } else { days.append(TimelineDay(title: title, shortTitle: phrases.shortDay(entry.date), entries: [entry])) }
         }
         return days
     }

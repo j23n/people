@@ -317,6 +317,7 @@ struct PhraseTests {
         #expect(phrases.full(phrases.now) == "Tuesday 22 December")
         #expect([14, 60, 90].map { phrases.shortDuration($0 * 60) } == ["14 min", "1 h", "1 h 30 min"])
         #expect([date(2026, 12, 21), date(2026, 12, 1), date(2025, 12, 1)].map(phrases.day) == ["Yesterday", "Tuesday 1 December", "Monday 1 December 2025"])
+        #expect([date(2026, 12, 21), date(2026, 12, 1), date(2025, 12, 1)].map(phrases.shortDay) == ["Yesterday", "Tue 1 Dec", "Mon 1 Dec 2025"])
         #expect([date(2026, 12, 23), date(2026, 12, 24), date(2027, 2, 14)].map(phrases.ahead) == ["Tomorrow", "Thursday", "14 February"])
     }
 }
