@@ -91,8 +91,11 @@ struct ReachList: View {
                     Card { ForEach(options) { option in Button { open(option) } label: { row(option) }.buttonStyle(.plain) } }.padding(.top, 14)
                 }
             }
-            .padding(AppModel.isMac ? 14 : 20)
+            .padding(AppModel.isMac ? 14 : 20).frame(maxWidth: .infinity, alignment: .leading)
         }
+        // A popover grows with what loads after it opened, so it needs no
+        // scroll bar.
+        .fixedSize(horizontal: false, vertical: AppModel.isMac).scrollIndicators(AppModel.isMac ? .never : .automatic)
         .background(Theme.page)
         .task {
             let store = model.store, channels = kind == .message ? Self.messageChannels : Self.callChannels, now = model.now, person = person
