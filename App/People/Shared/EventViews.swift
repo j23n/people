@@ -73,8 +73,8 @@ struct EventQuestion: View {
 
     var body: some View {
         if let people = event.suggestions.first {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(model.question(about: people)).font(.system(size: 15, weight: .semibold))
+            VStack(alignment: .leading, spacing: Theme.fit(8, iPad: 6, mac: 5)) {
+                Text(model.question(about: people)).font(.system(size: Theme.text, weight: .semibold))
                 Flow(spacing: 6) { EventSuggestions(event: event) }
             }
         }
@@ -83,7 +83,7 @@ struct EventQuestion: View {
 
 /// Takes the place of someone's initials until an event has people.
 struct NobodyYet: View {
-    var size: CGFloat = 44
+    var size: CGFloat = Avatar.normal
 
     var body: some View {
         Image(systemName: "person.badge.plus").font(.system(size: size * 0.4, weight: .medium)).foregroundStyle(Theme.muted)
@@ -103,22 +103,42 @@ struct EventQuestions: View {
         SectionTitle("Who was there?")
         Card {
             ForEach(events) { event in
-                VStack(alignment: .leading, spacing: 10) {
-                    EventFacts(event: event, titleSize: 17)
-                    if !event.people.isEmpty { Text(event.people.compactMap { model.graph.person($0)?.name }.formatted(.list(type: .and))).fontWeight(.medium).foregroundStyle(Theme.ink) }
-                    Flow(spacing: 6) {
-                        if event.suggestions.isEmpty {
-                            Button("Add people") { navigator.event = OpenedEvent(id: event.id) }.buttonStyle(.pill())
-                        } else { EventSuggestions(event: event) }
-                        Button(event.people.isEmpty ? "Nobody" : "Nobody else") { model.settle([event]) }.buttonStyle(.pill(.quiet))
+                // The buttons go below the event where they don't fit beside it.
+                ViewThatFits(in: .horizontal) {
+                    if Theme.isDense {
+                        HStack(spacing: 12) {
+                            facts(event)
+                            Spacer(minLength: 0)
+                            answers(event).fixedSize()
+                        }
                     }
-                }.padding(.horizontal, 16).padding(.vertical, 11)
+                    VStack(alignment: .leading, spacing: 10) {
+                        facts(event)
+                        answers(event)
+                    }
+                }.padding(.horizontal, 16).padding(.vertical, Theme.row(11))
             }
             if events.count > 1 {
                 Button { model.settle(events) } label: {
-                    Text("Nobody for the rest").fontWeight(.semibold).foregroundStyle(Theme.accent).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                    Text("Nobody for the rest").fontWeight(.semibold).foregroundStyle(Theme.accent).frame(maxWidth: .infinity, minHeight: Theme.fit(44, iPad: 40, mac: 30)).contentShape(.rect)
                 }.buttonStyle(.plain)
             }
+        }
+    }
+
+    private func facts(_ event: Event) -> some View {
+        VStack(alignment: .leading, spacing: Theme.fit(10, iPad: 4, mac: 3)) {
+            EventFacts(event: event, titleSize: Theme.fit(17, iPad: 16, mac: 14))
+            if !event.people.isEmpty { Text(event.people.compactMap { model.graph.person($0)?.name }.formatted(.list(type: .and))).fontWeight(.medium).foregroundStyle(Theme.ink) }
+        }
+    }
+
+    private func answers(_ event: Event) -> some View {
+        Flow(spacing: 6) {
+            if event.suggestions.isEmpty {
+                Button("Add people") { navigator.event = OpenedEvent(id: event.id) }.buttonStyle(.pill())
+            } else { EventSuggestions(event: event) }
+            Button(event.people.isEmpty ? "Nobody" : "Nobody else") { model.settle([event]) }.buttonStyle(.pill(.quiet))
         }
     }
 }
@@ -138,7 +158,7 @@ private struct EventFacts: View {
                 Text(model.phrases.when(event) + (event.recurrence.flatMap { $0 == .other ? nil : ", \(model.phrases.every($0, from: event.date))" } ?? ""))
                 if let place = event.place { Text(place).lineLimit(2) }
                 if !event.unknown.isEmpty { Text("Invited: \(unknown)").lineLimit(3) }
-            }.font(.system(size: 15)).foregroundStyle(Theme.muted)
+            }.font(.system(size: Theme.text)).foregroundStyle(Theme.muted)
         }
     }
 
