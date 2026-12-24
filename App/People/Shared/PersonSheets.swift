@@ -6,6 +6,8 @@ enum PersonSheet: Identifiable, Hashable {
     /// A new note, or an existing one to edit.
     case note(EntityID?)
     case log, details, merge
+    /// Asks before deleting the person.
+    case delete
     /// Picks a day for a plan someone suggested.
     case plan(Nudge)
     #if os(iOS)
@@ -15,6 +17,8 @@ enum PersonSheet: Identifiable, Hashable {
     var id: Self { self }
     /// Shown as a popover on the Mac instead.
     var isPopover: Bool { AppModel.isMac && (self == .message || self == .call) }
+    /// Whether something else than a sheet shows it.
+    var isElsewhere: Bool { isPopover || self == .delete }
 }
 
 /// Everything that can open on top of a person's page.
@@ -22,9 +26,10 @@ struct PersonSheets: ViewModifier {
     @Binding var sheet: PersonSheet?
     let person: Person
     @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
 
     func body(content: Content) -> some View {
-        content.sheet(item: .init(get: { sheet?.isPopover == true ? nil : sheet }, set: { sheet = $0 })) { sheet in
+        content.sheet(item: .init(get: { sheet?.isElsewhere == true ? nil : sheet }, set: { sheet = $0 })) { sheet in
             switch sheet {
             case .message: ReachList(person: person, kind: .message, sheet: $sheet).presentationDetents([.medium, .large])
             case .call: ReachList(person: person, kind: .call, sheet: $sheet).presentationDetents([.medium, .large])
@@ -43,8 +48,16 @@ struct PersonSheets: ViewModifier {
                 if let identifier { model.perform { try model.store.linkNewEvent(identifier, to: person.id) } }
             }.ignoresSafeArea()
             #endif
+            case .delete: EmptyView()
             }
         }
+        .alert("Delete \(person.name)?", isPresented: .init(get: { sheet == .delete }, set: { if !$0, sheet == .delete { sheet = nil } })) {
+            Button("Delete", role: .destructive) {
+                model.delete(person)
+                navigator.leave()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Deletes their notes, reminders and details in this app, on all your devices. Messages and calls stay in the log, and Contacts stays as it is.") }
     }
 
     /// Apple's sheets say whether Send was pressed, so the nudge can clear.
@@ -212,6 +225,8 @@ struct DetailsEditor: View {
     let person: Person
     @Environment(AppModel.self) private var model
     @State private var name = ""
+    /// A phone number or an email address to add.
+    @State private var added = ""
     @State private var organisation = ""
     @State private var jobTitle = ""
     @State private var address = ""
@@ -222,13 +237,22 @@ struct DetailsEditor: View {
     @State private var knowsYear = false
 
     var body: some View {
-        FormSheet(title: "Edit details", action: "Save", isReady: !name.isEmpty, save: save) {
+        FormSheet(title: "Edit details", action: "Save", isReady: !trimmedName.isEmpty && (typed.isEmpty || (identity != nil && owner == nil)), save: save) {
             Section {
                 TextField("Name", text: $name)
                 TextField("Company", text: $organisation)
                 TextField("Job title", text: $jobTitle)
                 TextField("Home address", text: $address, axis: .vertical)
             } footer: { Text("What is already in Apple Contacts won’t change") }
+            Section {
+                TextField("Add a number or email", text: $added).autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+            } footer: {
+                if let owner { Text(owner.id == person.id ? "Already here" : "Belongs to \(owner.name)") }
+                else if !typed.isEmpty, identity == nil { Text("Not a whole number or address yet") }
+            }
             Section {
                 Toggle("Birthday", isOn: $hasBirthday)
                 if hasBirthday {
@@ -246,6 +270,12 @@ struct DetailsEditor: View {
         }
         .onAppear(perform: load)
     }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var typed: String { added.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var identity: Identity? { Identity(typed: typed, region: Locale.current.region?.identifier ?? "DE") }
+    /// Who has what was typed.
+    private var owner: Person? { identity.flatMap { model.graph.person(model.graph.owner(of: $0)) } }
 
     private func load() {
         name = person.name
@@ -267,7 +297,7 @@ struct DetailsEditor: View {
         let newBirthday = hasBirthday ? Birthday(year: knowsYear ? parts.year : nil, month: parts.month ?? 1, day: parts.day ?? 1) : nil
         model.perform {
             try model.store.edit(person.id) { draft in
-                if name != person.name { draft.set(Field.name, name) }
+                if trimmedName != person.name { draft.set(Field.name, trimmedName) }
                 if organisation != person.organisation ?? "" { draft.set(Field.organisation, organisation) }
                 if jobTitle != person.jobTitle ?? "" { draft.set(Field.jobTitle, jobTitle) }
                 if address != person.address ?? "" { draft.set(Field.address, address) }
@@ -276,8 +306,11 @@ struct DetailsEditor: View {
                 if newBirthday != person.birthday { draft.set(Field.birthday, newBirthday?.text ?? "") }
             }
         }
-        let added = ContactDetails(birthday: newBirthday == person.birthday ? nil : newBirthday, address: address == person.address ?? "" || address.isEmpty ? nil : address)
-        if !added.isEmpty { model.decide(nil, person.name, adding: .init(person: person.id, details: added)) {} }
+        let details = ContactDetails(birthday: newBirthday == person.birthday ? nil : newBirthday, address: address == person.address ?? "" || address.isEmpty ? nil : address)
+        if !details.isEmpty { model.decide(nil, person.name, adding: .init(person: person.id, details: details)) {} }
+        if let identity, owner == nil {
+            model.link(identity, "\(identity.formatted) is \(trimmedName)", adding: .init(person: person.id, details: identity.contactDetails(in: model.graph)))
+        }
     }
 }
 
@@ -290,29 +323,33 @@ struct PersonPicker: View {
     @State private var query = ""
 
     var body: some View {
-        NavigationStack {
-            List(matches) { person in
-                Button {
-                    pick(person.id)
-                    dismiss()
-                } label: {
-                    HStack(spacing: 12) {
-                        Avatar(person, size: 36)
-                        Text(person.name).foregroundStyle(Theme.ink)
-                        Spacer()
-                    }.contentShape(.rect)
-                }.buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.system(size: 26, weight: .bold)).tracking(-0.2).accessibilityAddTraits(.isHeader)
+            SearchField(prompt: "Search people", text: $query)
+            ScrollView {
+                LazyVStack(spacing: 0) { ForEach(matches) { row($0) } }.padding(.vertical, 6).onCard(hasShadow: false)
             }
-            .searchable(text: $query, prompt: "Search people")
-            .navigationTitle(title)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            Button("Cancel") { dismiss() }.buttonStyle(.pill(.plain, fills: true)).keyboardShortcut(.cancelAction)
         }
+        .padding(20)
+        .foregroundStyle(Theme.ink)
+        .background(Theme.page)
         #if os(macOS)
-        .frame(width: 420, height: 480)
+        .frame(width: 440, height: 560)
         #endif
+    }
+
+    private func row(_ person: Person) -> some View {
+        Button {
+            pick(person.id)
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                Avatar(person, size: 36)
+                Text(person.name)
+                Spacer()
+            }.padding(.horizontal, 14).padding(.vertical, 7).contentShape(.rect)
+        }.buttonStyle(.plain)
     }
 
     private var matches: [Person] {

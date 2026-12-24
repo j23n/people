@@ -38,6 +38,20 @@ public struct Identity: Hashable, Sendable, Codable, Comparable, CustomStringCon
         }
     }
 
+    /// Reads a phone number or an email address that someone types. Nil until
+    /// it is a whole one.
+    public init?(typed text: String, region: String) {
+        guard let identity = Identity(text, region: region) else { return nil }
+        switch identity.kind {
+        case .phone: guard PhoneNumbers.standard(identity.value, region: region) != nil else { return nil }
+        case .email:
+            let parts = identity.value.split(separator: "@", omittingEmptySubsequences: false), domain = parts.last?.split(separator: ".", omittingEmptySubsequences: false) ?? []
+            guard parts.count == 2, parts.first?.isEmpty == false, domain.count > 1, domain.allSatisfy({ !$0.isEmpty }), !identity.value.contains(where: \.isWhitespace) else { return nil }
+        default: return nil
+        }
+        self = identity
+    }
+
     public var kind: Kind? { Kind(rawValue: String(key.prefix { $0 != ":" })) }
     public var value: String { String(key.drop { $0 != ":" }.dropFirst()) }
     public var description: String { key }

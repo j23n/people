@@ -110,7 +110,7 @@ struct ReviewCard: View {
         HStack(spacing: 8) {
             Button("Yes") { model.link(identity, to: person, answering: item) }.buttonStyle(.pill(.primary, fills: true))
             Button("No") {
-                model.decide(item, "\(self.name(identity)) isn’t \(person.name)") { try model.store.dismissName(identity) } undo: { try model.store.undismissName(identity) }
+                model.decide(item, "\(self.name(identity)) isn’t \(person.name)", about: identity) { try model.store.dismissName(identity) } undo: { try model.store.undismissName(identity) }
             }.buttonStyle(.pill(.quiet, fills: true))
         }
     }
@@ -130,7 +130,7 @@ struct DecisionList: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let decisions = model.decisions.filter { $0.contact == nil }
+        let decisions = model.standing.filter { $0.contact == nil }
         if !decisions.isEmpty {
             SectionTitle("Recent")
             Card {
@@ -190,7 +190,7 @@ struct ReviewPage: View {
     }
 
     /// The answers about matches that Contacts may want to know about too.
-    private var answered: [AppModel.Decision] { model.decisions.filter { $0.contact != nil && $0.item != nil } }
+    private var answered: [AppModel.Decision] { model.standing.filter { $0.contact != nil && $0.item != nil } }
 
     @ViewBuilder private var matches: some View {
         if !model.matches.isEmpty || !answered.isEmpty {
@@ -219,7 +219,7 @@ struct ReviewPage: View {
     }
 
     private var entries: [Entry] {
-        let answered = model.decisions.compactMap { decision in decision.contact == nil ? nil : decision.addition?.identity.map { Entry.answered(decision, $0) } }
+        let answered = model.standing.compactMap { decision in decision.contact == nil ? nil : decision.addition?.identity.map { Entry.answered(decision, $0) } }
         let done = Set(answered.map(\.id))
         let open = model.unnamed.compactMap { person -> Entry? in
             guard case let .unnamed(identity) = person.id, !done.contains(identity.key) else { return nil }
@@ -306,7 +306,7 @@ private struct NamingForm: View {
         var added: EntityID?
         model.perform { added = try store.addPerson(named: name, identities: [identity]) }
         guard let added else { return }
-        model.decide(nil, "\(label) is \(name)", adding: addition(to: added), answer: answer) {} undo: {
+        model.decide(nil, "\(label) is \(name)", about: identity, adding: addition(to: added), answer: answer) {} undo: {
             try store.link(identity, to: nil)
             try store.delete(added)
         }
@@ -320,7 +320,7 @@ private struct NamingForm: View {
 
     private func ignore() {
         let store = model.store, identity = identity
-        model.decide(nil, "Ignored \(label)") { try store.ignore(identity) } undo: { try store.unignore(identity) }
+        model.decide(nil, "Ignored \(label)", about: identity) { try store.ignore(identity) } undo: { try store.unignore(identity) }
         onIgnored()
     }
 }

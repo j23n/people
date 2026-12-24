@@ -23,22 +23,22 @@ struct SignalSection: View {
             let title = account.number.map { Identity(.phone, $0).formatted } ?? "Signal"
             switch signal.need {
             case let .link(since):
-                AccountRow(symbol: Self.symbol, title: title, detail: since.map { "Unlinked on \(model.phrases.long($0))" } ?? "Unlinked", needsYou: true) {
+                AccountRow(channel: .signal, title: title, detail: since.map { "Unlinked on \(model.phrases.long($0))" } ?? "Unlinked", needsYou: true) {
                     Button("Link again") { open(.link) }.buttonStyle(.pill())
                 }
             case .install:
-                AccountRow(symbol: Self.symbol, title: title, detail: "signal-cli isn’t installed", needsYou: true) {
+                AccountRow(channel: .signal, title: title, detail: "signal-cli isn’t installed", needsYou: true) {
                     Button("Install") { open(.install) }.buttonStyle(.pill())
                 }
             case let .upgrade(isRefused):
-                AccountRow(symbol: Self.symbol, title: title, detail: isRefused ? "signal-cli is too old" : "signal-cli needs an update soon", needsYou: true) {
+                AccountRow(channel: .signal, title: title, detail: isRefused ? "signal-cli is too old" : "signal-cli needs an update soon", needsYou: true) {
                     Button("Update") { open(.upgrade) }.buttonStyle(.pill())
                 }
             case nil:
                 connected(title).onTapGesture { open(.details) }.accessibilityAction(named: "Details") { open(.details) }
             }
         } else {
-            AccountRow(symbol: Self.symbol, title: "Signal", detail: "Not connected") {
+            AccountRow(channel: .signal, title: "Signal", detail: "Not connected") {
                 Button("Connect") { open(signal.isInstalled ? .link : .install) }.buttonStyle(.pill(.quiet))
             }
         }
@@ -47,15 +47,13 @@ struct SignalSection: View {
     @ViewBuilder private func connected(_ title: String) -> some View {
         switch signal.status {
         case .idle:
-            AccountRow(symbol: Self.symbol, title: title, detail: "\(signal.summary.count.formatted()) message\(signal.summary.count == 1 ? "" : "s")", opens: true) { Connected() }
+            AccountRow(channel: .signal, title: title, detail: "\(signal.summary.count.formatted()) message\(signal.summary.count == 1 ? "" : "s")", opens: true) { Connected() }
         case let .reading(new):
-            AccountRow(symbol: Self.symbol, title: title, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…", opens: true) {}
+            AccountRow(channel: .signal, title: title, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…", opens: true) {}
         case let .problem(text):
-            AccountRow(symbol: Self.symbol, title: title, detail: "\(text). \(model.lastUpdated(signal.summary.updatedAt))", opens: true) {}
+            AccountRow(channel: .signal, title: title, detail: "\(text). \(model.lastUpdated(signal.summary.updatedAt))", opens: true) {}
         }
     }
-
-    private static let symbol = "bubble.left.circle"
 }
 
 /// The pages behind it.

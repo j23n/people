@@ -19,14 +19,14 @@ struct LinkedInSection: View {
         if let summary = model.linkedIn.summary {
             let title = summary.name ?? "LinkedIn"
             if summary.needsToken {
-                AccountRow(symbol: Self.symbol, title: title, detail: "Needs a new token", needsYou: true) {
+                AccountRow(channel: .linkedin, title: title, detail: "Needs a new token", needsYou: true) {
                     Button("Connect again") { open(.renew) }.buttonStyle(.pill())
                 }
             } else {
                 connected(title, summary).onTapGesture { open(.details) }.accessibilityAction(named: "Details") { open(.details) }
             }
         } else {
-            AccountRow(symbol: Self.symbol, title: "LinkedIn", detail: "Not connected") {
+            AccountRow(channel: .linkedin, title: "LinkedIn", detail: "Not connected") {
                 Button("Connect") { open(.connect) }.buttonStyle(.pill(.quiet))
             }
         }
@@ -35,17 +35,15 @@ struct LinkedInSection: View {
     @ViewBuilder private func connected(_ title: String, _ summary: LinkedInSummary) -> some View {
         switch model.linkedIn.status {
         case .idle where summary.isPreparing:
-            AccountRow(symbol: Self.symbol, title: title, detail: "LinkedIn is preparing your data", opens: true) {}
+            AccountRow(channel: .linkedin, title: title, detail: "LinkedIn is preparing your data", opens: true) {}
         case .idle:
-            AccountRow(symbol: Self.symbol, title: title, detail: "\(summary.messages.formatted()) message\(summary.messages == 1 ? "" : "s")", opens: true) { Connected() }
+            AccountRow(channel: .linkedin, title: title, detail: "\(summary.messages.formatted()) message\(summary.messages == 1 ? "" : "s")", opens: true) { Connected() }
         case let .reading(new):
-            AccountRow(symbol: Self.symbol, title: title, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…", opens: true) {}
+            AccountRow(channel: .linkedin, title: title, detail: new > 0 ? "Updating, \(new.formatted()) new" : "Updating…", opens: true) {}
         case let .problem(text):
-            AccountRow(symbol: Self.symbol, title: title, detail: "\(text). \(model.lastUpdated(summary.updatedAt))", opens: true) {}
+            AccountRow(channel: .linkedin, title: title, detail: "\(text). \(model.lastUpdated(summary.updatedAt))", opens: true) {}
         }
     }
-
-    private static let symbol = "person.crop.square"
 }
 
 /// The pages behind it.

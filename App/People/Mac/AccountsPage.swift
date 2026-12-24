@@ -62,7 +62,9 @@ struct AccountsPage: View {
 
 /// One account. It turns yellow when it needs the person.
 struct AccountRow<Action: View>: View {
-    let symbol: String
+    var symbol = ""
+    /// Shows the app's own sign, not a symbol.
+    var channel: Channel?
     let title: String
     let detail: String
     var needsYou = false
@@ -72,7 +74,7 @@ struct AccountRow<Action: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 17, weight: .medium))
+            Group { if let channel { ChannelIcon(channel: channel, size: 17) } else { Image(systemName: symbol).font(.system(size: 17, weight: .medium)) } }
                 .foregroundStyle(needsYou ? Hue.yellow.ink : Hue.plum.ink)
                 .frame(width: 42, height: 42)
                 .background(needsYou ? Hue.yellow.mid : Hue.plum.tint, in: .rect(cornerRadius: 14))

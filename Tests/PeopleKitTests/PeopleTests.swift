@@ -19,6 +19,14 @@ struct IdentityTests {
         #expect(Identity("  ", region: "DE") == nil)
     }
 
+    @Test func readsWhatSomeoneTypes() {
+        #expect(Identity(typed: " 0171 2345678 ", region: "DE") == phone("0171 2345678"))
+        #expect(Identity(typed: "Mara@Example.com", region: "DE") == Identity(.email, "mara@example.com"))
+        for text in ["", "1", "Mara", "mara@", "mara@example", "mara@example.", "@example.com", "mara lind@example.com", "a@b@example.com"] {
+            #expect(Identity(typed: text, region: "DE") == nil, "\(text)")
+        }
+    }
+
     @Test func birthdaysWithAndWithoutYear() {
         #expect(Birthday("--02-14") == Birthday(month: 2, day: 14))
         #expect(Birthday("1986-12-23")?.text == "1986-12-23")

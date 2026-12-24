@@ -75,7 +75,7 @@ public enum Reaching {
         var options: [Option] = []
         let phones = person.identities(.phone)
         options += phones.compactMap { phone in URL(string: "tel:\(phone.value)").map { .init(channel: .phone, identity: phone, url: $0) } }
-        if let address = phones.first { $0.value.hasPrefix("+") } ?? person.identities(.email).first {
+        if let address = phones.first(where: { $0.value.hasPrefix("+") }) ?? person.identities(.email).first {
             if let url = URL(string: "facetime://\(address.value)") { options.append(.init(channel: .facetime, identity: address, url: url)) }
             if let url = URL(string: "facetime-audio://\(address.value)") { options.append(.init(channel: .facetimeAudio, identity: address, url: url)) }
         }
