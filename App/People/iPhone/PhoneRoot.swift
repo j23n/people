@@ -94,6 +94,7 @@ private struct Pages<Content: View>: View {
         #if DEBUG
         .onAppear {
             navigator.event = UserDefaults.standard.string(forKey: "event").map(OpenedEvent.init)
+            if navigator.path.isEmpty, UserDefaults.standard.bool(forKey: "review") { navigator.open(.review) }
             guard navigator.path.isEmpty, let name = UserDefaults.standard.string(forKey: "person") else { return }
             let person = PersonSummary.Subject.person(EntityID(.person, name))
             navigator.open(.subject(person))

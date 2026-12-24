@@ -51,6 +51,8 @@ screens=(
   "people|-tab people"
   "person|-tab people -person owen-10"
   "person-note|-tab people -person owen-10 -note YES"
+  "person-page|-tab today -person owen-10"
+  "to-review|-tab people -review YES"
   "everything|-tab people -person owen-10 -history YES"
   "log|-tab log"
   "log-interaction|-tab log -adding YES"
