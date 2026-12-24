@@ -50,18 +50,17 @@ It needs Full Disk Access for the terminal you run it from: System Settings › 
 
 ## Run it for real
 
-Create `App/Config/Local.xcconfig`, which git ignores:
+The app is signed with the team in `J23N_TEAM`, the ten characters under Membership on developer.apple.com. Put `export J23N_TEAM=ABCDE12345` in your shell's profile once, and `xcodegen` uses it in every new clone.
+
+The bundle ID `com.j23n.people` belongs to the author's team. With another team, create `App/Config/Local.xcconfig`, which git ignores, with an ID of your own:
 
 ```
-DEVELOPMENT_TEAM = ABCDE12345
 PEOPLE_BUNDLE_ID = com.example.people
-PEOPLE_CLOUD = YES
 ```
 
-- `DEVELOPMENT_TEAM` is the ten characters under Membership on developer.apple.com. `make signing TEAM=ABCDE12345` sets it too, and wins over this file.
-- `PEOPLE_CLOUD = YES` turns on sync through your own iCloud. It needs a paid developer account. Leave it out and everything else works on one device.
+Sync goes through your own iCloud and needs a paid developer account. Let Xcode create the container under Signing & Capabilities the first time. Without a paid account, add `PEOPLE_CLOUD = NO` to that file, and everything else works on one device.
 
-With iCloud on, let Xcode create the container under Signing & Capabilities the first time.
+Then:
 
 1. Run the app on the Mac, allow Contacts and Calendar, then turn on Full Disk Access for it and reopen it.
 2. Open Sync, save the recovery code on paper, and start syncing.
