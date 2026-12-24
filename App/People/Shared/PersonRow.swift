@@ -28,14 +28,17 @@ struct PersonRow: View {
                         Text(person.name).fontWeight(.semibold)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Text(ago).frame(width: 110, alignment: .leading)
-                    Text(headline).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(headline).foregroundStyle(Theme.muted)
+                        // Up to the first icon.
+                        .padding(.trailing, -WayIcons.width * CGFloat(max(0, WayIcons.most - ways.count)))
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.system(size: 14)).lineLimit(1)
                 .contentShape(.rect)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }.buttonStyle(.plain)
-            WayIcons(name: person.name, ways: ways).frame(width: WayIcons.width * 6, alignment: .trailing)
+            WayIcons(name: person.name, ways: ways).frame(width: WayIcons.width * CGFloat(WayIcons.most), alignment: .trailing)
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .background(isSelected ? Theme.hue(person).tint : .clear, in: .rect(cornerRadius: 18))
@@ -76,6 +79,8 @@ struct WayIcons: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
 
+    /// The rows in a list keep room for this many.
+    static let most = 6
     /// The circles are smaller than what can be tapped.
     static var width: CGFloat { AppModel.isMac ? 30 : 42 }
     static var height: CGFloat { AppModel.isMac ? 32 : 42 }
