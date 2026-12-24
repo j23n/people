@@ -38,7 +38,7 @@ struct UnreadableCopyTests {
         let again = try TestDevice("Mac", objects, clock: clock, store: mac.store, folder: mac.folder), code = RecoveryCode()
         #expect(try again.shown() == shown)
         try await again.sync.start(savedCode: code)
-        try await again.sync.sync()
+        try await again.sync.syncWithFiles()
         let iphone = try TestDevice("iPhone", objects, clock: clock)
         try await again.add(iphone)
         #expect(try iphone.shown() == again.shown())

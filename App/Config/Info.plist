@@ -9,11 +9,13 @@
 	<key>NSContactsUsageDescription</key>
 	<string>Shows the names, numbers and birthdays from your contacts, and saves people there when you ask.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Unlocks People.</string>
+	<string>Unlocks People, and confirms changes to your devices and your recovery code.</string>
 	<key>PeopleCloud</key>
 	<string>$(PEOPLE_CLOUD)</string>
 	<key>PeopleCloudContainer</key>
 	<string>$(PEOPLE_CLOUD_CONTAINER)</string>
+	<key>PeopleSyncFolder</key>
+	<string>$(PEOPLE_SYNC_FOLDER)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

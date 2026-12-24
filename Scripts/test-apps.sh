@@ -3,6 +3,8 @@
 # "People Test" and finds a simulator. The test apps have their own bundle ID,
 # and so their own database and keys: the People app you use isn't touched.
 id=dev.people.synctest
+# What they sync through in place of iCloud.
+store=/Users/Shared/PeopleSyncTest/$id
 mac=build/Build/Products/Debug/People.app
 mobile=build/Build/Products/Debug-iphonesimulator/People.app
 
@@ -10,7 +12,7 @@ mobile=build/Build/Products/Debug-iphonesimulator/People.app
 build_test_apps() {
   local platform plist
   # Signed for this Mac only. Without a signature the simulator has no Keychain.
-  Scripts/build.sh "$1" Debug CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PEOPLE_BUNDLE_ID=$id PEOPLE_CLOUD=NO INFOPLIST_KEY_CFBundleDisplayName="People Test"
+  Scripts/build.sh "$1" Debug CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PEOPLE_BUNDLE_ID=$id PEOPLE_CLOUD=NO PEOPLE_SYNC_FOLDER="$store" INFOPLIST_KEY_CFBundleDisplayName="People Test"
   # A People app that wasn't built here must not be opened or changed.
   for platform in $1; do
     [ "$platform" = Mac ] && plist=$mac/Contents/Info.plist || plist=$mobile/Info.plist

@@ -7,7 +7,6 @@ struct MacRoot: View {
     @Environment(AppModel.self) private var model
     @State private var navigator = Navigator()
     @State private var columns = NavigationSplitViewVisibility.automatic
-    @State private var isColoured = false
     /// How wide a list and the person beside it are together.
     @State private var pageWidth: CGFloat = 0
 
@@ -47,11 +46,10 @@ struct MacRoot: View {
             // there.
             .ignoresSafeArea(edges: columns == .detailOnly ? [] : .top)
             // There, it also needs its background, or a scrolled page would run
-            // under the buttons. On a coloured page it would be a white strip.
-            .toolbarBackgroundVisibility(columns == .detailOnly && !isColoured ? .automatic : .hidden, for: .windowToolbar)
+            // under the buttons.
+            .toolbarBackgroundVisibility(columns == .detailOnly ? .automatic : .hidden, for: .windowToolbar)
             // Beside a person, it would be white.
             .toolbarBackground(Theme.page, for: .windowToolbar)
-            .onPreferenceChange(IsColouredPage.self) { [$isColoured] in $isColoured.wrappedValue = $0 }
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
         .environment(navigator)

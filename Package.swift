@@ -25,7 +25,7 @@ let package = Package(
         .executable(name: "people-scan", targets: ["people-scan"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/j23n/synckit.git", revision: "04494dac7281b1d5b22905a7eb9eae231235ac95"),
+        .package(url: "https://github.com/j23n/synckit.git", revision: "a2805801f7d4e8b91406e2389040cc407607207f"),
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.4.0"),
         .package(url: "https://github.com/automerge/automerge-swift.git", exact: "0.7.2"),
         .package(url: "https://github.com/sqlcipher/SQLCipher.swift.git", from: "4.22.0"),
@@ -39,6 +39,7 @@ let package = Package(
             name: "PeopleKit",
             dependencies: [
                 .product(name: "SyncKit", package: "synckit"),
+                .product(name: "SyncKitUI", package: "synckit"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "Automerge", package: "automerge-swift"),
                 .product(name: "SQLCipher", package: "SQLCipher.swift", condition: .when(platforms: apple)),

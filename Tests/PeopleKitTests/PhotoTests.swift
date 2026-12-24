@@ -136,7 +136,7 @@ struct PhotoTests {
         #expect(try iphone.photos.all() == mac.photos.all())
 
         let before = await vault.objects.all
-        for device in [vault.mac, vault.iphone] { try await device.sync.sync() }
+        for device in [vault.mac, vault.iphone] { try await device.sync.syncWithFiles() }
         #expect(await vault.objects.all == before, "a quiet sync sends nothing")
 
         // Another picture, and one less.

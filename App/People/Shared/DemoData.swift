@@ -34,11 +34,13 @@ enum DemoData {
 
         let synced = date(2026, 12, 22, 10, 2), isMac = AppModel.isMac, objects = FolderObjectStore(folder: folder.appending(path: "store"))
         func sync(_ store: PeopleStore, _ name: String) throws -> PeopleSync {
-            try PeopleSync(store: store, folder: folder.appending(path: name), objects: objects, secrets: DemoSecrets(), deviceName: name, deviceKind: name.lowercased(),
+            try PeopleSync(store: store, folder: folder.appending(path: name), place: .other(objects), secrets: DemoSecrets(), deviceName: name, deviceKind: name.lowercased(),
                            usesEnclave: false, clock: { synced })
         }
         let mine = try sync(here, AppModel.device), others = try sync(other, isMac ? "iPhone" : "Mac")
-        let model = AppModel(store: here, sync: mine, pretendContacts: contacts(), isDemo: true)
+        let suite = "demo", defaults = UserDefaults(suiteName: suite) ?? .standard
+        defaults.removePersistentDomain(forName: suite)
+        let model = AppModel(store: here, sync: mine, defaults: defaults, pretendContacts: contacts(), isDemo: true)
         Task {
             do {
                 try await disagree(here, mine, other, others)
@@ -169,14 +171,14 @@ enum DemoData {
     /// Adds the other device, and has both edit what neither knew about.
     private static func disagree(_ here: PeopleStore, _ mine: PeopleSync, _ other: PeopleStore, _ others: PeopleSync) async throws {
         try await mine.start(savedCode: RecoveryCode())
-        let code = PairingCode(), offered = date(2026, 12, 22, 10, 2)
+        let code = PairingCode(app: PeopleSync.app.id), offered = date(2026, 12, 22, 10, 2)
         try await others.requestToJoin(with: code, keepingWhatIsHere: false)
         _ = try await others.continueJoining(with: code)
-        _ = try await mine.joinRequest(for: code, offeredAt: offered)
+        _ = try await mine.engine.joinRequest(for: code, offeredAt: offered)
         _ = try await others.continueJoining(with: code)
-        guard let request = try await mine.joinRequest(for: code, offeredAt: offered) else { return }
-        try await mine.approve(request, for: code, offeredAt: offered)
-        try await others.confirmJoining(with: code)
+        guard let request = try await mine.engine.joinRequest(for: code, offeredAt: offered) else { return }
+        try await mine.engine.approve(request, for: code, offeredAt: offered)
+        try await others.engine.confirmJoining(with: code)
         _ = try await others.continueJoining(with: code)
         for device in [others, mine, others] { try await device.sync() }
 

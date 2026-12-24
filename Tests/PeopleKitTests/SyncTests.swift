@@ -20,7 +20,7 @@ struct SyncTests {
         let vault = try await TestVault(), mac = vault.mac.store
         await vault.objects.setFailAfter(0)
         let hanna = try mac.addPerson(named: "Hanna Virtanen")
-        await #expect(throws: (any Error).self) { try await vault.mac.sync.sync() }
+        await #expect(throws: (any Error).self) { try await vault.mac.sync.syncWithFiles() }
         #expect(try mac.entities.waitingEdits == 1)
         await vault.objects.setFailAfter(nil)
         try await vault.exchange()
@@ -68,7 +68,7 @@ struct SyncTests {
         try await vault.exchange()
         try iphone.setNote(note, text: "Very allergic to nuts.")
         try iphone.edit(hanna) { $0.set(Field.address, "8 Mill Lane") }
-        try await vault.iphone.sync.sync()
+        try await vault.iphone.sync.syncWithFiles()
         // SyncKit has the other device's edit before this one's.
         try mac.setNote(note, text: "Allergic to nuts. Moving to Turku.")
         try mac.edit(hanna) { $0.set(Field.howMet, "Hiking group") }
@@ -85,7 +85,7 @@ struct SyncTests {
         let hanna = try mac.addPerson(named: "Hanna Virtanen"), note = try mac.addNote("Allergic to nuts.", about: hanna)
         try await vault.exchange()
         try iphone.delete(note)
-        try await vault.iphone.sync.sync()
+        try await vault.iphone.sync.syncWithFiles()
         try mac.setNote(note, text: "Too late.")
         let other = try mac.addNote("Another", about: hanna)
         try await vault.mac.sync.engine.sync()
@@ -212,9 +212,9 @@ struct SyncTests {
             case 11: try await device.sync.handOver()
             case 12:
                 await vault.objects.setFailAfter(Int.random(in: 0..<20, using: &random))
-                _ = try? await device.sync.sync()
+                _ = try? await device.sync.syncWithFiles()
                 await vault.objects.setFailAfter(nil)
-            default: try await device.sync.sync()
+            default: try await device.sync.syncWithFiles()
             }
             if step == 80 {
                 // Lose one while others still have its edits in different states.

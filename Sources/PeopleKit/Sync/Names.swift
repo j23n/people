@@ -1,4 +1,5 @@
 import SyncKit
+import SyncKitUI
 
 // What the app uses of SyncKit. It imports only PeopleKit, because both have an
 // `EntityID`.
@@ -6,16 +7,29 @@ import SyncKit
 public typealias SecretStore = SyncKit.SecretStore
 public typealias RecoveryCode = SyncKit.RecoveryCode
 public typealias PairingCode = SyncKit.PairingCode
-public typealias JoinRequest = SyncKit.JoinRequest
 public typealias SyncDevice = SyncKit.SyncDevice
 public typealias SyncReport = SyncKit.SyncReport
 public typealias SyncError = SyncKit.SyncError
 public typealias ObjectStoreError = SyncKit.ObjectStoreError
 public typealias SyncPhase = SyncKit.SyncEngine.Phase
 public typealias JoinProgress = SyncKit.JoinProgress
-public typealias KeyringSide = SyncKit.KeyringSide
 public typealias ObjectStore = SyncKit.ObjectStore
 public typealias FolderObjectStore = SyncKit.FolderObjectStore
 public typealias CloudKitObjectStore = SyncKit.CloudKitObjectStore
-public typealias CloudDataCleared = SyncKit.CloudDataCleared
-public typealias CloudAccountChanged = SyncKit.CloudAccountChanged
+public typealias SyncModel = SyncKitUI.SyncModel
+public typealias SyncText = SyncKitUI.SyncText
+public typealias SyncAppInfo = SyncKitUI.SyncAppInfo
+
+#if canImport(Security)
+public typealias KeychainSecretStore = SyncKit.KeychainSecretStore
+#endif
+
+#if canImport(SwiftUI)
+public typealias SyncView = SyncKitUI.SyncView
+public typealias SyncWelcomeView = SyncKitUI.SyncWelcomeView
+public typealias SyncOfferView = SyncKitUI.SyncOfferView
+public typealias SyncProgressView = SyncKitUI.SyncProgressView
+#if DEBUG
+public typealias SyncPicture = SyncKitUI.SyncPicture
+#endif
+#endif

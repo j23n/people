@@ -9,6 +9,10 @@ PEOPLE_BUNDLE_ID = com.j23n.people
 PEOPLE_CLOUD = YES
 PEOPLE_CLOUD_CONTAINER = iCloud.$(PEOPLE_BUNDLE_ID)
 
+// A folder that Debug builds sync through in place of iCloud. Only
+// Scripts/test-apps.sh sets it.
+PEOPLE_SYNC_FOLDER =
+
 PRODUCT_BUNDLE_IDENTIFIER = $(PEOPLE_BUNDLE_ID)
 CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = App/Config/Mac-cloud-$(PEOPLE_CLOUD).entitlements
 CODE_SIGN_ENTITLEMENTS[sdk=iphone*] = App/Config/iPhone-cloud-$(PEOPLE_CLOUD).entitlements

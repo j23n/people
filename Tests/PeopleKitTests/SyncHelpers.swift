@@ -68,7 +68,7 @@ final class TestDevice: Sendable {
         sync = PeopleSync(store: self.store, engine: try SyncKit.SyncEngine(
             app: PeopleSync.app, folder: self.folder, store: objects, secrets: secrets, deviceName: name, deviceKind: name.lowercased(),
             // Many tests at once would wait for the one slow chip.
-            usesEnclave: false, clock: { clock.now }), clock: { clock.now })
+            usesEnclave: false, clock: { clock.now }), place: .other(objects), clock: { clock.now })
     }
 
     deinit { try? FileManager.default.removeItem(at: folder) }
@@ -76,7 +76,7 @@ final class TestDevice: Sendable {
     var id: String { get async { await sync.engine.devices().first(where: \.isThisDevice)?.id ?? "" } }
 
     /// Lets a new device in.
-    func add(_ new: TestDevice) async throws {
+    func add(_ new: TestDevice, withFiles: Bool = true) async throws {
         let code = PairingCode(app: PeopleSync.app.id), offered = clock.now
         try await new.sync.handOver()
         try await new.sync.engine.requestToJoin(with: code, keepingEdits: true)
@@ -87,7 +87,7 @@ final class TestDevice: Sendable {
         try await sync.engine.approve(request, for: code, offeredAt: offered)
         try await new.sync.engine.confirmJoining(with: code)
         #expect(try await new.sync.engine.continueJoining(with: code) == .joined)
-        try await new.sync.sync()
+        if withFiles { try await new.sync.syncWithFiles() } else { try await new.sync.sync() }
     }
 
     /// Everything the person can edit, as it shows here.
@@ -113,7 +113,7 @@ struct TestVault {
     func exchange(_ devices: [TestDevice]? = nil, rounds: Int = 2) async throws {
         for _ in 0..<rounds {
             clock.advance(60)
-            for device in devices ?? [mac, iphone] { try await device.sync.sync() }
+            for device in devices ?? [mac, iphone] { try await device.sync.syncWithFiles() }
         }
     }
 
@@ -132,6 +132,16 @@ struct SeededGenerator: RandomNumberGenerator {
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
+    }
+}
+
+extension PeopleSync {
+    /// Syncs as the shared screens do: the edits, then the history and photos.
+    @discardableResult
+    func syncWithFiles() async throws -> SyncReport {
+        let report = try await sync()
+        try await transfer()
+        return report
     }
 }
 

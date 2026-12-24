@@ -111,11 +111,15 @@ struct InterruptionTests {
                 try installed[place].reopen(vault)
             case 12:
                 await vault.objects.setFailAfter(Int.random(in: 0..<30, using: &random))
-                _ = try? await device.sync.sync()
+                _ = try? await device.sync.syncWithFiles()
                 await vault.objects.setFailAfter(nil)
                 try installed[place].reopen(vault)
             default:
+                // The files go on while the edits sync.
+                async let files: Void = device.sync.transfer()
                 try await device.sync.sync()
+                try await files
+                try await device.sync.syncWithFiles()
                 guard await device.sync.engine.phase == .on, try await !device.sync.engine.hasUnsentEdits() else { break }
                 safe.formUnion(fresh[place])
                 fresh[place] = []
@@ -129,7 +133,7 @@ struct InterruptionTests {
         // A device that went back may wait a week for what the store doesn't show.
         for _ in 0..<6 {
             vault.clock.advance(2 * 86400)
-            for one in installed { try await one.device.sync.sync() }
+            for one in installed { try await one.device.sync.syncWithFiles() }
         }
 
         let shown = try installed.map { try $0.device.shown() }
