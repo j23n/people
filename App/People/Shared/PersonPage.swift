@@ -31,7 +31,7 @@ struct PersonPage: View {
                 }
                 #endif
         } else {
-            ContentUnavailableView("Person not found", systemImage: "person")
+            MissingPerson().id(id)
         }
     }
 
@@ -682,5 +682,21 @@ private struct RowButton: ButtonStyle {
         configuration.label.font(.system(size: Theme.text)).foregroundStyle(configuration.role == .destructive ? Theme.danger : Theme.ink)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(11))
             .contentShape(.rect).opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// Says that someone is gone. Waits a moment first, because someone who was
+/// just added is read from the database after their page opens.
+private struct MissingPerson: View {
+    @State private var isGone = false
+
+    var body: some View {
+        ContentUnavailableView("Person not found", systemImage: "person")
+            .opacity(isGone ? 1 : 0)
+            .accessibilityHidden(!isGone)
+            .task {
+                try? await Task.sleep(for: .seconds(2))
+                isGone = !Task.isCancelled
+            }
     }
 }
