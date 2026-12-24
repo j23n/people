@@ -62,9 +62,9 @@ Sync goes through your own iCloud and needs a paid developer account. Let Xcode 
 
 Then:
 
-1. Run the app on the Mac, allow Contacts and Calendar, then turn on Full Disk Access for it and reopen it.
-2. Open Sync, save the recovery code on paper, and start syncing.
-3. On the Mac, choose Add a device. Run the app on the iPhone or iPad, choose Scan a code, and check that both show the same number.
+1. Run the app on the Mac, choose Get Started, allow Contacts and Calendar, then turn on Full Disk Access for it and reopen it.
+2. Open Sync, choose Turn On Sync, and save the recovery code on paper.
+3. On the Mac, choose Add a Device. Run the app on the iPhone or iPad, choose Join Another Device, scan the code, and check that both show the same number.
 
 To try sync without a paid account and without touching your own data, run `Scripts/try-sync.sh`. It opens a test version of the Mac app and one in an iPhone simulator, which exchange encrypted files through `/Users/Shared/PeopleSyncTest`. With `--ipad` it opens an iPad instead of the iPhone.
 

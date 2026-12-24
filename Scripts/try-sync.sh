@@ -9,7 +9,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source Scripts/test-apps.sh
-store=/Users/Shared/PeopleSyncTest/$id
 fresh=no device=iPhone
 for option in "$@"; do
   case $option in
@@ -34,5 +33,5 @@ xcrun simctl install "$target" "$mobile"
 xcrun simctl launch --terminate-running-process "$target" $id > /dev/null
 show_simulators
 open -n "$PWD/$mac"
-echo "Both are open. Turn sync on in the Mac app under Sync, then choose Add a device there."
-echo "The simulator has no camera, so type the code on the $device."
+echo "Both are open. On the Mac, choose Get Started, then Sync, Turn On Sync and Add a Device."
+echo "On the $device, choose Join Another Device. The simulator has no camera, so type the code there."

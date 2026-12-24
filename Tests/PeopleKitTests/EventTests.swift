@@ -190,7 +190,7 @@ struct EventTests {
         // The answer arrives before the events.
         try await vault.mac.sync.handOver()
         try await vault.mac.sync.engine.sync()
-        try await vault.iphone.sync.sync()
+        try await vault.iphone.sync.syncWithFiles()
         #expect(try log(phone).isEmpty)
         try await vault.exchange()
         #expect(try log(phone) == ["Mara Lindqvist: Choir"])

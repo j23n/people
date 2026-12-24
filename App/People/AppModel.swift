@@ -6,31 +6,18 @@ import SwiftUI
 /// What the screens show, kept up to date with the store.
 @Observable
 final class AppModel {
-    enum SyncStatus: Equatable {
-        /// This build has no iCloud access and no test folder.
-        case unavailable
-        case checking
-        /// No device in this account has sync yet.
-        case off
-        /// Another device has it, and this one can join.
-        case found
-        case on
-        case offline(String)
-        case problem(String)
-        /// Someone deleted the app's data in iCloud's settings.
-        case cleared
-        /// Someone signed in to another iCloud account on this device.
-        case accountChanged
-        case removed
-
-        var isJoined: Bool {
-            switch self { case .on, .offline, .problem, .cleared, .accountChanged: true; default: false }
-        }
+    /// What the app opens with.
+    enum Opening {
+        /// Looking whether this device is new.
+        case deciding
+        case welcome
+        case app
     }
 
     let store: PeopleStore
-    let devicesSync: PeopleSync?
-    private let cloud: CloudKitObjectStore?
+    private let devicesSync: PeopleSync
+    /// Runs sync, and has what SyncKit's screens show.
+    let syncModel: SyncModel
     let mail: MailModel
     let contacts: ContactsModel
     #if os(macOS)
@@ -50,7 +37,7 @@ final class AppModel {
     private var allUnnamed: [PersonSummary] = []
     /// Events that are over and still need to hear who was there.
     private(set) var openEvents: [Event] = []
-    private var openReview: [ReviewItem] = []
+    private var openReview: [ReviewItem] = [] { didSet { syncModel.appQuestions = conflicts.count } }
     var review: [ReviewItem] { reopened + openReview.filter { item in !reopened.contains { $0.id == item.id } } }
     /// Conflicts between devices are under Sync, and everything else is under To review.
     var conflicts: [ReviewItem] { review.filter(\.isConflict) }
@@ -62,22 +49,17 @@ final class AppModel {
     }
     var toReview: Int { matches.count + unnamed.count + openEvents.count }
     private(set) var settled: [SettledChange] = []
-    private(set) var waitingEdits = 0
     /// Goes up whenever anything above changes.
     private(set) var revision = 0
 
-    private(set) var syncStatus = SyncStatus.checking
-    private(set) var isSyncing = false
-    /// The devices, and what they have to ask.
+    private(set) var opening = Opening.deciding
+    /// The devices, and which one imports.
     private(set) var overview = SyncOverview()
     /// Whether the app's own sync was on here, before SyncKit.
     private(set) var hadOlderSync = false
     var devices: [SyncDevice] { overview.devices }
-    var history: HistoryProgress { overview.history }
-    var lastSynced: Date? { overview.lastSynced }
-    var recoverySavedAt: Date? { overview.recoveryCodeSavedAt }
     /// What the person has to decide on the sync page.
-    var syncDecisions: Int { conflicts.count + overview.questions.count }
+    var syncDecisions: Int { syncModel.badge }
 
     private(set) var importReport: ImportReport?
     private(set) var importedAt: Date?
@@ -99,13 +81,16 @@ final class AppModel {
 
     private var reloading: Task<Void, Never>?
     private var loadedAt = Date.distantPast
-    private var pendingSync: Task<Void, Never>?
+    private let defaults: UserDefaults
+    /// Set once the first launch's screen was answered, or wasn't needed.
+    private static let hasOpened = "hasOpened"
 
     /// `folder` is where the app keeps its files.
-    init(store: PeopleStore, sync: PeopleSync?, cloud: CloudKitObjectStore? = nil, mail: MailImporter? = nil, linkedIn: LinkedInImporter? = nil, folder: URL? = nil, pretendContacts: PretendContacts? = nil, isDemo: Bool = false) {
+    init(store: PeopleStore, sync: PeopleSync, defaults: UserDefaults, mail: MailImporter? = nil, linkedIn: LinkedInImporter? = nil, folder: URL? = nil, pretendContacts: PretendContacts? = nil, isDemo: Bool = false) {
         self.store = store
         devicesSync = sync
-        self.cloud = cloud
+        syncModel = SyncModel(sync, defaults: defaults)
+        self.defaults = defaults
         self.mail = MailModel(importer: mail)
         contacts = ContactsModel(store: store, folder: folder, pretend: pretendContacts)
         #if os(macOS)
@@ -137,11 +122,8 @@ final class AppModel {
         let store = try PeopleStore(path: database.path, key: secrets.databaseKey(for: database))
         let syncFolder = folder.appending(path: "sync")
         if withoutSyncCopy { try PeopleSync.setCopyAside(store, folder: syncFolder) }
-        let cloud = cloudObjects(folder: syncFolder, secrets: secrets)
-        let sync = try (cloud.map { $0 as any ObjectStore } ?? testObjects).map { objects in
-            try PeopleSync(store: store, folder: syncFolder, objects: objects, secrets: secrets, deviceName: deviceName, deviceKind: device.lowercased())
-        }
-        return AppModel(store: store, sync: sync, cloud: cloud, mail: try MailImporter(store: store, secrets: secrets), linkedIn: try LinkedInImporter(store: store, secrets: secrets), folder: folder)
+        let sync = try PeopleSync(store: store, folder: syncFolder, place: place(folder: syncFolder, secrets: secrets), secrets: secrets, deviceName: deviceName, deviceKind: device.lowercased())
+        return AppModel(store: store, sync: sync, defaults: .standard, mail: try MailImporter(store: store, secrets: secrets), linkedIn: try LinkedInImporter(store: store, secrets: secrets), folder: folder)
     }
 
     /// Copies the database as it was before SyncKit, once. Opening it changes
@@ -161,20 +143,16 @@ final class AppModel {
     }
 
     /// iCloud, where the build has access to it.
-    private static func cloudObjects(folder: URL, secrets: KeychainSecretStore) -> CloudKitObjectStore? {
+    private static func place(folder: URL, secrets: KeychainSecretStore) -> PeopleSync.Place {
         let info = Bundle.main.infoDictionary ?? [:]
-        guard info["PeopleCloud"] as? String == "YES", let container = info["PeopleCloudContainer"] as? String else { return nil }
-        return CloudKitObjectStore(container: container, folder: folder, secrets: secrets)
-    }
-
-    /// Debug builds without iCloud can use a folder both the Mac app and the
-    /// Simulator can reach. Each bundle ID has its own.
-    private static var testObjects: (any ObjectStore)? {
+        if info["PeopleCloud"] as? String == "YES", let container = info["PeopleCloudContainer"] as? String {
+            return .iCloud(CloudKitObjectStore(container: container, folder: folder, secrets: secrets))
+        }
         #if DEBUG && (os(macOS) || targetEnvironment(simulator))
-        FolderObjectStore(folder: URL(filePath: "/Users/Shared/PeopleSyncTest").appending(path: Bundle.main.bundleIdentifier ?? "people"))
-        #else
-        nil
+        // Scripts/test-apps.sh names one that the Mac and the simulators reach.
+        if let path = info["PeopleSyncFolder"] as? String, !path.isEmpty { return .other(FolderObjectStore(folder: URL(filePath: path))) }
         #endif
+        return .nowhere
     }
 
     nonisolated static var isMac: Bool {
@@ -194,11 +172,6 @@ final class AppModel {
         #endif
     }
 
-    /// The SF Symbol for a kind of device.
-    static func symbol(of device: String) -> String {
-        switch device { case "Mac": "laptopcomputer"; case "iPad": "ipad"; default: "iphone" }
-    }
-
     static var deviceName: String {
         #if os(macOS)
         Host.current().localizedName ?? "Mac"
@@ -212,47 +185,67 @@ final class AppModel {
         store.observe { [weak self] in Task { @MainActor [weak self] in self?.storeChanged() } }
         reload()
         guard !isDemo else {
+            opening = .app
             Task { await contacts.refresh() }
             return
         }
         Task { await contacts.follow() }
         AppDelegate.onRemoteChange = { [weak self] in await self?.sync() }
+        Task { await open() }
         Task {
-            await checkSync()
-            try? await cloud?.subscribe()
+            hadOlderSync = (try? await devicesSync.hadOlderSync) ?? false
+            await syncModel.start()
+            try? await devicesSync.place.cloud?.subscribe()
         }
         #if os(macOS)
         NSApplication.shared.registerForRemoteNotifications()
-        Task {
-            await Importer.requestAccess()
-            await contacts.refresh()
-            while !Task.isCancelled { await importNow(); try? await Task.sleep(for: .seconds(15 * 60)) }
-        }
+        // It goes on while the window is closed.
+        syncModel.setActive(true)
         #else
         UIApplication.shared.registerForRemoteNotifications()
         #endif
-        // Notifications can be late or missing, so also look now and then.
         Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 // A new day has other events, birthdays and reminders.
                 if !Calendar.current.isDate(loadedAt, inSameDayAs: now) { reload() }
-                await sync()
+                #if os(iOS)
+                await readSignals()
+                #endif
             }
         }
     }
+
+    /// Shows the first launch's screen on a device that has nothing yet.
+    private func open() async {
+        let isNew = !defaults.bool(forKey: Self.hasOpened) && (try? store.isEmpty) == true
+        if isNew, await devicesSync.phase == .off { opening = .welcome } else { finishOpening() }
+    }
+
+    /// Shows the app, and starts importing.
+    func finishOpening() {
+        guard opening != .app else { return }
+        opening = .app
+        defaults.set(true, forKey: Self.hasOpened)
+        #if os(macOS)
+        Task {
+            await Importer.requestAccess()
+            await contacts.refresh()
+            while !Task.isCancelled { await importNow(); try? await Task.sleep(for: .seconds(15 * 60)) }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    /// Syncs while the app is in front.
+    func setActive(_ isActive: Bool) { if !isDemo { syncModel.setActive(isActive) } }
+    #endif
 
     // MARK: Reading
 
     private func storeChanged() {
         reload()
-        // Send edits soon, but not after every keystroke.
-        guard (try? store.entities.waitingEdits) ?? 0 > 0, syncStatus.isJoined else { return }
-        pendingSync?.cancel()
-        pendingSync = Task {
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { await sync() }
-        }
+        if (try? store.entities.waitingEdits) ?? 0 > 0, syncModel.isOn { syncModel.requestSync() }
     }
 
     private func reload() {
@@ -268,11 +261,12 @@ final class AppModel {
                     let people = try store.people(now: now)
                     return (try store.graph(), people, LetterSection.sections(people), try store.ways(now: now), try store.unnamed(now: now), try store.openEvents(now: now),
                             try store.digest(now: now), try store.agenda(now: now), try store.reviewItems(),
-                            try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)), try store.entities.waitingEdits)
+                            try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)))
                 }.value
-                (graph, people, letters, waysToReach, allUnnamed, openEvents, digest, agenda, openReview, settled, waitingEdits) = result
+                (graph, people, letters, waysToReach, allUnnamed, openEvents, digest, agenda, openReview, settled) = result
                 loadedAt = now
                 revision += 1
+                await refreshDevices()
                 await contacts.compare()
                 #if os(iOS)
                 if !isDemo { DailyReminder.reschedule(store: store) }
@@ -395,7 +389,7 @@ final class AppModel {
 
     private(set) var decisions: [Decision] = []
     /// Questions that were answered and asked again.
-    private var reopened: [ReviewItem] = []
+    private var reopened: [ReviewItem] = [] { didSet { syncModel.appQuestions = conflicts.count } }
 
     /// `adding` is what this gives a person, to save to Contacts as well.
     /// Returns the decision's identifier, unless there is nothing to take back.
@@ -562,7 +556,7 @@ final class AppModel {
     func importNow(isAsked: Bool = false) async {
         guard !isDemo, importedSoFar == nil else { return }
         // Another Mac may be the one that imports.
-        if let devicesSync, (try? await devicesSync.importsHistory) == false { return }
+        if (try? await devicesSync.importsHistory) == false { return }
         importedSoFar = 0
         let importer = Importer(store: store)
         let report = await Task.detached {
@@ -601,177 +595,31 @@ final class AppModel {
 
     // MARK: Syncing
 
-    func checkSync() async {
-        guard let devicesSync else { syncStatus = .unavailable; return }
-        switch await devicesSync.phase {
-        case .on, .catchingUp:
-            syncStatus = .on
-            await refreshSyncDetails()
-            await sync()
-        case .removed:
-            syncStatus = .removed
-            await followAccount()
-        case .off:
-            hadOlderSync = (try? await devicesSync.hadOlderSync) ?? false
-            do { syncStatus = try await vaultExists(devicesSync) ? .found : .off } catch { syncStatus = Self.status(for: error, joined: false) }
-        }
-    }
-
-    /// Whether another device has sync, in the account that is signed in now.
-    /// This device has nothing in the old one, so there's nothing to ask.
-    private func vaultExists(_ sync: PeopleSync) async throws -> Bool {
-        do { return try await sync.vaultExists() } catch is CloudAccountChanged {
-            try await startStoreAgain()
-            return try await sync.vaultExists()
-        }
-    }
-
-    /// Notices another account while this device isn't in sync, before the
-    /// person adds it.
-    private func followAccount() async {
-        guard let devicesSync else { return }
-        do { _ = try await devicesSync.vaultExists() } catch is CloudAccountChanged {
-            guard (try? await startStoreAgain()) != nil else { return }
-            if syncStatus == .found { await checkSync() }
-        } catch {}
-    }
-
     func sync() async {
-        guard let devicesSync, !isDemo else { return }
-        switch await devicesSync.phase {
-        case .on, .catchingUp: break
-        case .off, .removed:
-            if syncStatus == .found || syncStatus == .removed { await followAccount() } else if !syncStatus.isJoined { await checkSync() }
-            return
-        }
-        isSyncing = true
-        defer { isSyncing = false }
-        do {
-            let report = try await devicesSync.sync { progress in Task { @MainActor in self.overview.history = progress } }
-            syncStatus = Self.status(for: report)
-        } catch { syncStatus = Self.status(for: error, joined: true) }
-        await refreshSyncDetails()
+        await syncModel.sync()
         #if os(iOS)
         await readSignals()
         #endif
     }
 
-    func refreshSyncDetails() async {
-        guard let devicesSync, let overview = try? await devicesSync.overview() else { return }
-        self.overview = overview
-        waitingEdits = (try? store.entities.waitingEdits) ?? 0
+    func refreshDevices() async {
+        if let overview = try? await devicesSync.overview(), overview != self.overview { self.overview = overview }
     }
 
-    private static func status(for report: SyncReport) -> SyncStatus {
-        if report.needsNewerApp { return status(for: SyncError.needsNewerApp, joined: true) }
-        if report.isLeftOut { return .problem("Another device changed the list of devices at the same moment. If this stays, add this device again.") }
-        return report.rejected.isEmpty ? .on : .problem("Some synced data couldn’t be verified and was skipped.")
-    }
-
-    private static func status(for error: any Error, joined: Bool) -> SyncStatus {
-        switch error {
-        case let ObjectStoreError.unavailable(reason): .offline(reason)
-        case is CloudDataCleared: .cleared
-        case is CloudAccountChanged: .accountChanged
-        case is CancellationError: joined ? .on : .checking
-        case SyncError.removed: .removed
-        case SyncError.keyringStalemate: .problem("Your edits wait on this device")
-        case SyncError.needsNewerApp: .problem("Another device has a newer version of People. Update this one.")
-        default: .problem(explain(error))
+    /// Lets another Mac import from now on.
+    func setImporter(_ device: String) {
+        Task {
+            do { try await devicesSync.makeImporter(device) } catch { problem = SyncText(app: .people).text(for: error) }
+            await refreshDevices()
         }
-    }
-
-    /// Does something with the devices, and shows a message if it fails.
-    /// Returns whether it worked.
-    @discardableResult
-    func manage(_ work: (PeopleSync) async throws -> Void) async -> Bool {
-        guard let devicesSync else { return false }
-        do {
-            try await work(devicesSync)
-            await refreshSyncDetails()
-            return true
-        } catch is CancellationError { return false } catch {
-            problem = Self.explain(error)
-            return false
-        }
-    }
-
-    func turnOnSync(with code: RecoveryCode) async -> Bool {
-        guard let devicesSync else { return false }
-        do {
-            try await devicesSync.start(savedCode: code)
-        } catch SyncError.alreadySetUp {
-            syncStatus = .found
-            return false
-        } catch {
-            // It may be on all the same, and only the first sync failed. The
-            // code counts then.
-            guard await devicesSync.phase == .on else {
-                problem = "Couldn’t start sync. \(Self.explain(error))"
-                return false
-            }
-        }
-        await joined()
-        return true
-    }
-
-    /// Sets sync up again with a new code, because the old one is lost.
-    func startOver(with code: RecoveryCode) async -> Bool {
-        guard await manage({ try await $0.startOver(savedCode: code) }) else { return false }
-        await sync()
-        return true
-    }
-
-    /// Goes on after the app's data was deleted in iCloud's settings, or in the
-    /// account that is signed in now. Everything goes up again.
-    func turnOnAgain() async {
-        await manage { _ in try await startStoreAgain() }
-        await sync()
-    }
-
-    private func startStoreAgain() async throws {
-        guard let cloud else { return }
-        try await cloud.startAgain()
-        // Notifications belong to the data that was deleted, or to the account.
-        try? await cloud.subscribe()
-    }
-
-    static func explain(_ error: any Error) -> String {
-        switch error {
-        case let ObjectStoreError.unavailable(reason): reason + "."
-        case SyncError.wrongCode: "Wrong recovery code."
-        case SyncError.codeExpired: "The code has expired."
-        case SyncError.notSetUp: "No sync data in this iCloud account."
-        case SyncError.untrusted: "The reply didn’t come from your other device."
-        case SyncError.notReady: "This device is still syncing. Try again in a moment."
-        case SyncError.incomplete, SyncError.keyringIncomplete: "iCloud doesn’t show everything yet. Try again in a few minutes."
-        case SyncError.needsNewerApp: "Another device has a newer version of People. Update this one."
-        case SyncError.keyringStalemate: "Your devices disagree. Enter your recovery code under Sync."
-        case SyncError.notOnEverySide: "Your devices changed meanwhile. Enter the code again."
-        case SyncError.unreadableCopy: "The copy that sync keeps on this device can’t be read."
-        case is CloudDataCleared: "People’s data was deleted in iCloud’s settings."
-        case is CloudAccountChanged: "Another iCloud account is signed in on this device."
-        default: "\(error)"
-        }
-    }
-
-    func joined() async {
-        syncStatus = .on
-        await refreshSyncDetails()
-        await sync()
     }
 
     #if DEBUG
     /// Fills in what the demo can't get from a real sync.
     func showDemo(syncedAt: Date) async {
-        await refreshSyncDetails()
-        // Pictures of what sync only asks when something is wrong.
-        if UserDefaults.standard.string(forKey: "sync") == "questions", let other = devices.last {
-            overview.questions = [.removedButThere(id: other.id, name: "Old iPhone"), .disagreement(stopsSync: true), .disagreement(stopsSync: false), .setUpTwice, .codeChanged(syncedAt),
-                                  .quiet(id: other.id, name: "Old iPhone", since: syncedAt.addingTimeInterval(-99 * 86400))]
-        }
-        if UserDefaults.standard.string(forKey: "sync") == "codes" { overview.questions = [.disagreement(stopsSync: false)] }
-        (importedAt, syncStatus) = (syncedAt.addingTimeInterval(-1320), UserDefaults.standard.string(forKey: "sync") == "account" ? .accountChanged : .on)
+        await syncModel.start()
+        await refreshDevices()
+        importedAt = syncedAt.addingTimeInterval(-1320)
     }
     #endif
 }

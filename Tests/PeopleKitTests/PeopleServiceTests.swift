@@ -1,0 +1,136 @@
+import Foundation
+import SyncKit
+import SyncKitUI
+import Testing
+@testable import PeopleKit
+
+/// What the shared screens get from the app.
+@MainActor
+struct PeopleServiceTests {
+    private let owen = phone("0171 2345678")
+
+    private func model(_ sync: PeopleSync) throws -> SyncModel {
+        let name = "PeopleServiceTests-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        return SyncModel(sync, defaults: defaults)
+    }
+
+    @Test func aBuildWithoutICloudOffersNothing() async throws {
+        let store = try makeStore(), folder = FileManager.default.temporaryDirectory.appending(path: "people-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try store.addPerson(named: "Owen Achebe")
+        let sync = try PeopleSync(store: store, folder: folder, place: .nowhere, secrets: MemorySecrets(), deviceName: "Mac", deviceKind: "mac", usesEnclave: false) { Date() }
+        let model = try model(sync)
+        await model.start()
+        #expect(model.hasStarted)
+        #expect(!model.isOn)
+        #expect(!model.offersSync)
+        #expect(model.badge == 0)
+    }
+
+    @Test func syncIsOfferedOnceThereIsSomethingToLose() async throws {
+        let clock = TestClock(), device = try TestDevice("Mac", MemoryObjects(), clock: clock), service = PeopleService(sync: device.sync), model = try model(device.sync)
+        await model.start()
+        #expect(model.foundLibrary == false)
+        #expect(!model.offersSync)
+        #expect(await service.contents() == nil)
+        let id = try device.store.addPerson(named: "Owen Achebe")
+        await model.sync()
+        #expect(model.offersSync)
+        #expect(await service.contents() == SyncContents("1 person"))
+        #expect(await service.joinQuestion() == .addOrRemove(SyncContents("1 person")))
+        try device.store.addPerson(named: "Hanna Virtanen")
+        try device.store.addNote("Moving to Turku in spring.", about: id, on: clock.now)
+        #expect(await service.contents() == SyncContents("2 people and 1 note"))
+
+        try await service.start(savedCode: RecoveryCode(), besidesOthers: false)
+        await model.sync()
+        #expect(model.isOn)
+        #expect(!model.offersSync)
+        #expect(try device.store.entities.waitingEdits == 0)
+        #expect(await service.joinQuestion() == .none)
+    }
+
+    @Test func anEmptyDeviceFindsTheLibrary() async throws {
+        let vault = try await TestVault(), new = try TestDevice("iPad", vault.objects, clock: vault.clock), model = try model(new.sync)
+        await model.start()
+        #expect(model.foundLibrary == true)
+        #expect(model.badge == 0)
+        // It says so under Sync once there's something here.
+        try new.store.addPerson(named: "Owen Achebe")
+        await model.sync()
+        #expect(model.badge == 1)
+    }
+
+    /// The edits don't wait for the history, and its progress shows only the
+    /// first time.
+    @Test func theHistoryComesApartFromTheEdits() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, new = try TestDevice("iPad", vault.objects, clock: vault.clock), service = PeopleService(sync: new.sync)
+        try mac.addPerson(named: "Owen Achebe", identities: [owen])
+        try mac.history.save([text("1", owen, "One", at: date(2026, 12, 1)), text("2", owen, "Two", at: date(2026, 11, 1))])
+        try await vault.exchange()
+        try await vault.mac.add(new, withFiles: false)
+        _ = try await service.sync()
+        #expect(try new.store.people(now: vault.clock.now).count == 1)
+        #expect(try new.store.history.count == 0)
+
+        try await new.sync.listHistory()
+        #expect(await service.transfers().download == SyncProgress(done: 0, total: 2, unit: "months of history"))
+        try await service.transfer()
+        #expect(try new.store.history.count == 2)
+        #expect(await service.transfers() == SyncTransfers())
+
+        try mac.history.save([text("3", owen, "Three", at: date(2026, 12, 3))])
+        try await vault.exchange([vault.mac])
+        _ = try await service.sync()
+        try await new.sync.listHistory()
+        #expect(await service.transfers().download == nil)
+        try await service.transfer()
+        #expect(try new.store.history.count == 3)
+    }
+
+    @Test func editsGoOutWhileFilesAreOnTheirWay() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store
+        for month in 1...12 { try mac.history.save([text("m\(month)", owen, "Text", at: date(2026, month, 1))]) }
+        async let files: Void = vault.mac.sync.transfer()
+        for index in 0..<10 {
+            try mac.addPerson(named: "Person \(index)")
+            try await vault.mac.sync.sync()
+            try await vault.iphone.sync.syncWithFiles()
+        }
+        try await files
+        try await vault.exchange()
+        #expect(try vault.iphone.store.people(now: vault.clock.now).count == 10)
+        #expect(try vault.iphone.store.history.count == 12)
+        #expect(try mac.entities.waitingEdits == 0)
+        try vault.expectSame()
+    }
+
+    /// The app asks about it, and the answer on one device is enough.
+    @Test func whatCameBackIsTheAppsQuestion() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, iphone = vault.iphone.store
+        let owen = try mac.addPerson(named: "Owen Achebe"), note = try mac.addNote("Allergic to nuts.", about: owen, on: vault.clock.now)
+        try await vault.exchange()
+        try mac.delete(note)
+        try iphone.setNote(note, text: "Allergic to nuts and milk.")
+        try await vault.exchange()
+        for device in [vault.mac, vault.iphone] {
+            #expect(try await PeopleService(sync: device.sync).returned().isEmpty)
+            #expect(try await device.sync.engine.returned().isEmpty)
+            #expect(try device.store.reviewItems().count == 1)
+        }
+        try mac.keep(note)
+        try await vault.exchange()
+        #expect(try iphone.reviewItems().isEmpty)
+    }
+
+    @Test func thingsHaveTheirNames() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, service = PeopleService(sync: vault.mac.sync)
+        let owen = try mac.addPerson(named: "Owen Achebe"), note = try mac.addNote("Allergic to nuts.", about: owen, on: vault.clock.now)
+        try await vault.mac.sync.handOver()
+        #expect(await service.title(of: owen.synced) == "Owen Achebe")
+        #expect(await service.title(of: note.synced) == "Allergic to nuts.")
+        let photo = try #require(photoID("unknown"))
+        #expect(await service.title(of: photo) == nil)
+    }
+}

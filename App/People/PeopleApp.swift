@@ -62,10 +62,22 @@ final class Launch {
 struct LaunchView<Content: View>: View {
     let launch: Launch
     @ViewBuilder let content: (AppModel) -> Content
+    #if os(iOS)
+    @Environment(\.scenePhase) private var phase
+    #endif
+
+    private static var icon: Image { Image("Icon") }
 
     var body: some View {
         if let model = launch.model {
-            content(model)
+            #if DEBUG
+            // For Scripts/screenshots.sh.
+            if let picture = UserDefaults.standard.string(forKey: "picture").flatMap(SyncPicture.init) {
+                picture.view(app: .people, icon: Self.icon).tint(Theme.accent).fontDesign(.rounded)
+            } else { open(model) }
+            #else
+            open(model)
+            #endif
         } else if launch.lacksSyncCopy {
             ContentUnavailableView {
                 Label("Sync can’t read its data", systemImage: "arrow.triangle.2.circlepath")
@@ -84,6 +96,22 @@ struct LaunchView<Content: View>: View {
                 Button("Try again") { launch.open() }
             }
         }
+    }
+
+    @ViewBuilder private func open(_ model: AppModel) -> some View {
+        Group {
+            switch model.opening {
+            case .deciding: Theme.page.ignoresSafeArea()
+            case .welcome:
+                SyncWelcomeView(model: model.syncModel, icon: Self.icon) { model.finishOpening() }
+                    .background(Theme.page).tint(Theme.accent).fontDesign(.rounded)
+            case .app: content(model)
+            }
+        }
+        #if os(iOS)
+        // Face ID's question makes it inactive for a moment.
+        .onChange(of: phase, initial: true) { _, phase in model.setActive(phase != .background) }
+        #endif
     }
 }
 

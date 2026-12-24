@@ -338,10 +338,27 @@ struct TwoLines: View {
     }
 }
 
+struct BackButton: View {
+    let title: String
+    let action: () -> Void
+    init(_ title: String, action: @escaping () -> Void) { (self.title, self.action) = (title, action) }
+
+    var body: some View {
+        Button(title, systemImage: "chevron.left", action: action)
+            .buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+}
+
 extension View {
     /// The room around a page that the sidebar or a tab opens.
     func pagePadding() -> some View {
         padding(.horizontal, AppModel.isMac ? 28 : 16).padding(.top, AppModel.isMac ? 24 : 16).padding(.bottom, 28)
+    }
+
+    func colourCard(_ hue: Hue, padding: CGFloat = 20) -> some View {
+        self.foregroundStyle(hue.ink).frame(maxWidth: .infinity, alignment: .leading).padding(padding)
+            .onCard(hue.tint, hasShadow: false)
     }
 
     func problemAlert(_ problem: Binding<String?>) -> some View {

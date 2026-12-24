@@ -57,7 +57,7 @@ struct AccountsPage: View {
     }
 
     /// Only one Mac brings in history.
-    private var isImporter: Bool { !model.syncStatus.isJoined || model.overview.importer == nil || model.overview.importer == model.devices.first { $0.isThisDevice }?.id }
+    private var isImporter: Bool { !model.syncModel.isOn || model.overview.importer == nil || model.overview.importer == model.devices.first { $0.isThisDevice }?.id }
 }
 
 /// One account. It turns yellow when it needs the person.

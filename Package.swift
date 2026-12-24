@@ -39,6 +39,7 @@ let package = Package(
             name: "PeopleKit",
             dependencies: [
                 .product(name: "SyncKit", package: "synckit"),
+                .product(name: "SyncKitUI", package: "synckit"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "Automerge", package: "automerge-swift"),
                 .product(name: "SQLCipher", package: "SQLCipher.swift", condition: .when(platforms: apple)),

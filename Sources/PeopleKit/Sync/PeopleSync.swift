@@ -11,18 +11,18 @@ public actor PeopleSync {
 
     let store: PeopleStore
     let engine: SyncKit.SyncEngine
+    public nonisolated let place: Place
     private let clock: @Sendable () -> Date
     var now: Date { clock() }
     private var handingOver: Task<Void, any Error>?
     private var syncing: Task<SyncReport, any Error>?
-    var lastReport = SyncReport()
-    /// Devices removed each other, and this one can't tell whom to follow.
-    var isStuck = false
+    private var transferring: Task<Void, any Error>?
     var keepingWhatIsHere = true
 
-    init(store: PeopleStore, engine: SyncKit.SyncEngine, clock: @escaping @Sendable () -> Date = { Date() }) {
+    init(store: PeopleStore, engine: SyncKit.SyncEngine, place: Place, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.store = store
         self.engine = engine
+        self.place = place
         self.clock = clock
     }
 
@@ -69,34 +69,47 @@ public actor PeopleSync {
 
     // MARK: What others did
 
-    /// Sends and fetches everything new. `progress` hears how much of the
-    /// history is here. Calls made while one is running wait for it and go on.
+    /// Sends and fetches everything new but files. Calls made while one is
+    /// running wait for it and go on.
     @discardableResult
-    public func sync(progress: (@Sendable (HistoryProgress) -> Void)? = nil) async throws -> SyncReport {
+    public func sync() async throws -> SyncReport {
         while let running = syncing { _ = try? await running.value }
-        let task = Task { try await syncAll(progress) }
+        let task = Task { try await syncAll() }
         syncing = task
         defer { syncing = nil }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
-    private func syncAll(_ progress: (@Sendable (HistoryProgress) -> Void)?) async throws -> SyncReport {
-        var report = try await exchange()
+    private func syncAll() async throws -> SyncReport {
+        let report = try await exchange()
         guard await engine.phase == .on else { return report }
         try await chooseImporter(report)
         try store.applyExclusions()
-        try await loadHistory(progress)
+        return try store.entities.waitingEdits > 0 ? await exchange() : report
+    }
+
+    /// Sends and fetches the imported history and the photos. The first time
+    /// may take long, and ``sync()`` can run meanwhile. Calls made while one is
+    /// running wait for it and go on.
+    public func transfer() async throws {
+        while let running = transferring { _ = try? await running.value }
+        let task = Task { try await transferAll() }
+        transferring = task
+        defer { transferring = nil }
+        try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    private func transferAll() async throws {
+        guard await engine.phase == .on else { return }
+        try await loadHistory()
         try await loadPhotos()
-        var hasWritten = false
         if try await importsHistory {
-            hasWritten = try await writeHistory()
+            var hasWritten = try await writeHistory()
             hasWritten = try await writePhotos() || hasWritten
+            // A pack or a photo goes up only after the edit that names it.
+            if hasWritten { try await sync() }
         }
-        // A pack or a photo goes up only after the edit that names it.
-        if hasWritten { report = try await exchange() }
-        else if try store.entities.waitingEdits > 0 { report = try await exchange() }
         try await uploadFiles()
-        return report
     }
 
     /// Sends and fetches edits.
@@ -105,12 +118,10 @@ public actor PeopleSync {
         let last = try store.entities.lastHandedOver
         do {
             let report = try await engine.sync()
-            try remember(report)
             try await show(report)
             if try await !engine.hasUnsentEdits() { try store.entities.sent(through: last) }
             return report
         } catch {
-            isStuck = error as? SyncKit.SyncError == .keyringStalemate
             // What came before it failed is there all the same.
             try await show(engine.unhandledChanges())
             throw error
@@ -119,15 +130,25 @@ public actor PeopleSync {
 
     /// Puts what other devices changed into the store.
     func show(_ report: SyncReport) async throws {
-        guard !report.changed.isEmpty else { return try await engine.handled(report) }
         let ids = report.changed.filter { EntityID.Kind(rawValue: $0.kind) != nil }.sorted()
         for start in stride(from: 0, to: ids.count, by: 500) {
             var entities: [SyncedEntity] = []
             for id in ids[start..<min(start + 500, ids.count)] { entities.append(try await entity(id)) }
             try store.entities.receive(entities)
         }
-        try await engine.handled(report)
-        store.didChange()
+        var shown = report
+        // The person hasn't read that yet (``acknowledgeCodeChange()``).
+        shown.recoveryCodeChanged = false
+        try await engine.handled(shown)
+        // The store asks about these, and the answer counts on every device.
+        for id in report.revived { try await engine.keep(id) }
+        if !report.changed.isEmpty { store.didChange() }
+    }
+
+    /// What SyncKit has of an entity, or nil when it isn't one that is shown.
+    func record(of id: SyncKit.EntityID) async throws -> EntityRecord? {
+        guard EntityID.Kind(rawValue: id.kind) != nil else { return nil }
+        return try await entity(id).content?.record
     }
 
     private func entity(_ id: SyncKit.EntityID) async throws -> SyncedEntity {

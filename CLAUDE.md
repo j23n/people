@@ -16,13 +16,14 @@ A local-first app for Mac, iPhone and iPad that keeps track of the people in som
 
 | Folder | What is in it | May use |
 | --- | --- | --- |
-| `Sources/PeopleKit` | People, nudges, search, the encrypted database, sync | SyncKit, Automerge, SQLCipher, PhoneNumberKit |
+| `Sources/PeopleKit` | People, nudges, search, the encrypted database, sync | SyncKit and SyncKitUI, Automerge, SQLCipher, PhoneNumberKit |
 | `Sources/PeopleImport` | Readers for each source, and saving to Contacts | PeopleKit |
 | `Sources/people-scan` | A command line check of the importers | Both |
 | `App` | The screens | Both |
 
 - PeopleKit and PeopleImport build and test on Linux. Apple-only code goes inside `#if canImport(…)`.
 - Only `Sources/PeopleKit/Sync` talks to SyncKit's engine or touches an Automerge document. The app uses `PeopleSync` and the names in `Names.swift`.
+- The screens for sync are SyncKit's. `PeopleService` connects them to `PeopleSync`, and `SyncPage` adds what only People has. A problem in one of them is fixed in SyncKit, not worked around here.
 - Dependencies are the ones in `Package.swift`. PhoneNumberKit is there because two ways to write a phone number have to match. Each needs its license in `App/People/Licenses` and a line in `Acknowledgments.swift`; a test checks it.
 
 ## Rules
@@ -33,7 +34,7 @@ A local-first app for Mac, iPhone and iPad that keeps track of the people in som
 - Never delete what can't be read. Set it aside.
 - Nothing personal on the disk in the clear, in logs, in tests or in pictures. Made-up people only.
 - The app never writes to anyone, and changes in Contacts only what the person agreed to.
-- What sync can't decide becomes a question on the sync page (`SyncQuestion`), never a guess.
+- What sync can't decide becomes a question on the sync page, never a guess: a card of SyncKit's, or a conflict (`ReviewItem`).
 - Texts say the fact in few words. Colors come from `Theme` and `Hue`.
 
 ## Commands
