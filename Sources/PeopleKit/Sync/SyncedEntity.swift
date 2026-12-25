@@ -123,17 +123,21 @@ enum EntityDocument {
         return .init(record: record, heads: document.heads().raw(), lastEditor: last.flatMap { SyncKit.SyncEngine.writer(of: $0.actorId) })
     }
 
-    /// Finds which device gave a field this value, and when.
+    /// Finds which device gave a field this value, and when. If several did,
+    /// it's the last one. The history has them in another order on every device.
     private static func version(of key: String, value: FieldValue, in document: Document) throws -> FieldVersion {
-        for hash in document.getHistory().reversed() {
+        var last: (at: Date, actor: String, device: String)?
+        for hash in document.getHistory() {
             guard let change = document.change(hash: hash),
                   try fieldValue(document.getAt(obj: .ROOT, key: key, heads: [hash]), in: document) == value else { continue }
             let isEarlier = try change.deps.contains {
                 try document.getAllAt(obj: .ROOT, key: key, heads: [$0]).contains { fieldValue($0, in: document) == value }
             }
-            if !isEarlier { return FieldVersion(value: value, device: SyncKit.SyncEngine.writer(of: change.actorId) ?? "", changedAt: change.timestamp) }
+            let actor = change.actorId.description
+            if isEarlier || last.map({ (change.timestamp, actor) <= ($0.at, $0.actor) }) ?? false { continue }
+            last = (change.timestamp, actor, SyncKit.SyncEngine.writer(of: change.actorId) ?? "")
         }
-        return FieldVersion(value: value, device: "", changedAt: .distantPast)
+        return FieldVersion(value: value, device: last?.device ?? "", changedAt: last?.at ?? .distantPast)
     }
 
     private static func value(of key: String, in document: Document) throws -> FieldValue? {
