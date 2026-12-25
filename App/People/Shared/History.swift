@@ -167,12 +167,16 @@ private struct HistoryRow: View {
     private var hue: Hue { if case let .person(id) = entry.subject { Theme.hue(model.graph.resolve(id) ?? id) } else { .plum } }
 
     private func bubble(_ message: ConversationMessage) -> some View {
-        Text(marked(message.text, query)).font(.system(size: Theme.fit(16, iPad: 15, mac: 13))).textSelection(.enabled)
-            .foregroundStyle(message.isOutgoing ? hue.ink : Theme.ink)
-            .padding(.horizontal, Theme.fit(12, iPad: 12, mac: 10)).padding(.vertical, Theme.fit(7, iPad: 6, mac: 4))
-            .background(message.isOutgoing ? hue.tint : Theme.quiet, in: .rect(cornerRadius: Theme.fit(18, iPad: 15, mac: 12)))
-            .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
-            .padding(message.isOutgoing ? .leading : .trailing, 44)
+        VStack(alignment: .leading, spacing: 4) {
+            if let subject = message.subject { Text(marked(subject, query)).fontWeight(.semibold) }
+            Text(marked(message.text, query))
+        }
+        .font(.system(size: Theme.fit(16, iPad: 15, mac: 13))).textSelection(.enabled)
+        .foregroundStyle(message.isOutgoing ? hue.ink : Theme.ink)
+        .padding(.horizontal, Theme.fit(12, iPad: 12, mac: 10)).padding(.vertical, Theme.fit(7, iPad: 6, mac: 4))
+        .background(message.isOutgoing ? hue.tint : Theme.quiet, in: .rect(cornerRadius: Theme.fit(18, iPad: 15, mac: 12)))
+        .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
+        .padding(message.isOutgoing ? .leading : .trailing, 44)
     }
 }
 

@@ -1,8 +1,8 @@
 import Foundation
 import PeopleKit
 
-/// Copies who wrote to whom, when and about what, from mailboxes. The emails
-/// themselves are never asked for.
+/// Copies emails from mailboxes: who wrote to whom, when, and the text.
+/// Attachments are never asked for.
 public struct MailImporter: Sendable {
     /// More other recipients than this makes it an announcement, not contact.
     static let largeEmail = 6
@@ -45,6 +45,10 @@ public struct MailImporter: Sendable {
             /// number down. This is the lowest one so far, and 0 once all are
             /// in. Versions that left them out never set it.
             var older: Int?
+            /// Emails that came in without their text get it from the highest
+            /// number down, like the older ones. 0 once all have it. Versions
+            /// that left out the text never set it.
+            var text: Int?
         }
         var folders: [String: Folder] = [:]
         var sentFrom: [String: Int] = [:]
@@ -145,14 +149,37 @@ public struct MailImporter: Sendable {
         /// so stopping halfway neither skips nor repeats any.
         func read(_ batch: ArraySlice<Int>, of folder: MailFolder, isSent: Bool, isOlder: Bool, upTo position: Progress.Folder) async throws {
             try Task.checkCancellation()
-            let headers = try await client.headers(batch)
+            let (emails, names) = try emails(from: await client.headers(batch), isSent: isSent, account: account, progress: &progress)
+            let texts = try await client.texts(emails.filter { try store.history.item($0.item.id)?.text == nil }.map(\.number))
             added += try store.db.transaction {
-                let count = try save(headers, isSent: isSent, isOlder: isOlder, account: account, progress: &progress)
+                try store.history.saveNames(names, replacing: !isOlder)
+                let count = try save(emails, texts, account: account)
                 progress.folders[folder.name] = position
                 try save(progress, for: account)
                 return count
             }
             report?(added)
+            batches += 1
+            if batches % 10 == 0 { store.didChange() }
+        }
+
+        /// Adds the text to emails that are here without it.
+        func readTexts(_ batch: ArraySlice<Int>, of folder: MailFolder, upTo position: Progress.Folder) async throws {
+            try Task.checkCancellation()
+            let known = try await client.headers(batch).filter { header in
+                try !header.isDraft && store.history.item(header.itemID).map { $0.text == nil } ?? false
+            }
+            let texts = try await client.texts(known.map(\.number))
+            try store.db.transaction {
+                for header in known {
+                    // It may have been deleted in the meantime.
+                    guard let text = texts[header.number], var item = try store.history.item(header.itemID) else { continue }
+                    item.text = text
+                    try store.history.save([item])
+                }
+                progress.folders[folder.name] = position
+                try save(progress, for: account)
+            }
             batches += 1
             if batches % 10 == 0 { store.didChange() }
         }
@@ -166,7 +193,7 @@ public struct MailImporter: Sendable {
             // Asking for everything after the last one always includes the last one.
             let numbers = if let last = known?.last { try await client.search("UID \(last + 1):*").filter { $0 > last } } else { try await client.search("SINCE \(MailText.day(start))") }
 
-            var position = known ?? .init(validity: opened.validity, last: 0)
+            var position = known ?? .init(validity: opened.validity, last: 0, text: 0)
             for first in stride(from: 0, to: numbers.count, by: Self.batchSize) {
                 let batch = numbers[first..<min(first + Self.batchSize, numbers.count)]
                 position.last = batch[batch.endIndex - 1]
@@ -195,31 +222,60 @@ public struct MailImporter: Sendable {
             progress.folders[folder.name] = position
             try save(progress, for: account)
         }
+
+        for (folder, _) in folders {
+            guard var position = progress.folders[folder.name], position.text != 0 else { continue }
+            do { guard try await client.open(folder).validity == position.validity else { continue } } catch MailError.refused { continue }
+            var numbers = position.last > 0 ? try await client.search("UID 1:\(position.last)")[...] : []
+            if let text = position.text { numbers = numbers.prefix { $0 < text } }
+            while !numbers.isEmpty {
+                let batch = numbers.suffix(Self.batchSize)
+                position.text = batch[batch.startIndex]
+                try await readTexts(batch, of: folder, upTo: position)
+                numbers = numbers.dropLast(batch.count)
+            }
+            position.text = 0
+            progress.folders[folder.name] = position
+            try save(progress, for: account)
+        }
         await client.signOut()
         return added
     }
 
-    private func save(_ headers: [MailHeader], isSent: Bool, isOlder: Bool, account: MailAccount, progress: inout Progress) throws -> Int {
+    private typealias Email = (number: Int, item: HistoryItem)
+
+    /// The emails that are worth keeping, and the names in them.
+    private func emails(from headers: [MailHeader], isSent: Bool, account: MailAccount, progress: inout Progress) throws -> ([Email], [Identity: String]) {
         if isSent {
             for sender in headers.compactMap(\.from) { progress.sentFrom[sender.identity.value, default: 0] += 1 }
         }
         var own = Self.own(account, progress)
         for other in try accounts() where other.id != account.id { own.formUnion(Self.own(other, try self.progress(other))) }
         let exclusions = try store.graph().exclusions
-        var items: [HistoryItem] = [], names: [Identity: String] = [:]
+        var emails: [Email] = [], names: [Identity: String] = [:]
         for header in headers where !header.isDraft {
             let isOutgoing = isSent || header.isSent || header.from.map { own.contains($0.identity) } ?? false
             guard isOutgoing || !header.isAutomatic, let item = header.item(isOutgoing: isOutgoing, own: own), !store.isExcluded(item, by: exclusions) else { continue }
             // A copy of a sent email in another folder can look like it came
             // from someone else, if it was sent from another address.
             if !isOutgoing, try store.db.query("SELECT direction FROM items WHERE id = ?", [.text(item.id)], { $0.string(0) }).first == HistoryItem.Direction.outgoing.rawValue { continue }
-            items.append(item)
+            emails.append((header.number, item))
             for address in header.recipients + [header.from].compactMap({ $0 }) where item.participants.contains(address.identity) {
                 if let name = address.name { names[address.identity] = name }
             }
         }
+        return (emails, names)
+    }
+
+    private func save(_ emails: [Email], _ texts: [Int: String], account: MailAccount) throws -> Int {
+        // Someone may have been excluded while the texts were read.
+        let exclusions = try store.graph().exclusions
+        let items = try emails.filter { !store.isExcluded($0.item, by: exclusions) }.map { number, item in
+            var item = item
+            item.text = try texts[number] ?? store.history.item(item.id)?.text
+            return item
+        }
         for item in items { try store.db.execute("INSERT OR IGNORE INTO mail_items(account, item) VALUES(?, ?)", [.text(account.id), .text(item.id)]) }
-        try store.history.saveNames(names, replacing: !isOlder)
         return try store.history.save(items)
     }
 

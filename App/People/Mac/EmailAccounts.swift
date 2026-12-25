@@ -63,7 +63,7 @@ struct MailboxPage: View {
                         FactRow(label: "Emails", value: summary.count.formatted())
                         if let oldest = summary.oldest { FactRow(label: "Oldest", value: oldest.formatted(date: .long, time: .omitted)) }
                         FactRow(label: "Server", value: account.server)
-                        FactRow(label: "Reads", value: "Names, dates and subjects")
+                        FactRow(label: "Reads", value: "Names, dates, subjects and text")
                     }
                     HStack(spacing: 10) {
                         Button("Change password") { form = .init(account) }.buttonStyle(.pill(.plain))
@@ -193,7 +193,7 @@ struct MailForm: View {
                 if let page { Link("Create one", destination: page).fontWeight(.semibold).foregroundStyle(Theme.accent) }
             }
         case nil where MailServer(host: trimmed(server), port: port).isOnThisComputer: Text("Use the password shown in the app that runs this server")
-        case .normal, nil: Text("Only names, dates and subjects are read")
+        case .normal, nil: Text("Attachments and newsletters are left out")
         }
     }
 

@@ -2,7 +2,7 @@
 
 A local-first app for Mac, iPhone and iPad that keeps track of the people in your life: who they are, when you were last in touch, and when to be again.
 
-The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal and LinkedIn messages. The iPhone and the iPad get everything through encrypted sync, because Apple doesn't let apps read messages there. All have the same three pages:
+The Mac app reads Contacts, Messages, calls and calendar on that Mac, the emails in your mailboxes, and your Signal and LinkedIn messages. The iPhone and the iPad get everything through encrypted sync, because Apple doesn't let apps read messages there. All have the same three pages:
 
 - **Today**: up to three people to get in touch with, each with something to talk about, and then the events, birthdays and reminders of the day and the days ahead. Someone clears once you have been in touch. Later brings them back another day.
 - **People**: everyone by circle. A ring around each face runs down as time passes since you were last in touch, and is dashed when it's time again. Search finds people, notes, events and messages.
@@ -121,7 +121,7 @@ Under Accounts, choose Add email and sign in with the IMAP server and a password
 
 For Proton Mail, use the server, port and password that Proton Mail Bridge shows. A server on the same Mac can make its own certificate. The app remembers it when you sign in and asks you to sign in again if it changes. Any other server needs a certificate that macOS trusts.
 
-The app reads the sender, recipients, date and subject of every email, never what it says. The last four years come first, then the older ones, which can take a while. If you quit the app, it goes on from there the next time. It leaves out newsletters, automatic emails, drafts, spam and the trash. It opens the mailbox read-only. Passwords stay in the Keychain on that Mac.
+The app reads the sender, recipients, date, subject and text of every email, never its attachments. It leaves out the quoted emails below a reply and the signature, and keeps up to 10,000 characters. The last four years come first, then the older ones, which can take a while. If you quit the app, it goes on from there the next time. It leaves out newsletters, automatic emails, drafts, spam and the trash. It opens the mailbox read-only. Passwords stay in the Keychain on that Mac.
 
 ### Signal
 
