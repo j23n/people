@@ -208,10 +208,11 @@ public final class HistoryStore: Sendable {
     }
 
     /// Names that a source gave to an address, such as a meeting invitation's.
-    public func saveNames(_ names: [Identity: String]) throws {
+    /// Old ones shouldn't replace what is known.
+    public func saveNames(_ names: [Identity: String], replacing: Bool = true) throws {
         try db.transaction {
             for (identity, name) in names where !name.isEmpty && name.lowercased() != identity.value {
-                try db.execute("INSERT INTO names(identity, name) VALUES(?, ?) ON CONFLICT(identity) DO UPDATE SET name = excluded.name", [.text(identity.key), .text(name)])
+                try db.execute("INSERT INTO names(identity, name) VALUES(?, ?) ON CONFLICT(identity) DO \(replacing ? "UPDATE SET name = excluded.name" : "NOTHING")", [.text(identity.key), .text(name)])
             }
         }
     }
