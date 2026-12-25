@@ -111,12 +111,12 @@ extension PeopleGraph {
 }
 
 /// Finds the people a title mentions, such as "Dinner with Hanna".
-struct TitleReader {
+struct TitleReader: Sendable {
     /// More people with the same first name than this are no help.
     static let limit = 3
     private static let connectors: Set<String> = ["with", "w", "and", "mit", "und", "avec", "et", "con", "y"]
 
-    private struct Candidate { let id: EntityID; let surnames: [String]; let last: Date }
+    private struct Candidate: Sendable { let id: EntityID; let surnames: [String]; let last: Date }
     private var byFirstName: [String: [Candidate]] = [:]
 
     init(graph: PeopleGraph, contacts: [EntityID: LastContact]) {
@@ -128,7 +128,7 @@ struct TitleReader {
         }
     }
 
-    private static func key(_ word: String) -> String {
+    static func key(_ word: String) -> String {
         word.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en"))
     }
 
@@ -155,6 +155,30 @@ struct TitleReader {
             }
             let ids = found.sorted { ($0.last, $1.id) > ($1.last, $0.id) }.prefix(Self.limit).map(\.id)
             if !result.contains(ids) { result.append(ids) }
+        }
+        return result
+    }
+
+    /// Names that are words as well. At the start of a sentence, where every
+    /// word has a capital, they are taken for the word.
+    private static let words: Set<String> = ["will", "mark", "may", "rose", "grace", "hope", "art", "bill", "sue", "pat", "rich", "frank", "ernst", "april", "june", "august"]
+
+    /// Everyone a text names, and which words that takes. A full name needs no
+    /// guess, so it means one person.
+    func names(in words: [NoteReader.Word]) -> [(words: Range<Int>, people: [EntityID])] {
+        var result: [(words: Range<Int>, people: [EntityID])] = [], index = 0
+        while index < words.count {
+            let word = words[index], name = Self.withoutPossessive(word.text)
+            defer { index = max(index + 1, result.last?.words.upperBound ?? 0) }
+            guard word.text.first?.isUppercase == true, var found = byFirstName[Self.key(name)] else { continue }
+            var end = index + 1
+            if end < words.count, words[end].sentence == word.sentence, words[end].text.first?.isUppercase == true {
+                let next = Self.key(Self.withoutPossessive(words[end].text)), exact = found.filter { $0.surnames.contains(next) }
+                if !exact.isEmpty { (found, end) = (exact, end + 1) }
+            }
+            if end == index + 1, word.isFirst, Self.words.contains(word.key) { continue }
+            let ids = found.sorted { ($0.last, $1.id) > ($1.last, $0.id) }.prefix(Self.limit).map(\.id)
+            result.append((index..<end, ids))
         }
         return result
     }

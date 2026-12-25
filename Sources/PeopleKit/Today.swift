@@ -47,7 +47,7 @@ extension PeopleStore {
         var counts: [TimelineEntry.Kind: Int] = [:]
         for (channel, count) in try history.counts(with: identities, since: start, until: now) { counts[.init(channel), default: 0] += count }
         if case let .person(id) = subject, let id = graph.resolve(id) {
-            for note in graph.notes[id] ?? [] where note.date >= start && note.date <= now { if let channel = note.channel { counts[.init(channel), default: 0] += 1 } }
+            for note in graph.notes[id] ?? [] where note.isContact(with: id) && note.date >= start && note.date <= now { if let channel = note.channel { counts[.init(channel), default: 0] += 1 } }
         }
         let nouns: [(TimelineEntry.Kind, String)] = [(.messages, "message"), (.email, "email"), (.call, "call"), (.met, "meeting")]
         let parts = nouns.compactMap { kind, noun in counts[kind].map { "\($0) \(noun)\($0 == 1 ? "" : "s")" } }

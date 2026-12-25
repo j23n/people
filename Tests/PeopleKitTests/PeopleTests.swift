@@ -211,11 +211,11 @@ struct NudgeTests {
         store.didChange()
         let nudge = try #require(try store.digest(now: now, calendar: berlin).nudges.first)
         #expect(nudge.title == "Catch up with Elise")
-        #expect(nudge.detail == "Last contacted 7 months ago")
+        #expect(nudge.detail == "7 months since you talked")
         try store.recordOutreach(to: id, by: .message, at: now)
         let after = try store.digest(now: now, calendar: berlin)
         #expect(after.nudges.isEmpty)
-        #expect(after.upcoming.map(\.text) == ["Catch up with Elise"])
+        #expect(after.upcoming.map(\.text) == ["6 weeks since you talked"])
         #expect(after.upcoming.first.map { berlin.dateComponents([.month, .day], from: $0.date) } == DateComponents(month: 2, day: 2))
     }
 

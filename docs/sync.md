@@ -28,12 +28,20 @@ The app can stop after any step. A batch of edits stays the same until SyncKit h
 
 A predictable name lets two devices that make the same link while offline end up with one. It's hashed because SyncKit allows only a few characters in a name.
 
+### Fields that need a word
+
+- **How often to be in touch** is the person's `intervalDays`. 0 means never. `circle` is `inner`, `close`, `wider` or `none`, and is always written together with the days, because the reminders go by those, and versions from before the circles know only them. Without a circle, the days tell which one it is.
+- **A note about several people** has one of them in `person`, and a field `also.<person>` for each of the others: true if they were there too, false if the note only mentions them. If it counts as contact (`channel`), that is with the first one and those who were there. Versions from before this show it with the first one only.
+- **`goodToKnow`** on a person is text that merges word by word, like a note.
+- **A reminder to talk again** has `talk` as its `source`.
+
 ## Conflicts
 
 Each entity is its own small Automerge document.
 
 - Edits to different fields both count.
-- Edits to the same note are merged word by word.
+- Edits to the same note, or to what is always good to know about someone, are merged word by word.
+- Two devices can add different people to the same note at the same time.
 - Edits to the same field at the same time: every device shows the same one, and offers the other on the person's page. For a note's date and kind, it doesn't offer the other.
 - One number linked to two people, or something deleted on one device and edited on another: kept, and put on the review list for you to decide.
 

@@ -42,6 +42,29 @@ struct SyncTests {
         try vault.expectSame()
     }
 
+    @Test func circlesAndSharedNotesReachTheOtherDevice() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, iphone = vault.iphone.store
+        let ines = try mac.addPerson(named: "Ines Cardoso"), jonas = try mac.addPerson(named: "Jonas Meier"), mara = try mac.addPerson(named: "Mara Lindqvist")
+        try mac.setCircle(.close, of: ines)
+        try mac.setGoodToKnow("Vegetarian.", from: "", of: ines)
+        let id = try mac.addNote("Lunch with Ines", about: ines, on: vault.clock.now, channel: .inPerson)
+        try await vault.exchange()
+        // Each adds someone else at the same time.
+        let note = try #require(try mac.graph().allNotes.first)
+        try mac.setNote(note, text: note.text, on: note.date, channel: note.channel, people: [(ines, true), (jonas, false)])
+        try iphone.setNote(note, text: note.text, on: note.date, channel: note.channel, people: [(ines, true), (mara, true)])
+        try mac.setGoodToKnow("Vegetarian. Bad left knee.", from: "Vegetarian.", of: ines)
+        try iphone.setGoodToKnow("Strictly vegetarian.", from: "Vegetarian.", of: ines)
+        try await vault.exchange()
+        for store in [mac, iphone] {
+            #expect(try store.graph().allNotes.map(\.id) == [id] && store.graph().allNotes.first?.others == [jonas: false, mara: true])
+            #expect(try store.graph().person(ines)?.circle == .close)
+        }
+        let known = try #require(try mac.graph().person(ines)?.goodToKnow)
+        #expect(known.contains("knee") && known.contains("Strictly"))
+        try vault.expectSame()
+    }
+
     /// A note can be open in the editor while another device's edit arrives.
     @Test func savingANoteKeepsWhatArrivedMeanwhile() async throws {
         let vault = try await TestVault(), mac = vault.mac.store, iphone = vault.iphone.store

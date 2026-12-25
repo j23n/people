@@ -158,8 +158,9 @@ extension PeopleStore {
         let sent = Dictionary(grouping: items.filter { $0.direction == .outgoing }, by: \.channel)
         for id in people {
             guard let person = graph.people[id] else { continue }
-            for note in graph.notes[id] ?? [] where isWanted(note.date, note.channel, note.text) {
-                entries.append(TimelineEntry(id: note.id.rawValue, subject: .person(id), name: person.name, kind: note.kind,
+            // With everyone, a note about several people is there once.
+            for note in graph.notes[id] ?? [] where (people.count == 1 || note.person == id) && isWanted(note.date, note.channel, note.text) {
+                entries.append(TimelineEntry(id: note.id.rawValue, subject: .person(id), name: people.count == 1 ? person.name : graph.names(of: note), kind: note.kind,
                                              amount: note.kind.name, detail: note.text, date: note.date, entity: note.id))
             }
             for outreach in graph.outreach[id] ?? [] where isWanted(outreach.date, outreach.channel, "") {

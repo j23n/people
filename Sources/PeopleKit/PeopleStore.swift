@@ -14,6 +14,14 @@ public struct PersonSummary: Identifiable, Sendable, Hashable {
     public let groups: [String]
     public let lastContact: LastContact?
     public var photo: Photo?
+    public var circle: SocialCircle?
+    /// How many days may pass without contact.
+    public var intervalDays: Int?
+    public var isWork = false
+    /// Where you know them from: their groups, or where they work.
+    public var from: String?
+    /// The latest thing you wrote about them.
+    public var note: String?
 
     /// Which of the palette's colours belongs to this person. The same on
     /// every device, because it comes from their identifier.
@@ -163,7 +171,7 @@ public final class PeopleStore: Sendable {
     public func people(now: Date = Date()) throws -> [PersonSummary] {
         let graph = try graph()
         let contacts = lastContacts(graph, latest: try history.latestDirect(until: now), phrases: Phrases(now: now))
-        return Self.sorted(graph.people.values.map { summary($0, contact: contacts[$0.id]) })
+        return Self.sorted(graph.people.values.map { summary($0, contact: contacts[$0.id], graph) })
     }
 
     /// How to reach everyone, one way per app.
@@ -210,8 +218,10 @@ public final class PeopleStore: Sendable {
         }
     }
 
-    private func summary(_ person: Person, contact: LastContact?) -> PersonSummary {
-        PersonSummary(id: .person(person.id), name: person.name, initials: person.initials, groups: person.tags, lastContact: contact, photo: person.photo)
+    private func summary(_ person: Person, contact: LastContact?, _ graph: PeopleGraph) -> PersonSummary {
+        PersonSummary(id: .person(person.id), name: person.name, initials: person.initials, groups: person.tags, lastContact: contact, photo: person.photo,
+                      circle: person.circle, intervalDays: person.intervalDays, isWork: person.isWork, from: person.from,
+                      note: graph.notes[person.id]?.filter { !$0.text.isEmpty }.max { ($0.date, $0.id) < ($1.date, $1.id) }?.text)
     }
 
     func lastContacts(_ graph: PeopleGraph, latest: [Identity: HistoryItem], phrases: Phrases) -> [EntityID: LastContact] {
@@ -220,7 +230,7 @@ public final class PeopleStore: Sendable {
                 LastContact(date: $0.date, headline: phrases.headline($0), channel: $0.channel)
             }
             options += (graph.notes[person.id] ?? []).compactMap { note in
-                note.channel.map { LastContact(date: note.date, headline: note.text.isEmpty ? $0.name : note.text, channel: $0) }
+                note.isContact(with: person.id) ? note.channel.map { LastContact(date: note.date, headline: note.text.isEmpty ? $0.name : note.text, channel: $0) } : nil
             }
             options += (graph.outreach[person.id] ?? []).map { LastContact(date: $0.date, headline: Self.headline($0), channel: $0.channel) }
             return options.filter { $0.date <= phrases.now }.max { $0.date < $1.date }
@@ -242,30 +252,34 @@ public final class PeopleStore: Sendable {
         }
     }
 
-    public func digest(now: Date = Date(), calendar: Calendar = .current) throws -> Digest { try nudgeEngine(now: now, calendar: calendar).digest() }
+    public func digest(now: Date = Date(), calendar: Calendar = .current) throws -> Digest { try nudgeEngine(graph(), now: now, calendar: calendar).digest() }
 
     /// The nudges for one person, and when keep in touch runs out for them.
     public func nudges(_ person: EntityID, now: Date = Date(), calendar: Calendar = .current) throws -> (current: [Nudge], due: Date?) {
         let graph = try graph()
         guard let person = graph.person(person) else { return ([], nil) }
-        let engine = try nudgeEngine(now: now, calendar: calendar)
+        let engine = try nudgeEngine(graph, now: now, calendar: calendar)
         return (engine.nudges(for: person).filter { graph.dismissals[$0.id].map { $0 <= now } ?? true }.sorted { $0.kind < $1.kind }, engine.dueDate(person))
     }
 
-    private func nudgeEngine(now: Date, calendar: Calendar) throws -> NudgeEngine {
-        let graph = try graph()
+    /// With `morning`, nothing that happened since then counts, except that
+    /// what the history has got meanwhile is there.
+    func nudgeEngine(_ graph: PeopleGraph, now: Date, calendar: Calendar, asOf morning: Date? = nil) throws -> NudgeEngine {
         let phrases = Phrases(now: now, calendar: calendar)
-        let latest = try history.latestDirect(until: now)
+        // A moment before midnight, because midnight is today.
+        let end = morning?.addingTimeInterval(-0.001) ?? now
+        let latest = try history.latestDirect(until: end)
         var readable: [EntityID: [(HistoryItem, MessageSignal)]] = [:]
         for person in graph.people.values where person.readsMessages {
-            readable[person.id] = try readableItems(person, now: now).compactMap { item in try storedSignal(item.id).map { (item, $0) } }
+            readable[person.id] = try readableItems(person, now: end).compactMap { item in try storedSignal(item.id).map { (item, $0) } }
         }
         var meetings: [EntityID: HistoryItem] = [:]
         let since = now.addingTimeInterval(-Double(NudgeEngine.planDays) * 86400)
         for item in try recentMeetings(since: since, until: now) {
             for person in graph.contacts(in: item) where meetings[person] == nil { meetings[person] = item }
         }
-        return NudgeEngine(graph: graph, phrases: phrases, lastContact: lastContacts(graph, latest: latest, phrases: phrases), readable: readable, recentMeetings: meetings)
+        return NudgeEngine(graph: graph, phrases: phrases, lastContact: lastContacts(graph, latest: latest, phrases: Phrases(now: end, calendar: calendar)),
+                           readable: readable, recentMeetings: meetings, morning: morning)
     }
 
     private func recentMeetings(since: Date, until: Date) throws -> [HistoryItem] {
@@ -358,8 +372,8 @@ public final class PeopleStore: Sendable {
                 || person.tags.contains(where: matches)
                 || person.identities.contains { matches($0.value) || (digits.count >= 4 && $0.value.contains(digits)) }
         }
-        results.notes = graph.notes.values.joined().filter { matches($0.text) }.sorted { $0.date > $1.date }.map {
-            .init(id: $0.id.rawValue, person: .person($0.person), name: graph.person($0.person)?.name ?? "", detail: "Note, \(phrases.short($0.date))", text: $0.text, date: $0.date)
+        results.notes = graph.allNotes.filter { matches($0.text) }.map {
+            .init(id: $0.id.rawValue, person: .person($0.person), name: graph.names(of: $0), detail: "Note, \(phrases.short($0.date))", text: $0.text, date: $0.date)
         }
         let hits = try history.search(query)
         results.events = hits.filter { $0.item.channel == .meeting }.map { hit in
@@ -453,9 +467,10 @@ public final class PeopleStore: Sendable {
     // MARK: Notes, reminders and nudges
 
     /// `channel` records contact that no source sees, such as a coffee. Without
-    /// one, the note is in the history but doesn't count as contact.
+    /// one, the note is in the history but doesn't count as contact. `others`
+    /// are the other people it is about, and whether they were there too.
     @discardableResult
-    public func addNote(_ text: String, about person: EntityID, on date: Date = Date(), channel: Channel? = nil) throws -> EntityID {
+    public func addNote(_ text: String, about person: EntityID, also others: [EntityID: Bool] = [:], on date: Date = Date(), channel: Channel? = nil) throws -> EntityID {
         try change {
             let id = EntityID.new(.note)
             try entities.edit(id) {
@@ -464,6 +479,7 @@ public final class PeopleStore: Sendable {
                 $0.set(Field.createdAt, Date())
                 $0.set(Field.date, date)
                 $0.set(Field.channel, channel?.rawValue)
+                for (other, isThere) in others where other != person { $0.set(Field.also(other), isThere) }
             }
             return id
         }
@@ -475,13 +491,41 @@ public final class PeopleStore: Sendable {
 
     /// Changes what differs from `note`, which is how it was when editing
     /// started. What another device changed since then stays.
-    public func setNote(_ note: Note, text: String, on date: Date, channel: Channel?) throws {
+    /// `people` are everyone it is about now, whoever comes first in front, and
+    /// whether they were there.
+    public func setNote(_ note: Note, text: String, on date: Date, channel: Channel?, people: [(id: EntityID, isThere: Bool)]? = nil) throws {
+        let graph = try graph()
         try change {
             _ = try entities.edit(note.id) {
                 if text != note.text { $0.setText(Field.text, EntityDocument.merge(text, into: $0[Field.text]?.string ?? "", from: note.text)) }
                 if date != note.date { $0.set(Field.date, date) }
                 if channel != note.channel { $0.set(Field.channel, channel?.rawValue) }
+                if let people, let first = people.first { Self.setPeople(first.id, Dictionary(people.dropFirst().map { ($0.id, $0.isThere) }, uniquingKeysWith: { $0 || $1 }), in: $0, graph) }
             }
+        }
+    }
+
+    /// Changes who a note is about, and only the fields of those who differ.
+    static func setPeople(_ first: EntityID, _ others: [EntityID: Bool], in draft: EntityStore.Draft, _ graph: PeopleGraph) {
+        if graph.resolve(draft[Field.person]?.string.map(EntityID.init(rawValue:))) != first { draft.set(Field.person, first) }
+        let known = draft.record.others(graph.resolve)
+        // Someone who was merged since can have several fields.
+        for field in draft.record.fields.keys.sorted() {
+            guard let other = graph.resolve(Field.person(ofAlso: field)) else { continue }
+            if other == first || others[other] != known[other] { draft.set(field, to: nil) }
+        }
+        for (other, isThere) in others where other != first && known[other] != isThere { draft.set(Field.also(other), isThere) }
+    }
+
+    /// Changes what is always good to know about someone, from how it was when
+    /// editing started. What another device changed since then stays.
+    public func setGoodToKnow(_ text: String, from before: String, of person: EntityID) throws {
+        guard text != before, let person = try graph().person(person) else { return }
+        try change {
+            // A merged person shows everyone's, so it's all in one place now.
+            for member in person.members.dropFirst() { try entities.edit(member) { if $0[Field.goodToKnow] != nil { $0.set(Field.goodToKnow, to: nil) } } }
+            let isOne = person.members.count == 1
+            try entities.edit(person.id) { $0.setText(Field.goodToKnow, isOne ? EntityDocument.merge(text, into: $0[Field.goodToKnow]?.string ?? "", from: before) : text) }
         }
     }
 
@@ -499,6 +543,7 @@ public final class PeopleStore: Sendable {
                 $0.set(Field.title, title)
                 $0.set(Field.date, date)
                 $0.set(Field.source, source)
+                $0.set(Field.createdAt, Date())
             }
             return id
         }
@@ -510,8 +555,13 @@ public final class PeopleStore: Sendable {
 
     /// Hides a nudge until a date, or for good. The next one of its kind still
     /// appears, because it will have a different identifier.
-    public func dismiss(_ nudge: Nudge, until date: Date? = nil) throws {
-        try change { _ = try entities.edit(EntityID(.dismissal, nudge.id)) { $0.set(Field.until, date ?? .distantFuture) } }
+    public func dismiss(_ nudge: Nudge, until date: Date? = nil, at now: Date = Date()) throws {
+        try change {
+            _ = try entities.edit(EntityID(.dismissal, nudge.id)) {
+                $0.set(Field.until, date ?? .distantFuture)
+                $0.set(Field.createdAt, now)
+            }
+        }
     }
 
     public func undismiss(_ nudge: Nudge) throws { try delete(EntityID(.dismissal, nudge.id)) }

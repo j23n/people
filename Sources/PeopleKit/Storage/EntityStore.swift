@@ -87,7 +87,7 @@ public final class EntityStore: Sendable {
         for record in records {
             try edit(record.id) { draft in
                 for (key, value) in record.fields.sorted(by: { $0.key < $1.key }) where key != Field.keptAfter && !key.hasPrefix("acknowledged.") {
-                    if key == Field.text, let text = value.string { draft.setText(key, text) } else { draft.set(key, to: value) }
+                    if Field.mergesWords.contains(key), let text = value.string { draft.setText(key, text) } else { draft.set(key, to: value) }
                 }
             }
         }
@@ -200,13 +200,19 @@ public final class EntityStore: Sendable {
             let id = record.id.synced.isRandom ? record.id.kind.map(EntityID.new) ?? record.id : record.id
             try edit(id) { draft in
                 for (key, value) in record.fields.sorted(by: { $0.key < $1.key }) where key != Field.keptAfter {
-                    if key == Field.text, let text = value.string { draft.setText(key, text) } else { draft.set(key, to: value) }
+                    if Field.mergesWords.contains(key), let text = value.string { draft.setText(key, text) } else { draft.set(key, to: value) }
                 }
             }
             guard id != record.id, id.kind == .person else { return id }
             for other in try records(.link, .note, .reminder, .relationship, .outreach, .person, .distinct) {
                 let fields = other.fields.filter { $0.value.string == record.id.rawValue }.keys
                 if !fields.isEmpty { try edit(other.id) { draft in for field in fields { draft.set(field, id) } } }
+                if let isThere = other.fields[Field.also(record.id)] {
+                    try edit(other.id) { draft in
+                        draft.set(Field.also(record.id), to: nil)
+                        draft.set(Field.also(id), to: isThere)
+                    }
+                }
             }
             return id
         }

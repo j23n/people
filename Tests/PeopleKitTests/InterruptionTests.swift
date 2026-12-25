@@ -78,7 +78,17 @@ struct InterruptionTests {
             let note = graph.notes.values.joined().map(\.id).sorted().randomElement(using: &random)
             switch Int.random(in: 0..<19, using: &random) {
             case 0, 1: fresh[place].insert(try store.addPerson(named: "Person \(step)").rawValue)
-            case 2, 3: if let one { fresh[place].insert(try store.addNote("Note \(step)", about: one).rawValue) }
+            case 2, 3:
+                if let one {
+                    // Some are about two people.
+                    let other = step.isMultiple(of: 3) ? graph.people.keys.sorted().randomElement(using: &random) : nil
+                    fresh[place].insert(try store.addNote("Note \(step)", about: one, also: other.map { [$0: step.isMultiple(of: 2)] } ?? [:]).rawValue)
+                }
+            case 13:
+                if let one {
+                    try store.setCircle(SocialCircle.allCases.randomElement(using: &random), of: one)
+                    try store.setGoodToKnow("Fact \(step)", from: graph.person(one)?.goodToKnow ?? "", of: one)
+                }
             case 4: if let note { try store.setNote(note, text: "Edited \(step)") }
             case 5: if let note { try store.delete(note); deleted.insert(note.rawValue) }
             case 6:
