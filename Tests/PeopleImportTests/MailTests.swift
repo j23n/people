@@ -17,9 +17,11 @@ final class FakeMailServer: @unchecked Sendable {
     /// Numbers of emails the server fails to describe.
     var damaged: Set<Int> = []
     var certificate: String?
+    /// Hangs up instead of answering, once this many batches were read.
+    var batchesLeft = Int.max
     private(set) var log: [String] = []
 
-    func add(_ folder: String, _ number: Int, from: String, to: String, subject: String = "Hello", id: String? = nil, headers: String = "", flags: String = "", labels: String? = nil, extra: String = "NIL") {
+    func add(_ folder: String, _ number: Int, from: String, to: String, subject: String = "Hello", id: String? = nil, headers: String = "", flags: String = "", labels: String? = nil, extra: String = "NIL", year: Int = 2026) {
         func address(_ text: String) -> String {
             let list = text.split(separator: ",").map { entry in
                 let parts = entry.split(separator: "@")
@@ -27,10 +29,10 @@ final class FakeMailServer: @unchecked Sendable {
             }
             return list.isEmpty ? "NIL" : "(\(list.joined()))"
         }
-        let date = "\"Tue, 1 Dec 2026 10:\(number < 10 ? "0" : "")\(number):00 +0100\""
+        let date = "\"1 Dec \(year) 10:\(number < 10 ? "0" : "")\(number):00 +0100\""
         let title = "{\(subject.utf8.count)}\r\n\(subject)"
         let envelope = "(\(date) \(title) \(address(from)) \(address(from)) NIL \(address(to)) \(extra) NIL NIL \"<\(id ?? "\(folder)-\(number)")@example.com>\")"
-        folders[folder]!.emails[number] = "UID \(number) FLAGS (\(flags)) INTERNALDATE \" 1-Dec-2026 12:00:00 +0100\"\(labels.map { " X-GM-LABELS (\($0))" } ?? "") ENVELOPE \(envelope) BODY[HEADER.FIELDS (LIST-ID PRECEDENCE)] {\(headers.utf8.count + 2)}\r\n\(headers)\r\n"
+        folders[folder]!.emails[number] = "UID \(number) FLAGS (\(flags)) INTERNALDATE \" 1-Dec-\(year) 12:00:00 +0100\"\(labels.map { " X-GM-LABELS (\($0))" } ?? "") ENVELOPE \(envelope) BODY[HEADER.FIELDS (LIST-ID PRECEDENCE)] {\(headers.utf8.count + 2)}\r\n\(headers)\r\n"
     }
 
     final class Connection: MailTransport, @unchecked Sendable {
@@ -73,16 +75,29 @@ final class FakeMailServer: @unchecked Sendable {
                 let state = server.folders[folder]!
                 say("* 3 EXISTS", "* OK [UIDVALIDITY \(state.validity)] ok", "* OK [UIDNEXT \((state.emails.keys.max() ?? 0) + 1)] ok", "\(tag) OK [READ-ONLY] done")
             case "UID" where rest.hasPrefix("SEARCH"):
-                let numbers = server.folders[folder]!.emails.keys.sorted()
-                let start = rest.hasPrefix("SEARCH UID ") ? Int(rest.dropFirst(11).prefix(while: \.isNumber))! : 0
-                let found = numbers.filter { $0 >= start }
-                // The highest number always matches "n:*".
-                say("* SEARCH " + (found.isEmpty ? Array(numbers.suffix(1)) : found).map(String.init).joined(separator: " "), "\(tag) OK done")
+                let emails = server.folders[folder]!.emails, numbers = emails.keys.sorted()
+                let condition = rest.split(separator: " ")
+                let found: [Int]
+                if condition[1] == "UID" {
+                    let start = Int(condition[2].prefix(while: \.isNumber))!
+                    // The highest number always matches "n:*".
+                    found = numbers.filter { $0 >= start || $0 == numbers.last }
+                } else {
+                    // Every email is from the 1st, and the tests search for the 22nd.
+                    let year = Int(condition[2].suffix(4))!
+                    found = numbers.filter { number in
+                        let isRecent = Int(emails[number]!.split(separator: "1-Dec-", maxSplits: 1)[1].prefix(4))! > year
+                        return isRecent == (condition[1] == "SINCE")
+                    }
+                }
+                say("* SEARCH " + found.map(String.init).joined(separator: " "), "\(tag) OK done")
             case "UID":
                 let set = rest.split(separator: " ")[1].split(separator: ",").flatMap { part in
                     let ends = part.split(separator: ":").map { Int($0)! }
                     return Array(ends[0]...ends[ends.count - 1])
                 }
+                if server.batchesLeft == 0 { return }
+                server.batchesLeft -= 1
                 if !server.damaged.isDisjoint(with: set) { return say("\(tag) NO Internal error") }
                 for number in set { if let email = server.folders[folder]!.emails[number] { say("* \(number) FETCH (\(email))") } }
                 say("* 4 EXISTS", "\(tag) OK done")
@@ -152,6 +167,39 @@ struct MailImporterTests {
         #expect(try store.history.count == 601)
     }
 
+    @Test func readsOlderEmailsAfterTheRecentOnes() async throws {
+        for number in 1...600 { server.add("INBOX", number, from: "owen@example.com", to: "me@example.com", year: 2009) }
+        server.add("INBOX", 601, from: "mara@example.com", to: "me@example.com")
+        server.add("INBOX", 602, from: "mara@example.com", to: "me@example.com", year: 1999)
+        try store.history.saveNames([owen: "Owen Newname"])
+        let account = try await signIn()
+        // The connection breaks after the recent ones and two batches.
+        server.batchesLeft = 3
+        await #expect(throws: MailError.lost) { try await importer.update(account, now: now) }
+        #expect(try store.history.count == 501)
+        #expect(try importer.summary(account).updatedAt == now)
+        server.batchesLeft = .max
+        server.add("INBOX", 603, from: "mara@example.com", to: "me@example.com")
+        #expect(try await importer.update(account, now: now) == 102)
+        func fetched() -> [String] { server.log.filter { $0.contains("FETCH") }.map { String($0.split(separator: " ")[3]) } }
+        #expect(fetched() == ["601", "352:600,602", "102:351", "1:101", "603", "1:101"])
+        #expect(try store.history.names()[owen] == "Owen Newname", "an old name must not replace a newer one")
+        #expect(try await importer.update(account, now: now) == 0)
+        #expect(fetched().count == 6)
+        #expect(try store.history.count == 603)
+    }
+
+    @Test func readsWhatEarlierVersionsLeftOut() async throws {
+        server.add("INBOX", 1, from: "owen@example.com", to: "me@example.com", year: 2012)
+        server.add("INBOX", 2, from: "owen@example.com", to: "me@example.com")
+        let account = try await signIn()
+        try store.setSetting("mail.progress.\(account.id)", to: MailImporter.Progress(folders: ["INBOX": .init(validity: 1, last: 2)]))
+        #expect(try await importer.update(account, now: now) == 1)
+        #expect(server.log.filter { $0.contains("FETCH") }.map { $0.split(separator: " ")[3] } == ["1"])
+        #expect(try await importer.update(account, now: now) == 0)
+        #expect(server.log.count { $0.contains("FETCH") } == 1)
+    }
+
     @Test func leavesOutNewslettersAndMachines() async throws {
         server.add("INBOX", 1, from: "shop@example.com", to: "me@example.com", headers: "List-Unsubscribe:\r\n <https://example.com>\r\n")
         server.add("INBOX", 2, from: "list@example.com", to: "me@example.com", headers: "List-Id: <a.example.com>\r\n")
@@ -189,7 +237,7 @@ struct MailImporterTests {
         server.add("[Gmail]/All Mail", 2, from: "owen@example.com", to: "me@example.com", labels: "\"\\\\Inbox\"")
         #expect(try await importer.update(signIn(), now: now) == 2)
         #expect(try items().map(\.direction) == [.outgoing, .incoming])
-        #expect(server.log.count { $0.contains("EXAMINE") } == 1)
+        #expect(server.log.filter { $0.contains("EXAMINE") }.allSatisfy { $0.hasSuffix("\"[Gmail]/All Mail\"") })
     }
 
     @Test func oneDamagedEmailIsSkipped() async throws {
