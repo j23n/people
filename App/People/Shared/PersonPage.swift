@@ -670,7 +670,7 @@ private struct PanelNotes: View {
                 ForEach(notes) { note in
                     Button { model.edit(note) } label: {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(model.coloured(note, without: person.id)).foregroundStyle(Theme.ink).multilineTextAlignment(.leading).lineLimit(5)
+                            Text(formatted: model.coloured(note, without: person.id)).foregroundStyle(Theme.ink).multilineTextAlignment(.leading).lineLimit(5)
                             Text(model.phrases.day(note.date)).font(.system(size: Theme.small)).foregroundStyle(Theme.muted)
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                     }.buttonStyle(.plain).noteMenu(note)

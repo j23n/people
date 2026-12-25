@@ -199,7 +199,7 @@ private struct NotesFeed: View {
                     Avatar(person, size: 40)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(person.name).font(.system(size: 15, weight: .bold))
-                        Text(model.coloured(note, without: person.id)).font(.system(size: 16)).multilineTextAlignment(.leading)
+                        Text(formatted: model.coloured(note, without: person.id)).font(.system(size: 16)).multilineTextAlignment(.leading)
                         Text("Your note, \(model.phrases.long(note.date))").font(.system(size: 13))
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.foregroundStyle(hue.ink).padding(15).background(hue.tint, in: .rect(cornerRadius: 22)).contentShape(.rect)
