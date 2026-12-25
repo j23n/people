@@ -19,15 +19,15 @@ struct NoteBody: View {
     @ViewBuilder private func row(_ line: Markdown.Line, _ text: AttributedString) -> some View {
         switch line.kind {
         // An empty line is as high as one with text.
-        case .text: Text(text.characters.isEmpty ? " " : text).fixedSize(horizontal: false, vertical: true)
-        case let .heading(level): Text(text).font(.system(size: Theme.sectionTitle + (level == 1 ? 2 : 0), weight: .bold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+        case .text: Text(formatted: text.characters.isEmpty ? " " : text).fixedSize(horizontal: false, vertical: true)
+        case let .heading(level): Text(formatted: text).font(.system(size: Theme.sectionTitle + (level == 1 ? 2 : 0), weight: .bold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         case .quote:
-            Text(text).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.leading, 10)
+            Text(formatted: text).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.leading, 10)
                 .overlay(alignment: .leading) { Capsule().fill(Theme.line).frame(width: 3) }
         case .bullet, .numbered, .task:
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 marker(line).foregroundStyle(Theme.muted)
-                Text(text).fixedSize(horizontal: false, vertical: true)
+                Text(formatted: text).fixedSize(horizontal: false, vertical: true)
             }.padding(.leading, 2 + CGFloat(min(line.level, 4)) * 16)
         }
     }
@@ -36,6 +36,22 @@ struct NoteBody: View {
         if case let .task(isDone) = line.kind {
             Image(systemName: isDone ? "checkmark.square" : "square").accessibilityLabel(isDone ? "Done" : "To do")
         } else { Text(line.marker ?? "").monospacedDigit() }
+    }
+}
+
+extension Text {
+    /// The app's rounded font has no italic, so those words are in the
+    /// system's plain one, and code is in the one for code.
+    init(formatted text: AttributedString) {
+        let designs = text.runs.map { run -> Font.Design? in
+            guard let intent = run.inlinePresentationIntent else { return nil }
+            return intent.contains(.code) ? .monospaced : intent.contains(.emphasized) ? .default : nil
+        }
+        guard designs.contains(where: { $0 != nil }) else { self.init(text); return }
+        self = zip(text.runs, designs).reduce(Text(verbatim: "")) { result, next in
+            let part = Text(AttributedString(text[next.0.range]))
+            return Text("\(result)\(next.1.map { part.fontDesign($0) } ?? part)")
+        }
     }
 }
 
