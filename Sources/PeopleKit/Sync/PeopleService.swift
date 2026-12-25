@@ -87,14 +87,19 @@ extension SyncAppInfo {
     /// What the shared screens say about People.
     public static let people = SyncAppInfo(
         name: "People", tagline: "The people in your life, on your own devices", content: "people and notes", isPlural: true,
-        wayToSync: "open Sync, which is in the sidebar on a Mac and under Settings on an iPhone or iPad")
+        wayToSync: "open Sync, which is in the sidebar on a Mac and under Settings on an iPhone or iPad",
+        keepsOwnLibrary: true, takesEditsEarly: true)
 }
 
 extension SyncModel {
     /// Runs sync, and has what the shared screens show.
     ///
-    /// - Parameter defaults: keeps what the person answered there.
-    public convenience init(_ sync: PeopleSync, defaults: UserDefaults) { self.init(app: .people, service: PeopleService(sync: sync), defaults: defaults) }
+    /// - Parameters:
+    ///   - defaults: keeps what the person answered there.
+    ///   - clock: another time than now is for the demo.
+    public convenience init(_ sync: PeopleSync, defaults: UserDefaults, clock: @escaping @Sendable () -> Date = { Date() }) {
+        self.init(app: .people, service: PeopleService(sync: sync), defaults: defaults, clock: clock)
+    }
 }
 
 extension PeopleSync {

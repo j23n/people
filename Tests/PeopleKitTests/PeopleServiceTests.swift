@@ -140,6 +140,17 @@ struct PeopleServiceTests {
         #expect(try iphone.reviewItems().isEmpty)
     }
 
+    /// A push may come while the app is in the background, where iOS stops it
+    /// once it says that it's done.
+    @Test func aPushBringsTheHistoryToo() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, model = try model(vault.iphone.sync)
+        await model.start()
+        try mac.history.save([text("1", owen, "One", at: date(2026, 12, 1))])
+        try await vault.exchange([vault.mac])
+        await model.syncWithFiles()
+        #expect(try vault.iphone.store.history.count == 1)
+    }
+
     @Test func thingsHaveTheirNames() async throws {
         let vault = try await TestVault(), mac = vault.mac.store, service = PeopleService(sync: vault.mac.sync)
         let owen = try mac.addPerson(named: "Owen Achebe"), note = try mac.addNote("Allergic to nuts.", about: owen, on: vault.clock.now)

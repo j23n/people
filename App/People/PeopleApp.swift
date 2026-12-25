@@ -72,11 +72,15 @@ struct LaunchView<Content: View>: View {
     private static var icon: Image { Image("Icon") }
 
     var body: some View {
+        page.syncColors(card: Theme.card, page: Theme.page, textOnTint: Theme.onInk)
+    }
+
+    @ViewBuilder private var page: some View {
         if let model = launch.model {
             #if DEBUG
             // For Scripts/screenshots.sh.
             if let picture = UserDefaults.standard.string(forKey: "picture").flatMap(SyncPicture.init) {
-                picture.view(app: .people, icon: Self.icon).background(Theme.page).tint(Theme.accent).fontDesign(.rounded)
+                picture.view(app: .people, icon: Self.icon, now: DemoData.now).background(Theme.page).tint(Theme.accent).fontDesign(.rounded)
             } else { open(model) }
             #else
             open(model)
