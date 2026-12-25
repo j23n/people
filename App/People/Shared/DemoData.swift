@@ -172,7 +172,7 @@ enum DemoData {
         add(phone(101), .message, .incoming, date(2026, 12, 22, 9), "See you at the station at 6")
         add(phone(101), .message, .outgoing, date(2026, 12, 21, 20), "The train gets in at 17:52")
         add(phone(102), .meeting, .none, date(2026, 12, 21, 14), title: "Budget review", minutes: 45)
-        add(phone(142), .message, .incoming, date(2026, 12, 20, 11), "Parcel is with your neighbour")
+        add(phone(142), .message, .incoming, date(2026, 12, 20, 11), "Parcel is with your neighbor")
         add(phone(103), .phone, .incoming, date(2026, 12, 18, 18), minutes: 9)
         add(phone(104), .message, .incoming, date(2026, 12, 13, 16), "Thanks, the intro worked!")
         add(phone(108), .message, .outgoing, date(2026, 12, 5, 19), "Are you around over the holidays?")

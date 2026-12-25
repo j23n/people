@@ -17,7 +17,7 @@ struct MacRoot: View {
             List(selection: $navigator.place) {
                 Section {
                     label("Today", "sun.max", .today)
-                    label("People", "person.2", .people).badge(model.people.count)
+                    label("People", "person.2", .people, badge: model.people.count)
                     label("Notes", "note.text", .notes)
                 }
                 if !model.graph.groups.isEmpty {
@@ -26,15 +26,15 @@ struct MacRoot: View {
                             Label {
                                 Text(PeopleGraph.title(ofGroup: group))
                             } icon: {
-                                Circle().fill(Theme.hue(EntityID(.person, group)).ink).frame(width: 9, height: 9)
+                                Circle().fill(Theme.hue(ofGroup: group, in: model.graph.groups).ink).frame(width: 9, height: 9)
                             }.badge(model.graph.members(ofGroup: group).count).tag(Navigator.Place.group(group))
                         }
                     }
                 }
                 Section {
-                    label("To review", "exclamationmark.circle", .review).badge(model.toReview)
-                    label("Accounts", "envelope", .accounts).badge(model.accountsNeedingYou)
-                    label("Sync", "arrow.triangle.2.circlepath", .sync).badge(model.syncDecisions)
+                    label("To review", "exclamationmark.circle", .review, badge: model.toReview)
+                    label("Accounts", "envelope", .accounts, badge: model.accountsNeedingYou)
+                    label("Sync", "arrow.triangle.2.circlepath", .sync, badge: model.syncDecisions)
                     label("Settings", "slider.horizontal.3", .settings)
                 }
             }
@@ -75,8 +75,9 @@ struct MacRoot: View {
         #endif
     }
 
-    private func label(_ title: String, _ symbol: String, _ place: Navigator.Place) -> some View {
-        SidebarLabel(title: title, symbol: symbol, isSelected: navigator.place == place).tag(place)
+    /// The tag has to come last, or the row can't be selected.
+    private func label(_ title: String, _ symbol: String, _ place: Navigator.Place, badge: Int = 0) -> some View {
+        SidebarLabel(title: title, symbol: symbol, isSelected: navigator.place == place).badge(badge).tag(place)
     }
 
     @ViewBuilder private var place: some View {

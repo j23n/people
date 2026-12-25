@@ -102,7 +102,7 @@ extension View {
     /// A sheet on the iPhone, and beside the button on the others.
     @ViewBuilder func chooser(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> some View) -> some View {
         if Theme.isDense {
-            popover(isPresented: isPresented, arrowEdge: .bottom) { content().frame(width: Theme.fit(360, iPad: 360, mac: 320)).environment(\.isInColumn, false) }
+            popover(isPresented: isPresented, arrowEdge: AppModel.isMac ? .bottom : .top) { content().frame(width: Theme.fit(360, iPad: 360, mac: 320)).environment(\.isInColumn, false) }
         } else {
             sheet(isPresented: isPresented) { content().presentationDetents([.fraction(0.72), .large]) }
         }
@@ -129,7 +129,10 @@ private struct CircleChooser: View {
                 Segments(options: [(false, "Personal"), (true, "Work")], selection: .init(get: { person.isWork }, set: { value in model.perform { try model.store.setIsWork(value, of: id) } }))
                     .padding(.top, Theme.fit(8, iPad: 4, mac: 3))
             }.padding(Theme.fit(20, iPad: 16, mac: 14))
-            Group { if Theme.isDense { content } else { ScrollView { content } } }.background(Theme.page)
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView { content }
+            }.background(Theme.page)
         }
     }
 

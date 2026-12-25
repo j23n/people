@@ -663,7 +663,8 @@ struct BetweenYou: View {
     private struct Key: Equatable { var subject: PersonSummary.Subject; var revision: Int }
 
     var body: some View {
-        Group {
+        // An empty group would never load them.
+        VStack(spacing: 0) {
             if !entries.isEmpty {
                 PersonSection("Between you", action: ("See everything", { navigator.open(.history(subject)) })) {
                     VStack(spacing: Theme.fit(9, iPad: 8, mac: 6)) {

@@ -95,6 +95,8 @@ enum Theme {
     static func row(_ iPhone: CGFloat) -> CGFloat { fit(iPhone, iPad: iPhone - 2, mac: iPhone - 4) }
 
     static func hue(_ person: EntityID) -> Hue { people[PersonSummary.colour(of: person)] }
+    /// Groups next to each other never have the same one.
+    static func hue(ofGroup group: String, in groups: [String]) -> Hue { people[(groups.firstIndex(of: group) ?? 0) % people.count] }
     static func hue(_ summary: PersonSummary) -> Hue { summary.colour.map { people[$0] } ?? .grey }
 }
 
