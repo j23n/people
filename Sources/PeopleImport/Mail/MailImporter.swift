@@ -6,7 +6,8 @@ import PeopleKit
 public struct MailImporter: Sendable {
     /// More other recipients than this makes it an announcement, not contact.
     static let largeEmail = 6
-    static let firstYears = 4
+    /// Emails from the last years come first, and then the older ones.
+    static let recentYears = 4
     static let batchSize = 250
     /// An address you often send from is yours, even if it isn't the account's.
     static let ownAfterSending = 3
@@ -40,6 +41,10 @@ public struct MailImporter: Sendable {
             /// Changes when the server numbers its emails anew.
             var validity: Int
             var last: Int
+            /// Emails from before `recentYears` are read from the highest
+            /// number down. This is the lowest one so far, and 0 once all are
+            /// in. Versions that left them out never set it.
+            var older: Int?
         }
         var folders: [String: Folder] = [:]
         var sentFrom: [String: Int] = [:]
@@ -132,46 +137,69 @@ public struct MailImporter: Sendable {
             throw MailError.signInRefused(text)
         }
 
-        let start = Calendar.current.date(byAdding: .year, value: -Self.firstYears, to: now) ?? now
-        var added = 0
-        for (folder, isSent) in Self.folders(toRead: try await client.folders(), hasLabels: await client.hasLabels) {
+        let start = Calendar.current.date(byAdding: .year, value: -Self.recentYears, to: now) ?? now
+        let folders = Self.folders(toRead: try await client.folders(), hasLabels: await client.hasLabels)
+        var added = 0, batches = 0
+
+        /// Reads one batch. The folder's new position is saved with the emails,
+        /// so stopping halfway neither skips nor repeats any.
+        func read(_ batch: ArraySlice<Int>, of folder: MailFolder, isSent: Bool, isOlder: Bool, upTo position: Progress.Folder) async throws {
+            try Task.checkCancellation()
+            let headers = try await client.headers(batch)
+            added += try store.db.transaction {
+                let count = try save(headers, isSent: isSent, isOlder: isOlder, account: account, progress: &progress)
+                progress.folders[folder.name] = position
+                try save(progress, for: account)
+                return count
+            }
+            report?(added)
+            batches += 1
+            if batches % 10 == 0 { store.didChange() }
+        }
+
+        for (folder, isSent) in folders {
             let opened: (validity: Int, next: Int?)
             // Shared folders can be listed and still be closed to you.
             do { opened = try await client.open(folder) } catch MailError.refused { continue }
-            var last = progress.folders[folder.name].flatMap { $0.validity == opened.validity ? $0.last : nil }
-            if let last, let next = opened.next, next <= last + 1 { continue }
+            let known = progress.folders[folder.name].flatMap { $0.validity == opened.validity ? $0 : nil }
+            if let known, let next = opened.next, next <= known.last + 1 { continue }
             // Asking for everything after the last one always includes the last one.
-            let numbers = if let last { try await client.search("UID \(last + 1):*").filter { $0 > last } } else { try await client.search("SINCE \(MailText.day(start))") }
+            let numbers = if let last = known?.last { try await client.search("UID \(last + 1):*").filter { $0 > last } } else { try await client.search("SINCE \(MailText.day(start))") }
 
+            var position = known ?? .init(validity: opened.validity, last: 0)
             for first in stride(from: 0, to: numbers.count, by: Self.batchSize) {
-                try Task.checkCancellation()
                 let batch = numbers[first..<min(first + Self.batchSize, numbers.count)]
-                let headers = try await client.headers(batch)
-                last = batch.last
-                // The position is saved with the emails, so stopping halfway
-                // neither skips nor repeats any.
-                added += try store.db.transaction {
-                    let count = try save(headers, isSent: isSent, account: account, progress: &progress)
-                    progress.folders[folder.name] = .init(validity: opened.validity, last: batch[batch.endIndex - 1])
-                    try save(progress, for: account)
-                    return count
-                }
-                report?(added)
-                if (first / Self.batchSize) % 10 == 9 { store.didChange() }
+                position.last = batch[batch.endIndex - 1]
+                try await read(batch, of: folder, isSent: isSent, isOlder: false, upTo: position)
             }
-            // Skips older emails for good, which the first search left out.
-            if let end = [last, opened.next.map { $0 - 1 }].compactMap({ $0 }).max() {
-                progress.folders[folder.name] = .init(validity: opened.validity, last: end)
-                try save(progress, for: account)
-            }
+            // The first search left out older emails. Those have their own turn.
+            if let next = opened.next { position.last = max(position.last, next - 1) }
+            progress.folders[folder.name] = position
+            try save(progress, for: account)
         }
         progress.updatedAt = now
         try save(progress, for: account)
+
+        for (folder, isSent) in folders {
+            guard var position = progress.folders[folder.name], position.older != 0 else { continue }
+            do { guard try await client.open(folder).validity == position.validity else { continue } } catch MailError.refused { continue }
+            var numbers = try await client.search("BEFORE \(MailText.day(start))")[...]
+            if let older = position.older { numbers = numbers.prefix { $0 < older } }
+            while !numbers.isEmpty {
+                let batch = numbers.suffix(Self.batchSize)
+                position.older = batch[batch.startIndex]
+                try await read(batch, of: folder, isSent: isSent, isOlder: true, upTo: position)
+                numbers = numbers.dropLast(batch.count)
+            }
+            position.older = 0
+            progress.folders[folder.name] = position
+            try save(progress, for: account)
+        }
         await client.signOut()
         return added
     }
 
-    private func save(_ headers: [MailHeader], isSent: Bool, account: MailAccount, progress: inout Progress) throws -> Int {
+    private func save(_ headers: [MailHeader], isSent: Bool, isOlder: Bool, account: MailAccount, progress: inout Progress) throws -> Int {
         if isSent {
             for sender in headers.compactMap(\.from) { progress.sentFrom[sender.identity.value, default: 0] += 1 }
         }
@@ -191,7 +219,7 @@ public struct MailImporter: Sendable {
             }
         }
         for item in items { try store.db.execute("INSERT OR IGNORE INTO mail_items(account, item) VALUES(?, ?)", [.text(account.id), .text(item.id)]) }
-        try store.history.saveNames(names)
+        try store.history.saveNames(names, replacing: !isOlder)
         return try store.history.save(items)
     }
 
