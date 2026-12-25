@@ -4,6 +4,7 @@ import SwiftUI
 struct SearchField: View {
     let prompt: String
     @Binding var text: String
+    @Environment(\.isInColumn) private var isInColumn
 
     var body: some View {
         HStack(spacing: 8) {
@@ -14,7 +15,7 @@ struct SearchField: View {
             }
         }
         .padding(.horizontal, Theme.fit(14, iPad: 12, mac: 10)).frame(minHeight: Theme.fit(44, iPad: 38, mac: 28))
-        .background(Theme.card, in: .capsule)
+        .background(isInColumn ? Theme.quiet : Theme.card, in: .capsule)
     }
 }
 

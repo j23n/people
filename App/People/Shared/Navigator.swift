@@ -3,11 +3,13 @@ import SwiftUI
 
 /// The places any screen can lead to.
 enum Route: Hashable {
+    /// Someone, beside the list where there is room.
     case subject(PersonSummary.Subject)
+    /// Someone's own page.
+    case page(EntityID)
     /// Everything with someone.
     case history(PersonSummary.Subject)
     case review
-
     static func person(_ id: EntityID) -> Route { .subject(.person(id)) }
 }
 
@@ -15,36 +17,60 @@ enum Route: Hashable {
 /// Where the window is.
 @Observable
 final class Navigator {
-    enum Place: Hashable { case today, people, log, review, accounts, sync, settings }
+    enum Place: Hashable {
+        case today, people, notes, review, accounts, sync, settings
+        /// The people in one group.
+        case group(String)
 
-    var place: Place? = .today { didSet { if place != oldValue { history = nil } } }
-    /// Shown beside the list of people, or beside the ones to review.
+        /// Whether it is the table of people.
+        var isPeople: Bool {
+            switch self { case .people, .group: true; default: false }
+        }
+    }
+
+    var place: Place? = .today {
+        didSet {
+            guard place != oldValue else { return }
+            path = []
+            if place?.isPeople != oldValue?.isPeople { selected = nil }
+        }
+    }
+    /// Shown beside the people, or beside the ones to review.
     var selected: PersonSummary.Subject?
+    /// The pages on top of the place, the last one in front.
+    private(set) var path: [Route] = []
     var event: OpenedEvent?
-    var history: PersonSummary.Subject?
 
     func open(_ route: Route) {
         switch route {
         case let .subject(subject):
-            selected = subject
-            if case .unnamed = subject { place = .review } else { place = .people }
-            if history != subject { history = nil }
-        case let .history(subject): history = subject
+            if case .unnamed = subject {
+                place = .review
+                (selected, path) = (subject, [])
+            } else if place?.isPeople == true, path.isEmpty { selected = subject } else if case let .person(id) = subject { push(.page(id)) }
         case .review: place = .review
+        case .page, .history: push(route)
         }
     }
 
+    private func push(_ route: Route) { if path.last != route { path.append(route) } }
+    func back() { _ = path.popLast() }
+
     /// Goes from a number to the person it turned out to be.
-    func replace(with person: EntityID) { open(.person(person)) }
+    func replace(with person: EntityID) {
+        place = .people
+        (selected, path) = (.person(person), [])
+    }
+
     /// Goes back from someone who is no longer listed.
-    func leave() { (selected, history) = (nil, nil) }
+    func leave() { (selected, path) = (nil, []) }
 }
 #else
 /// Where one tab is.
 @Observable
 final class Navigator {
     var path: [Route] = []
-    /// Shown beside the list of people where an iPad has room for both.
+    /// Shown beside the people where an iPad has room for both.
     private(set) var selected: PersonSummary.Subject?
     var event: OpenedEvent?
 

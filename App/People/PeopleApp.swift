@@ -1,5 +1,6 @@
 import PeopleKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct PeopleApp: App {
@@ -122,7 +123,40 @@ final class AppDelegate: NSObject {
 }
 
 #if os(iOS)
-extension AppDelegate: UIApplicationDelegate {
+extension AppDelegate: UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// What was tapped on a notification about a meeting.
+    struct Answer: Sendable {
+        let event: String
+        /// Otherwise there is nothing to write.
+        let writes: Bool
+    }
+
+    /// Called with an answer, also with one from before the app was ready.
+    static var onAnswer: ((Answer) async -> Void)? {
+        didSet {
+            guard let onAnswer, let answer = waiting else { return }
+            waiting = nil
+            Task { await onAnswer(answer) }
+        }
+    }
+    private static var waiting: Answer?
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories([DailyReminder.meetingCategory])
+        return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let event = response.notification.request.content.userInfo[DailyReminder.eventKey] as? String, response.actionIdentifier != UNNotificationDismissActionIdentifier else { return }
+        await Self.receive(Answer(event: event, writes: response.actionIdentifier != DailyReminder.nothing))
+    }
+
+    private static func receive(_ answer: Answer) async { if let onAnswer { await onAnswer(answer) } else { waiting = answer } }
+
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         guard let change = Self.onRemoteChange else { return .noData }
         await change()

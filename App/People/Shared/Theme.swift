@@ -167,6 +167,8 @@ struct PillStyle: ButtonStyle {
         case filled(Hue), raised(Hue), marked(Hue)
         /// On a column, beside a main button in this hue.
         case tinted(Hue)
+        /// Without a background, for something that is on already.
+        case clear
     }
     var weight: Weight = .primary
     var fills = false
@@ -189,6 +191,7 @@ struct PillStyle: ButtonStyle {
         case let .raised(hue): (Theme.raised, hue.ink)
         case let .marked(hue): (hue.mid, hue.ink)
         case let .tinted(hue): (hue.tint, hue.ink)
+        case .clear: (.clear, Theme.accent)
         }
         configuration.label
             .font(.system(size: Theme.text, weight: .semibold))

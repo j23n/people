@@ -4,50 +4,69 @@ import SwiftUI
 /// A reason to get in touch, on the person's own page.
 struct NudgeCard: View {
     let nudge: Nudge
+    /// Whether it's in the person's color, to stand out in a white column.
+    var isTinted = false
     @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
-    @Environment(\.isInColumn) private var isInColumn
+
+    private var hue: Hue { Theme.hue(model.graph.resolve(nudge.person) ?? nudge.person) }
 
     var body: some View {
-        // A column is white, so there the card has the person's color.
-        let hue = isInColumn ? Theme.hue(model.graph.resolve(nudge.person) ?? nudge.person) : nil
-        VStack(alignment: .leading, spacing: Theme.fit(16, iPad: 12, mac: 10)) {
-            VStack(alignment: .leading, spacing: Theme.fit(4, iPad: 2, mac: 2)) {
-                Text(nudge.title).font(.system(size: Theme.fit(19, iPad: 17, mac: 15), weight: .bold)).tracking(-0.2)
-                Text(nudge.detail).font(.system(size: Theme.text))
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 8) {
-                Button(title, action: act).buttonStyle(.pill(hue.map(PillStyle.Weight.filled) ?? .primary, fills: true))
-                Button("Tomorrow") { model.perform { try model.store.dismiss(nudge, until: model.tomorrow) } }.buttonStyle(.pill(hue.map(PillStyle.Weight.raised) ?? .quiet, fills: true))
+        Group {
+            if isTinted {
+                VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 10, mac: 8)) {
+                    text
+                    HStack(spacing: 8) {
+                        Button(title, action: act).buttonStyle(.pill(.filled(hue), fills: true))
+                        Button("Later", action: putOff).buttonStyle(.pill(.raised(hue), fills: true))
+                    }
+                }.foregroundStyle(hue.ink).padding(Theme.fit(16, iPad: 14, mac: 12)).onCard(hue.tint, radius: Theme.innerRadius + 4)
+            } else {
+                HStack(spacing: 8) {
+                    text.foregroundStyle(Theme.ink)
+                    Button(title, action: act).buttonStyle(.pill(.tinted(hue)))
+                    Button("Later", systemImage: "clock", action: putOff).labelStyle(.iconOnly).buttonStyle(.pill(.quiet, padding: Theme.fit(13, iPad: 11, mac: 7))).help("Later")
+                }.padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12).onCard()
             }
-        }
-        .foregroundStyle(hue?.ink ?? Theme.ink)
-        .padding(Theme.fit(18, iPad: 14, mac: 12))
-        .onCard(hue?.tint)
-        .contextMenu { Button("Dismiss") { model.perform { try model.store.dismiss(nudge) } } }
+        }.contextMenu { Button("Dismiss", systemImage: "bell.slash") { model.perform { try model.store.dismiss(nudge, at: model.now) } } }
     }
 
-    private var title: String {
-        switch nudge.action {
-        case .pickDate: "Pick a date"
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(nudge.title).font(.system(size: Theme.fit(16, iPad: 15, mac: 13), weight: .bold))
+            Text(nudge.detail).font(.system(size: Theme.small)).foregroundStyle(isTinted ? hue.ink : Theme.muted)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var title: String { nudge.action.title }
+    private func putOff() { model.perform { try model.store.dismiss(nudge, until: model.tomorrow, at: model.now) } }
+    private func act() { if let next = model.act(on: nudge) { sheet = next } }
+}
+
+extension Nudge.Action {
+    var title: String {
+        switch self {
+        case .pickDate: "Pick a day"
         case .write: "Message"
         case .call: "Call"
-        case .addNote: "Add note"
+        case .addNote: "Write"
         case .markDone: "Done"
-        }
-    }
-
-    private func act() {
-        switch nudge.action {
-        case .pickDate: sheet = .plan(nudge)
-        case .write: sheet = .message
-        case .call: sheet = .call
-        case .addNote: sheet = .note(nil)
-        case .markDone: if let reminder = nudge.reminder { model.perform { try model.store.finish(reminder) } }
         }
     }
 }
 
 extension AppModel {
     var tomorrow: Date { Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) ?? now }
+
+    /// Does what a nudge asks for, or returns what to open for it.
+    func act(on nudge: Nudge) -> PersonSheet? {
+        switch nudge.action {
+        case .pickDate: return .plan(nudge)
+        case .write: return .message
+        case .call: return .call
+        case .addNote: write(about: nudge)
+        case .markDone: if let reminder = nudge.reminder { perform { try store.finish(reminder, at: now) } }
+        }
+        return nil
+    }
 }

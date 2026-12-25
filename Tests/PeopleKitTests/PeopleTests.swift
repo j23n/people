@@ -123,14 +123,6 @@ struct HistoryTests {
         #expect(try store.unnamed(now: date(2026, 12, 22)).count == 1)
     }
 
-    @Test func namesGoByLetter() throws {
-        let store = try makeStore()
-        for name in ["Zoe", "émile", "Owen", "+49 171", "Özlem", "Elise", "Emma"] { try store.addPerson(named: name) }
-        let sections = LetterSection.sections(try store.people())
-        #expect(sections.map(\.letter) == ["E", "O", "Z", "#"])
-        #expect(sections.first?.people.map(\.name) == ["Elise", "émile", "Emma"])
-    }
-
     @Test func savingAgainAddsNothing() throws {
         let store = try makeStore()
         let item = text("1", phone("0171 2345678"), "Hello", at: date(2026, 1, 1))

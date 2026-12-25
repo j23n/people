@@ -29,11 +29,19 @@ final class AppModel {
     private(set) var graph = PeopleGraph()
     /// Everyone, by when you were last in touch.
     private(set) var people: [PersonSummary] = []
-    /// The same people, by name.
-    private(set) var letters: [LetterSection] = []
+    /// The same people, by who they are.
+    private var summaries: [EntityID: PersonSummary] = [:]
+    /// The next step with someone: what is due, or what comes after today.
+    private(set) var nextSteps: [EntityID: NextStep] = [:]
+    private(set) var daily = Daily()
+    /// A note to have in mind for someone you see today.
+    private(set) var recall: (event: Event, note: Note)?
+    /// How many people could be put in a circle in one go.
+    private(set) var toPlace = 0
+    /// Whether those are being asked about.
+    var isPlacing = false
+    private(set) var noteReader: NoteReader?
     private var waysToReach: [EntityID: [Reaching.Option]] = [:]
-    private(set) var digest = Digest()
-    private(set) var agenda = Agenda()
     private var allUnnamed: [PersonSummary] = []
     /// Events that are over and still need to hear who was there.
     private(set) var openEvents: [Event] = []
@@ -47,6 +55,20 @@ final class AppModel {
         let guessed = Set(matches.compactMap { if case let .knownName(identity, _, _) = $0 { PersonSummary.Subject.unnamed(identity) } else { nil } })
         return allUnnamed.filter { !guessed.contains($0.id) }
     }
+    /// The note that is being written, over everything else.
+    var writing: NoteDraft?
+    /// On the iPhone, which has no tab for them.
+    var showsSettings = false
+    /// Whether the iPhone still has to be unlocked.
+    var isLocked = false
+    @ObservationIgnored var unlock: (() async -> Void)?
+    /// Whether the iPhone asks for a note after a meeting.
+    var asksAfterMeetings: Bool { didSet { defaults.set(asksAfterMeetings, forKey: Self.asksAfterMeetingsKey) } }
+    private static let asksAfterMeetingsKey = "asksAfterMeetings"
+    /// Whose page has room to write on it.
+    @ObservationIgnored var pageWithRoom: EntityID?
+    /// The notes that are being written there, by whose page it is.
+    var drafts: [EntityID: NoteDraft] = [:]
     var toReview: Int { matches.count + unnamed.count + openEvents.count }
     private(set) var settled: [SettledChange] = []
     /// Goes up whenever anything above changes.
@@ -98,6 +120,7 @@ final class AppModel {
         self.linkedIn = LinkedInModel(importer: linkedIn)
         #endif
         self.isDemo = isDemo
+        asksAfterMeetings = defaults.object(forKey: Self.asksAfterMeetingsKey) as? Bool ?? true
         usesPhotos = (try? store.usesPhotos) ?? true
     }
 
@@ -189,8 +212,12 @@ final class AppModel {
             Task { await contacts.refresh() }
             return
         }
+        openKeptDrafts()
         Task { await contacts.follow() }
         AppDelegate.onRemoteChange = { [weak self] in await self?.sync() }
+        #if os(iOS)
+        AppDelegate.onAnswer = { [weak self] in await self?.answer($0) }
+        #endif
         Task { await open() }
         Task {
             hadOlderSync = (try? await devicesSync.hadOlderSync) ?? false
@@ -237,6 +264,8 @@ final class AppModel {
     }
 
     #if os(iOS)
+    func planReminders() { DailyReminder.reschedule(store: store, asksAfterMeetings: asksAfterMeetings) }
+
     /// Syncs while the app is in front.
     func setActive(_ isActive: Bool) { if !isDemo { syncModel.setActive(isActive) } }
     #endif
@@ -259,21 +288,45 @@ final class AppModel {
             do {
                 let result = try await Task.detached {
                     let people = try store.people(now: now)
-                    return (try store.graph(), people, LetterSection.sections(people), try store.ways(now: now), try store.unnamed(now: now), try store.openEvents(now: now),
-                            try store.digest(now: now), try store.agenda(now: now), try store.reviewItems(),
-                            try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)))
+                    let daily = try store.daily(now: now), digest = try store.digest(now: now)
+                    return Loaded(
+                        graph: try store.graph(), people: people, ways: try store.ways(now: now), unnamed: try store.unnamed(now: now), openEvents: try store.openEvents(now: now),
+                        daily: daily, recall: try store.noteToRecall(for: daily), nextSteps: NextStep.all(in: digest, daily), toPlace: try store.toPlace(now: now).count,
+                        reader: try store.noteReader(now: now), review: try store.reviewItems(), settled: try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)))
                 }.value
-                (graph, people, letters, waysToReach, allUnnamed, openEvents, digest, agenda, openReview, settled) = result
+                show(result)
                 loadedAt = now
                 revision += 1
                 await refreshDevices()
                 await contacts.compare()
                 #if os(iOS)
-                if !isDemo { DailyReminder.reschedule(store: store) }
+                if !isDemo { planReminders() }
                 #endif
             } catch { problem = "\(error)" }
         }
     }
+
+    /// Everything that is read at once.
+    private struct Loaded: Sendable {
+        var graph: PeopleGraph, people: [PersonSummary], ways: [EntityID: [Reaching.Option]], unnamed: [PersonSummary], openEvents: [Event]
+        var daily: Daily, recall: (event: Event, note: Note)?, nextSteps: [EntityID: NextStep], toPlace: Int
+        var reader: NoteReader, review: [ReviewItem], settled: [SettledChange]
+    }
+
+    private func show(_ loaded: Loaded) {
+        graph = loaded.graph
+        people = loaded.people
+        summaries = Dictionary(loaded.people.compactMap { summary in if case let .person(id) = summary.id { (id, summary) } else { nil } }, uniquingKeysWith: { a, _ in a })
+        waysToReach = loaded.ways
+        allUnnamed = loaded.unnamed
+        openEvents = loaded.openEvents
+        (daily, recall, nextSteps, toPlace, noteReader) = (loaded.daily, loaded.recall, loaded.nextSteps, loaded.toPlace, loaded.reader)
+        openReview = loaded.review
+        settled = loaded.settled
+    }
+
+    /// Someone as the lists show them.
+    func summary(_ person: EntityID) -> PersonSummary? { graph.resolve(person).flatMap { summaries[$0] } }
 
     /// The demo always shows the same day.
     var now: Date {
@@ -296,9 +349,19 @@ final class AppModel {
         // macOS answers on a background thread.
         openURL(link) { @Sendable accepted in
             Task { @MainActor in
-                if accepted { self.opened = opened } else { self.problem = "Couldn’t open \(opened.channel.name)" }
+                if accepted { self.hasOpened(opened) } else { self.problem = "Couldn’t open \(opened.channel.name)" }
             }
         }
+    }
+
+    /// A call leads to a note about it. For a message, the app only asks
+    /// whether it was sent.
+    private func hasOpened(_ app: OpenedApp) {
+        guard TimelineEntry.Kind(app.channel) == .call else { opened = app; return }
+        if pageWithRoom == app.person {
+            if let draft = drafts[app.person] { draft.continueAfterCall(app.channel, on: now) } else { drafts[app.person] = NoteDraft(.call(app.channel), about: [app.person], on: now) }
+        } else { writing = NoteDraft(.call(app.channel), about: [app.person], on: now) }
+        keepDrafts()
     }
 
     func timeline(_ subject: PersonSummary.Subject, kind: TimelineEntry.Kind?, matching query: String, limit: Int) async -> Timeline {
@@ -636,6 +699,19 @@ final class AppModel {
         await syncModel.start()
         await refreshDevices()
         importedAt = syncedAt.addingTimeInterval(-1320)
+    }
+
+    /// Opens what Scripts/screenshots.sh asks for, once there is someone.
+    func showDemoNote() async {
+        while people.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        switch UserDefaults.standard.string(forKey: "write") {
+        case "call": writing = NoteDraft(.call(.phone), about: [DemoData.elise], on: now, text: DemoData.callNote)
+        case "note": writing = NoteDraft(on: now, text: DemoData.lunchNote)
+        case "empty": writing = NoteDraft(on: now)
+        case "meeting": if let nudge = missingNotes.first { writing = draft(about: nudge) }
+        default: break
+        }
+        if UserDefaults.standard.bool(forKey: "placing") { isPlacing = true }
     }
     #endif
 }
