@@ -4,13 +4,10 @@ import SwiftUI
 /// SyncKit's page for sync, with what the app adds: what the devices disagree
 /// about, which Mac imports, and what was merged.
 struct SyncPage: View {
-    /// Leads back to Settings on the iPhone and iPad. On the Mac, Sync is in the sidebar.
+    /// Leads back to Settings on the iPhone and iPad. On the Mac, Sync is a tab.
     var back: (() -> Void)?
     @Environment(AppModel.self) private var model
     @State private var place = Place.overview
-    #if os(macOS)
-    @State private var width: CGFloat = 0
-    #endif
 
     private enum Place { case overview, conflicts, settled }
 
@@ -28,15 +25,8 @@ struct SyncPage: View {
 
     @ViewBuilder private var overview: some View {
         #if os(macOS)
-        VStack(spacing: 0) {
-            PageTitle(title: "Sync").frame(maxWidth: 640).padding(.horizontal, 32).padding(.top, 16).frame(maxWidth: .infinity)
-            // The form insets its cards by 20 itself. With this margin they
-            // are as wide as the title and the cards on Settings, and the
-            // scroll bar stays at the window's edge.
-            page.scrollContentBackground(.hidden).contentMargins(.horizontal, max(12, (width - 680) / 2), for: .scrollContent)
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background(Theme.page)
+        // The form insets its cards by 20 itself, as much as the other tabs do.
+        page.scrollContentBackground(.hidden).contentMargins(.horizontal, 0, for: .scrollContent).background(Theme.page)
         #else
         NavigationStack {
             page.scrollContentBackground(.hidden).background(Theme.page).toolbar {

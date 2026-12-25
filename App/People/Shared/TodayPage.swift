@@ -498,7 +498,11 @@ private struct TodayColumns: View {
         ContentUnavailableView {
             Label(model.importedSoFar == nil ? "No people yet" : "Loading…", systemImage: "person.2")
         } description: {
-            Text(AppModel.isMac ? "Allow Contacts, messages and the calendar under Accounts." : "Turn on sync on your Mac, then add this \(AppModel.device).")
+            Text(AppModel.isMac ? "Allow Contacts, messages and the calendar in Settings." : "Turn on sync on your Mac, then add this \(AppModel.device).")
+        } actions: {
+            #if os(macOS)
+            SettingsButton(tab: .accounts) { Text("Open Accounts") }.buttonStyle(.pill())
+            #endif
         }.frame(maxHeight: .infinity)
     }
 }

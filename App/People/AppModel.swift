@@ -47,7 +47,7 @@ final class AppModel {
     private(set) var openEvents: [Event] = []
     private var openReview: [ReviewItem] = [] { didSet { syncModel.appQuestions = conflicts.count } }
     var review: [ReviewItem] { reopened + openReview.filter { item in !reopened.contains { $0.id == item.id } } }
-    /// Conflicts between devices are under Sync, and everything else is under To review.
+    /// Conflicts between devices are on the sync page, and everything else is under To review.
     var conflicts: [ReviewItem] { review.filter(\.isConflict) }
     var matches: [ReviewItem] { review.filter { !$0.isConflict } }
     /// Numbers and addresses without a person. Those with a likely one are in `matches`.
@@ -92,7 +92,20 @@ final class AppModel {
     private var readsAgain = false
 
     /// Set when an edit fails, and shown as an alert.
-    var problem: String?
+    var problem: String? {
+        didSet {
+            #if os(macOS)
+            if problem != nil, oldValue == nil { problemIsInSettings = isInSettings }
+            #endif
+        }
+    }
+    #if os(macOS)
+    var settingsTab = SettingsTab.general
+    /// Whether the Settings window is the active one.
+    @ObservationIgnored var isInSettings = false
+    /// Which window shows the alert. Otherwise both would.
+    private(set) var problemIsInSettings = false
+    #endif
     /// Opened another app for this person, and waiting to hear if it worked.
     var opened: OpenedApp?
 

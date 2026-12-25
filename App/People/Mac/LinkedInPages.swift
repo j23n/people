@@ -3,7 +3,7 @@ import PeopleImport
 import PeopleKit
 import SwiftUI
 
-/// LinkedIn's place on the Accounts page.
+/// LinkedIn's place under Accounts.
 struct LinkedInSection: View {
     let open: (LinkedInPage.Place) -> Void
     @Environment(AppModel.self) private var model
@@ -144,7 +144,7 @@ private struct ConnectLinkedIn: View {
             }.padding(.leading, 44)
             if let problem { Text(problem).fontWeight(.semibold).colourCard(.yellow, padding: 12) }
         }
-        .frame(maxWidth: 600).frame(maxWidth: .infinity).padding(.top, 20)
+        .frame(maxWidth: 600).frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func step(_ number: Int, _ text: String, _ title: String, _ address: String) -> some View {

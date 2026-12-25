@@ -3,7 +3,8 @@ import PeopleImport
 import PeopleKit
 import SwiftUI
 
-/// Everything this Mac reads, one section per service.
+/// Everything this Mac reads, one section per service. A tab of the Settings
+/// window.
 struct AccountsPage: View {
     @Environment(AppModel.self) private var model
     @State private var mailbox: MailAccount?
@@ -32,23 +33,18 @@ struct AccountsPage: View {
     private var overview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    PageTitle(title: "Accounts", subtitle: model.importedSoFar == nil ? model.lastUpdated(model.importedAt) : "Updating…", isOnOneLine: true)
-                    if isImporter {
-                        Button("Update now") { Task { await model.importNow(isAsked: true) } }.buttonStyle(.pill()).disabled(model.importedSoFar != nil)
-                    }
-                }
                 if isImporter {
-                    HStack(alignment: .top, spacing: 20) {
-                        ThisMac().frame(maxWidth: .infinity)
-                        VStack(spacing: 0) {
-                            EmailAccounts { mailbox = $0 }
-                            SignalSection { signal = $0 }
-                            LinkedInSection { linkedIn = $0 }
-                        }.frame(maxWidth: .infinity)
+                    HStack {
+                        Text(model.importedSoFar == nil ? model.lastUpdated(model.importedAt) : "Updating…").foregroundStyle(Theme.muted).padding(.horizontal, 4)
+                        Spacer(minLength: 0)
+                        Button("Update now") { Task { await model.importNow(isAsked: true) } }.buttonStyle(.pill(.quiet)).disabled(model.importedSoFar != nil)
                     }
+                    ThisMac()
+                    EmailAccounts { mailbox = $0 }
+                    SignalSection { signal = $0 }
+                    LinkedInSection { linkedIn = $0 }
                 } else {
-                    Text("Your other Mac reads these.").foregroundStyle(Theme.muted).padding(4).padding(.top, 14)
+                    Text("Your other Mac reads your accounts.").foregroundStyle(Theme.muted).padding(4)
                 }
             }
             .pagePadding()

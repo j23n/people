@@ -2,11 +2,15 @@ import PeopleImport
 import PeopleKit
 import SwiftUI
 
+/// The Settings of the iPhone and iPad, and the General tab of the Mac's
+/// Settings window, which has a tab for sync.
 struct SettingsPage: View {
     @Environment(AppModel.self) private var model
     @State private var place = Place.overview
 
     private enum Place { case overview, missing, sync, acknowledgments }
+    /// For the pages that lead back here.
+    static var title: String { AppModel.isMac ? "General" : "Settings" }
 
     var body: some View {
         switch place {
@@ -28,12 +32,13 @@ struct SettingsPage: View {
     private var overview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                #if os(iOS)
                 HStack {
                     PageTitle(title: "Settings")
                     if !Theme.isDense { Button("Done") { model.showsSettings = false }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.accent).frame(minHeight: 44).contentShape(.rect) }
                 }
-                // The Mac has Sync in the sidebar.
-                if !AppModel.isMac { Card { LinkRow(title: "Sync", value: model.syncSummary) { place = .sync } }.padding(.top, 14) }
+                Card { LinkRow(title: "Sync", value: model.syncSummary) { place = .sync } }.padding(.top, 14)
+                #endif
                 ContactsSection { place = .missing }
                 PhotosSection()
                 #if os(iOS)
@@ -43,7 +48,11 @@ struct SettingsPage: View {
                 Card { LinkRow(title: "Acknowledgments", value: "") { place = .acknowledgments } }
             }
             .frame(maxWidth: 640)
+            #if os(macOS)
+            .settingsPadding()
+            #else
             .pagePadding()
+            #endif
             .frame(maxWidth: .infinity)
         }
         .background(Theme.page)
@@ -187,7 +196,7 @@ struct MissingContactsPage: View {
         let chosen = chosen
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                BackButton("Settings", action: back)
+                BackButton(SettingsPage.title, action: back)
                 HStack(alignment: .top, spacing: 8) {
                     PageTitle(title: "Not in Contacts", subtitle: ContactChange.count(contacts.changes)).lineLimit(1).minimumScaleFactor(0.8)
                     if !contacts.changes.isEmpty { selectAll(chosen.isEmpty) }

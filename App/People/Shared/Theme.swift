@@ -409,6 +409,10 @@ extension View {
         padding(.horizontal, Theme.margin).padding(.top, Theme.fit(16, iPad: 4, mac: 16)).padding(.bottom, Theme.fit(28, iPad: 20, mac: 20))
     }
 
+    /// The room around a page of the Mac's Settings window that starts with a
+    /// section's title, which has room above it already.
+    func settingsPadding() -> some View { padding(.horizontal, Theme.margin).padding(.bottom, 20) }
+
     /// The room around a page that starts with a back button.
     func backPagePadding() -> some View {
         padding(.horizontal, Theme.margin).padding(.top, Theme.fit(16, iPad: 16, mac: 8)).padding(.bottom, Theme.fit(16, iPad: 16, mac: 20))
@@ -419,8 +423,9 @@ extension View {
             .onCard(hue.tint, hasShadow: false)
     }
 
-    func problemAlert(_ problem: Binding<String?>) -> some View {
-        alert("Something went wrong", isPresented: .init(get: { problem.wrappedValue != nil }, set: { if !$0 { problem.wrappedValue = nil } })) {
+    /// `isHere` is false while another window shows it.
+    func problemAlert(_ problem: Binding<String?>, isHere: Bool = true) -> some View {
+        alert("Something went wrong", isPresented: .init(get: { isHere && problem.wrappedValue != nil }, set: { if !$0 { problem.wrappedValue = nil } })) {
             Button("OK") {}
         } message: { Text(problem.wrappedValue ?? "") }
     }

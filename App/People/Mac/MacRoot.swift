@@ -9,6 +9,9 @@ struct MacRoot: View {
     @State private var columns = NavigationSplitViewVisibility.automatic
     /// How wide a list and the person beside it are together.
     @State private var pageWidth: CGFloat = 0
+    #if DEBUG
+    @Environment(\.openSettings) private var openSettings
+    #endif
 
     var body: some View {
         @Bindable var model = model
@@ -33,9 +36,8 @@ struct MacRoot: View {
                 }
                 Section {
                     label("To review", "exclamationmark.circle", .review, badge: model.toReview)
-                    label("Accounts", "envelope", .accounts, badge: model.accountsNeedingYou)
-                    label("Sync", "arrow.triangle.2.circlepath", .sync, badge: model.syncDecisions)
-                    label("Settings", "slider.horizontal.3", .settings)
+                    settings("Accounts", "at", .accounts, badge: model.accountsNeedingYou)
+                    settings("Sync", "arrow.triangle.2.circlepath", .sync, badge: model.syncDecisions)
                 }
             }
             .tint(Theme.selection)
@@ -64,7 +66,7 @@ struct MacRoot: View {
         .environment(navigator)
         .navigationTitle("People")
         .toolbar(removing: .title)
-        .problemAlert($model.problem)
+        .problemAlert($model.problem, isHere: !model.problemIsInSettings)
         .onChange(of: model.revision) {
             // Its last member may have left.
             if case let .group(group) = navigator.place, !model.graph.groups.contains(group) { navigator.place = .people }
@@ -80,6 +82,15 @@ struct MacRoot: View {
         SidebarLabel(title: title, symbol: symbol, isSelected: navigator.place == place).badge(badge).tag(place)
     }
 
+    /// Leads to a tab of the Settings window, only while something there needs
+    /// the person.
+    @ViewBuilder private func settings(_ title: String, _ symbol: String, _ tab: SettingsTab, badge: Int) -> some View {
+        if badge > 0 {
+            SettingsButton(tab: tab) { SidebarLabel(title: title, symbol: symbol, isSelected: false).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
+                .buttonStyle(.plain).badge(badge)
+        }
+    }
+
     @ViewBuilder private var place: some View {
         switch navigator.place {
         case .today, nil: TodayPage()
@@ -87,9 +98,6 @@ struct MacRoot: View {
         case let .group(group): beside { PeoplePage(fixedGroup: group).id(group) }
         case .notes: NotesPage()
         case .review: beside { ReviewPage() }
-        case .accounts: AccountsPage()
-        case .sync: SyncPage()
-        case .settings: SettingsPage()
         }
     }
 
@@ -116,15 +124,20 @@ struct MacRoot: View {
     }
 
     #if DEBUG
+    private func showSettings(_ tab: SettingsTab) {
+        model.settingsTab = tab
+        openSettings()
+    }
+
     /// For Scripts/screenshots.sh.
     private func showScreen() {
         switch UserDefaults.standard.string(forKey: "tab") {
         case "people": navigator.place = .people
         case "notes": navigator.place = .notes
         case "review": navigator.place = .review
-        case "accounts": navigator.place = .accounts
-        case "sync": navigator.place = .sync
-        case "settings": navigator.place = .settings
+        case "accounts": showSettings(.accounts)
+        case "sync": showSettings(.sync)
+        case "settings": showSettings(.general)
         default: break
         }
         navigator.event = UserDefaults.standard.string(forKey: "event").map(OpenedEvent.init)

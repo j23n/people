@@ -126,7 +126,9 @@ if [ "$platform" != Mac ]; then
   done
   xcrun simctl ui "$phone" appearance light
 else
-  # Prints the number of an app's largest window, for screencapture.
+  # Prints the number of an app's largest window, for screencapture. With
+  # "settings" after the app's, it's the second largest: Settings is smaller than
+  # the main window, and larger than a sheet.
   cat > "$work/window.swift" << 'SWIFT'
 import CoreGraphics
 let app = Int(CommandLine.arguments[1])
@@ -136,13 +138,16 @@ func size(_ window: [String: Any]) -> Double {
     return (bounds["Width"] ?? 0) * (bounds["Height"] ?? 0)
 }
 let own = all.filter { $0[kCGWindowOwnerPID as String] as? Int == app && $0[kCGWindowLayer as String] as? Int == 0 }
-if let number = own.max(by: { size($0) < size($1) })?[kCGWindowNumber as String] as? Int { print(number) }
+let sorted = own.sorted { size($0) > size($1) }
+let index = CommandLine.arguments.last == "settings" ? 1 : 0
+if sorted.count > index, let number = sorted[index][kCGWindowNumber as String] as? Int { print(number) }
 SWIFT
   swiftc -o "$work/window" "$work/window.swift"
   failed=0
   for screen in "${screens[@]}"; do
-    name=${screen%%|*} dark=NO
+    name=${screen%%|*} dark=NO which=main
     case $name in *-dark) dark=YES ;; esac
+    case $screen in *"-tab accounts"* | *"-tab sync"* | *"-tab settings"*) which=settings ;; esac
     rm -f "$work/ready"
     # `open` starts the app like the Finder does, with its window in front.
     # macOS reads arguments in pairs and takes one that's left over for a file
@@ -152,7 +157,7 @@ SWIFT
     wait_for_app "$name"
     # This one alone, because the person's own may be open too.
     process=$(pgrep -nf "MacOS/People .*-ready $work/ready" || true)
-    window=$([ -z "$process" ] || "$work/window" "$process")
+    window=$([ -z "$process" ] || "$work/window" "$process" $which)
     # Only the app's window and its sheets, never what else is on the screen.
     if [ -n "$window" ]; then screencapture -x -o -l "$window" "$out/mac-$name.png"; else
       echo "$name has no window."
