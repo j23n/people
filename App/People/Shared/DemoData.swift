@@ -31,6 +31,13 @@ enum DemoData {
         let other = try PeopleStore(path: folder.appending(path: "other.db").path, key: nil)
         try addPeople(to: here)
         try addHistory(to: here)
+        // Then changing them asks about their contacts, and one changed already.
+        for (id, name) in [(owen, "Owen Achebe"), (ines, "Ines Cardoso")] {
+            guard let contact = contacts().entries().first(where: { $0.name == name })?.contact else { continue }
+            try here.edit(id) { for detail in ContactEdit.Detail.allCases { $0.set(Field.contacts(detail.rawValue), contact[detail]) } }
+            for (identity, _) in contact.identities { try here.edit(identity.linkID) { $0.set(Field.fromContacts, true) } }
+        }
+        try here.setDetails([.address: "5 Mill Lane"], of: ines)
 
         let synced = date(2026, 12, 22, 10, 2), isMac = AppModel.isMac, objects = FolderObjectStore(folder: folder.appending(path: "store"))
         func sync(_ store: PeopleStore, _ name: String) throws -> PeopleSync {
@@ -70,7 +77,7 @@ enum DemoData {
             entry("Owen Achebe", 116, birthday: Birthday(month: 2, day: 14), address: "3 Harbor Street"),
             entry("Mara Lindqvist", 101, birthday: Birthday(year: 1990, month: 12, day: 27), more: [Identity(.email, "mara@example.com")], hasPhoto: true),
             entry("Tobias Renner", 102),
-            entry("Ines Cardoso", 103, birthday: Birthday(month: 1, day: 3)),
+            entry("Ines Cardoso", 103, birthday: Birthday(month: 1, day: 3), address: "12 Quay Road"),
             entry("Priya Raman", 104),
             entry("Hanna Virtanen", 105, birthday: Birthday(year: 1988, month: 11, day: 9)),
             entry("Samir Haddad", 161), entry("Samir Haddad", 162),

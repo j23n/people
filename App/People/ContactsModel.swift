@@ -5,7 +5,7 @@ import PeopleKit
 /// What Apple Contacts on this device lacks, and saving it there.
 @Observable
 final class ContactsModel {
-    /// What happens when a person or a detail is added in the app.
+    /// What happens when something about a person is added or changed in the app.
     enum Saving: String, CaseIterable {
         case ask, always, never
 
@@ -25,6 +25,8 @@ final class ContactsModel {
     private(set) var changes: [ContactChange] = []
     /// What is on contacts from accounts that turned out to be someone else's.
     private(set) var leftovers: [EntityID: ContactLeftover] = [:]
+    /// Whether nothing goes to Contacts, and nobody is asked either.
+    var isOff: Bool { saving == .never || permission == .denied }
     private(set) var isSaving = false
     /// What the list saved last, until that is undone.
     private(set) var lastSaved: [EntityID: SavedContact] = [:]
@@ -87,7 +89,8 @@ final class ContactsModel {
         await refresh()
     }
 
-    /// What Contacts lacks of the things that were just added to someone.
+    /// What to do in Contacts about something that was just added, changed or
+    /// taken out.
     func change(for person: EntityID, adding added: ContactDetails) async -> ContactChange? {
         // The first reading may still be going on.
         if book == nil { await refresh() }
@@ -95,7 +98,7 @@ final class ContactsModel {
         let store = store
         return await Task.detached {
             guard let graph = try? store.graph(), let person = graph.person(person) else { return nil }
-            return book.change(for: person, in: graph)?.limited(to: added)
+            return book.change(for: person, in: graph, adding: added)
         }.value
     }
 
@@ -145,7 +148,7 @@ final class ContactsModel {
         case .notAllowed: "No access to Contacts."
         case .gone: "The contact isn’t in Contacts any more."
         case .changed: "The contact has changed since. You can delete it in Contacts."
-        case .hasNote: "Apple doesn’t let this app change a contact that has a note. Add it in Contacts yourself."
+        case .hasNote: "Apple doesn’t let this app change a contact that has a note. Change it in Contacts yourself."
         case let .refused(reason): "Contacts refused it. \(reason)"
         case nil: "Couldn’t copy your contacts first, so nothing was saved. \(problem.localizedDescription)"
         }

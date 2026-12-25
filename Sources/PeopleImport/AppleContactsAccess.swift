@@ -3,7 +3,7 @@ import Contacts
 import Foundation
 import PeopleKit
 
-/// Adds to the real Apple Contacts. This is the only code that changes them.
+/// Changes the real Apple Contacts. This is the only code that does.
 public struct AppleContactsAccess: ContactsAccess {
     public enum Permission: Sendable { case notAsked, allowed, denied }
 
@@ -57,14 +57,16 @@ public struct AppleContactsAccess: ContactsAccess {
         // Contacts may have changed since the person looked at the list.
         let current = try mutable(contact)
         let missing = details.missing(from: [AppleContacts.convert(current, region: region)])
+        var originals: [ContactEdit: [SavedContact.Original]] = [:]
         if !missing.isEmpty {
             Self.add(missing, photo, to: current)
+            for edit in missing.edits { originals[edit] = make(edit, on: current) }
             try save { $0.update(current) }
         }
-        return SavedContact(contact: contact, isNew: false, name: name, added: missing)
+        return SavedContact(contact: contact, isNew: false, name: name, added: missing, originals: originals)
     }
 
-    public func remove(_ saved: SavedContact) throws {
+    public func undo(_ saved: SavedContact) throws {
         try check()
         let current = try mutable(saved.contact), read = AppleContacts.convert(current, region: region)
         let address = saved.added.address.map(Self.oneLine)
@@ -81,6 +83,7 @@ public struct AppleContactsAccess: ContactsAccess {
         current.phoneNumbers.removeAll { Identity($0.value.stringValue, region: region).map(added.contains) ?? false }
         current.emailAddresses.removeAll { Identity($0.value as String, region: region).map(added.contains) ?? false }
         if let birthday = saved.added.birthday, read.birthday == birthday { current.birthday = nil }
+        for edit in saved.added.edits.reversed() { undo(edit, saved.originals[edit] ?? [], on: current) }
         if address != nil, read.address == address, current.postalAddresses.count == 1 { current.postalAddresses = [] }
         current.socialProfiles.removeAll { Reaching.linkedInProfile($0.value.urlString).map { added.contains(Identity(.linkedin, $0)) } ?? false }
         // Someone may have picked another one since.
@@ -112,21 +115,161 @@ public struct AppleContactsAccess: ContactsAccess {
         }
     }
 
+    // MARK: Edits
+
+    private func make(_ edit: ContactEdit, on contact: CNMutableContact) -> [SavedContact.Original] {
+        switch edit {
+        case let .identity(old, new):
+            if old.kind == .phone {
+                let found = contact.phoneNumbers.filter(isSame(old)), place = contact.phoneNumbers.firstIndex(where: isSame(old)) ?? 0
+                contact.phoneNumbers = Self.swap(contact.phoneNumbers, isSame(old), with: new.map { [CNLabeledValue(label: found.first?.label, value: CNPhoneNumber(stringValue: $0.formatted))] } ?? [])
+                return found.map { .init(label: $0.label, ["value": $0.value.stringValue], place: place) }
+            }
+            let found = contact.emailAddresses.filter(isSame(old)), place = contact.emailAddresses.firstIndex(where: isSame(old)) ?? 0
+            contact.emailAddresses = Self.swap(contact.emailAddresses, isSame(old), with: new.map { [CNLabeledValue(label: found.first?.label, value: $0.value as NSString)] } ?? [])
+            return found.map { .init(label: $0.label, ["value": $0.value as String], place: place) }
+        case let .detail(.name, _, new):
+            let old = SavedContact.Original([
+                CNContactNamePrefixKey: contact.namePrefix, CNContactGivenNameKey: contact.givenName, CNContactMiddleNameKey: contact.middleName,
+                CNContactFamilyNameKey: contact.familyName, CNContactNameSuffixKey: contact.nameSuffix,
+            ])
+            Self.setName(new ?? "", of: contact)
+            return [old]
+        case let .detail(.address, _, new):
+            // The app shows the first one, so the others stay.
+            guard let first = contact.postalAddresses.first else { return [] }
+            contact.postalAddresses[0...0] = new.map { [CNLabeledValue(label: first.label, value: Self.address($0, insteadOf: first.value))] } ?? []
+            return [.init(label: first.label, Self.parts(of: first.value))]
+        case let .detail(detail, _, new):
+            Self.set(detail, new, of: contact)
+            return []
+        }
+    }
+
+    /// Someone may have changed it again since. Then it stays.
+    private func undo(_ edit: ContactEdit, _ originals: [SavedContact.Original], on contact: CNMutableContact) {
+        switch edit {
+        case let .identity(old, new):
+            let place = originals.first?.place ?? 0
+            if old.kind == .phone {
+                let before = originals.map { CNLabeledValue(label: $0.label, value: CNPhoneNumber(stringValue: $0.parts["value"] ?? old.formatted)) }
+                guard !contact.phoneNumbers.contains(where: isSame(old)) else { return }
+                if let new { contact.phoneNumbers = Self.swap(contact.phoneNumbers, isSame(new), with: before) } else { contact.phoneNumbers.insert(contentsOf: before, at: min(place, contact.phoneNumbers.count)) }
+            } else {
+                let before = originals.map { CNLabeledValue(label: $0.label, value: ($0.parts["value"] ?? old.value) as NSString) }
+                guard !contact.emailAddresses.contains(where: isSame(old)) else { return }
+                if let new { contact.emailAddresses = Self.swap(contact.emailAddresses, isSame(new), with: before) } else { contact.emailAddresses.insert(contentsOf: before, at: min(place, contact.emailAddresses.count)) }
+            }
+        case .detail(.address, _, nil):
+            // Contacts may have another one, which the app reads now.
+            guard let original = originals.first else { return }
+            let before = Self.address(original.parts)
+            if contact.postalAddresses.contains(where: { Self.read($0.value) == Self.read(before) }) { return }
+            contact.postalAddresses.insert(CNLabeledValue(label: original.label, value: before), at: 0)
+        case let .detail(detail, old, new):
+            guard detail.isSame(AppleContacts.convert(contact, region: region)[detail], new) else { return }
+            switch detail {
+            case .name:
+                guard let parts = originals.first?.parts else { return }
+                contact.namePrefix = parts[CNContactNamePrefixKey] ?? ""
+                contact.givenName = parts[CNContactGivenNameKey] ?? ""
+                contact.middleName = parts[CNContactMiddleNameKey] ?? ""
+                contact.familyName = parts[CNContactFamilyNameKey] ?? ""
+                contact.nameSuffix = parts[CNContactNameSuffixKey] ?? ""
+            case .address:
+                guard let original = originals.first else { return }
+                contact.postalAddresses[0] = CNLabeledValue(label: original.label, value: Self.address(original.parts))
+            default: Self.set(detail, old, of: contact)
+            }
+        }
+    }
+
+    private static func set(_ detail: ContactEdit.Detail, _ value: String?, of contact: CNMutableContact) {
+        switch detail {
+        case .organisation: contact.organizationName = value ?? ""
+        case .jobTitle: contact.jobTitle = value ?? ""
+        case .birthday: contact.birthday = value.flatMap(Birthday.init).map { DateComponents(year: $0.year, month: $0.month, day: $0.day) }
+        case .name, .address: break
+        }
+    }
+
+    private func isSame(_ identity: Identity) -> (CNLabeledValue<CNPhoneNumber>) -> Bool { { Identity($0.value.stringValue, region: region) == identity } }
+    private func isSame(_ identity: Identity) -> (CNLabeledValue<NSString>) -> Bool { { Identity($0.value as String, region: region) == identity } }
+
+    /// Puts something in the place of the first match, and drops the others.
+    private static func swap<Value>(_ list: [Value], _ isOld: (Value) -> Bool, with new: [Value]) -> [Value] {
+        guard let place = list.firstIndex(where: isOld) else { return list }
+        var result = list.filter { !isOld($0) }
+        result.insert(contentsOf: new, at: place)
+        return result
+    }
+
+    // MARK: Addresses
+
+    /// The app keeps an address as one text. Its parts are used only when they
+    /// give the same text again. Otherwise all of it goes into the street.
+    private static func address(_ text: String, insteadOf old: CNPostalAddress) -> CNPostalAddress {
+        let text = oneLine(text), before = read(old), street = oneLine(old.street)
+        // Another street in the same town.
+        if before.hasPrefix(street), let same = old.mutableCopy() as? CNMutablePostalAddress {
+            let town = before.dropFirst(street.count)
+            if text.hasSuffix(town) {
+                same.street = String(text.dropLast(town.count))
+                if read(same) == text { return same }
+            }
+        }
+        let new = CNMutablePostalAddress(), whole = NSRange(text.startIndex..., in: text)
+        let found = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.address.rawValue).firstMatch(in: text, range: whole)
+        if let found, found.range == whole, let parts = found.addressComponents {
+            new.street = parts[.street] ?? ""
+            new.city = parts[.city] ?? ""
+            new.state = parts[.state] ?? ""
+            new.postalCode = parts[.zip] ?? ""
+            new.country = parts[.country] ?? ""
+            // It says in which order to write the parts.
+            if new.country == old.country { new.isoCountryCode = old.isoCountryCode }
+            if read(new) == text { return new }
+        }
+        let plain = CNMutablePostalAddress()
+        plain.street = text
+        return plain
+    }
+
+    private static func read(_ address: CNPostalAddress) -> String { oneLine(CNPostalAddressFormatter.string(from: address, style: .mailingAddress)) }
+
+    private static func parts(of address: CNPostalAddress) -> [String: String] {
+        [
+            CNPostalAddressStreetKey: address.street, CNPostalAddressSubLocalityKey: address.subLocality, CNPostalAddressCityKey: address.city,
+            CNPostalAddressSubAdministrativeAreaKey: address.subAdministrativeArea, CNPostalAddressStateKey: address.state, CNPostalAddressPostalCodeKey: address.postalCode,
+            CNPostalAddressCountryKey: address.country, CNPostalAddressISOCountryCodeKey: address.isoCountryCode,
+        ]
+    }
+
+    private static func address(_ parts: [String: String]) -> CNPostalAddress {
+        let address = CNMutablePostalAddress()
+        address.street = parts[CNPostalAddressStreetKey] ?? ""
+        address.subLocality = parts[CNPostalAddressSubLocalityKey] ?? ""
+        address.city = parts[CNPostalAddressCityKey] ?? ""
+        address.subAdministrativeArea = parts[CNPostalAddressSubAdministrativeAreaKey] ?? ""
+        address.state = parts[CNPostalAddressStateKey] ?? ""
+        address.postalCode = parts[CNPostalAddressPostalCodeKey] ?? ""
+        address.country = parts[CNPostalAddressCountryKey] ?? ""
+        address.isoCountryCode = parts[CNPostalAddressISOCountryCodeKey] ?? ""
+        return address
+    }
+
     private static func oneLine(_ address: String) -> String { address.replacingOccurrences(of: "\n", with: ", ") }
 
     /// Splits a name only when the parts give the same name again.
     private static func setName(_ name: String, of contact: CNMutableContact) {
         let formatter = PersonNameComponentsFormatter()
         formatter.style = .long
-        guard let parts = formatter.personNameComponents(from: name), formatter.string(from: parts) == name else {
-            contact.givenName = name
-            return
-        }
-        contact.namePrefix = parts.namePrefix ?? ""
-        contact.givenName = parts.givenName ?? ""
-        contact.middleName = parts.middleName ?? ""
-        contact.familyName = parts.familyName ?? ""
-        contact.nameSuffix = parts.nameSuffix ?? ""
+        let parts = formatter.personNameComponents(from: name).flatMap { formatter.string(from: $0) == name ? $0 : nil }
+        contact.namePrefix = parts?.namePrefix ?? ""
+        contact.givenName = parts.map { $0.givenName ?? "" } ?? name
+        contact.middleName = parts?.middleName ?? ""
+        contact.familyName = parts?.familyName ?? ""
+        contact.nameSuffix = parts?.nameSuffix ?? ""
     }
 
     private static let otherKeys = [

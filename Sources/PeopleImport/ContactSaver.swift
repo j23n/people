@@ -1,30 +1,49 @@
 import Foundation
 import PeopleKit
 
-/// The contacts on this device. Whatever does this for real may only ever add,
-/// and take back what it added itself.
+/// The contacts on this device. Whatever does this for real may only add, make
+/// the edits it is given while the old value is still there, and undo that.
 public protocol ContactsAccess: Sendable {
     func entries() throws -> [AddressBookEntry]
-    /// Adds what is still missing to a contact, or makes a new one. `photo` is
+    /// Adds what is still missing to a contact and makes the edits that still
+    /// apply, or makes a new one. `photo` is
     /// the content of the one in `details`.
     func add(_ details: ContactDetails, photo: Data?, name: String, to contact: String?) throws -> SavedContact
-    func remove(_ saved: SavedContact) throws
+    func undo(_ saved: SavedContact) throws
     /// Every contact as vCards.
     func copy() throws -> Data
 }
 
-/// What one save added, which is all that Undo takes away.
+/// What one save added and changed, which is all that Undo takes back.
 public struct SavedContact: Sendable, Equatable {
+    /// A value as it was, with everything the app doesn't show.
+    public struct Original: Sendable, Equatable {
+        public var label: String?
+        /// By Apple's names for the parts.
+        public var parts: [String: String]
+        /// Where it was among the others.
+        public var place: Int
+
+        public init(label: String? = nil, _ parts: [String: String] = [:], place: Int = 0) {
+            self.label = label
+            self.parts = parts
+            self.place = place
+        }
+    }
+
     public let contact: String
     public let isNew: Bool
     public let name: String
     public let added: ContactDetails
+    /// What the edits replaced. A contact can have the same number twice.
+    public let originals: [ContactEdit: [Original]]
 
-    public init(contact: String, isNew: Bool, name: String, added: ContactDetails) {
+    public init(contact: String, isNew: Bool, name: String, added: ContactDetails, originals: [ContactEdit: [Original]] = [:]) {
         self.contact = contact
         self.isNew = isNew
         self.name = name
         self.added = added
+        self.originals = originals
     }
 }
 
@@ -108,8 +127,8 @@ public struct ContactSaver: Sendable {
         var report = Report()
         for (person, contact) in saved {
             do {
-                try access.remove(contact)
-                try store.forgetContact(of: person, identities: contact.added.identities, photo: contact.added.photo != nil, wasNew: contact.isNew)
+                try access.undo(contact)
+                try store.forgetContact(of: person, contact.added, wasNew: contact.isNew)
             } catch {
                 report.saved[person] = contact
                 report.problems[person] = error as? SaveProblem ?? .refused(error.localizedDescription)
@@ -122,8 +141,8 @@ public struct ContactSaver: Sendable {
 extension ContactSaver {
     /// Takes out what the app put there from an account that isn't theirs.
     public func remove(_ leftover: ContactLeftover) throws {
-        for contact in leftover.contacts { try access.remove(SavedContact(contact: contact.id, isNew: false, name: contact.name, added: leftover.details)) }
-        try store.forgetContact(of: leftover.person, identities: leftover.details.identities, photo: leftover.details.photo != nil, wasNew: false)
+        for contact in leftover.contacts { try access.undo(SavedContact(contact: contact.id, isNew: false, name: contact.name, added: leftover.details)) }
+        try store.forgetContact(of: leftover.person, leftover.details, wasNew: false)
     }
 }
 
@@ -155,17 +174,46 @@ public final class PretendContacts: ContactsAccess, @unchecked Sendable {
             if let birthday = missing.birthday { contacts[index].contact.birthday = birthday }
             if let address = missing.address { contacts[index].contact.address = address }
             if missing.photo != nil { (contacts[index].contact.hasPhoto, contacts[index].contact.photo) = (true, photo) }
-            return SavedContact(contact: contact, isNew: false, name: contacts[index].name, added: missing)
+            var originals: [ContactEdit: [SavedContact.Original]] = [:]
+            for edit in missing.edits { originals[edit] = Self.make(edit, &contacts[index].contact) }
+            return SavedContact(contact: contact, isNew: false, name: contacts[index].name, added: missing, originals: originals)
         }
     }
 
-    public func remove(_ saved: SavedContact) throws {
+    private static func make(_ edit: ContactEdit, _ contact: inout ImportedContact) -> [SavedContact.Original] {
+        switch edit {
+        case let .detail(detail, _, new):
+            contact[detail] = new
+            return []
+        case let .identity(old, new):
+            let found = contact.identities.filter { $0.identity == old }
+            guard let place = contact.identities.firstIndex(where: { $0.identity == old }) else { return [] }
+            contact.identities.removeAll { $0.identity == old }
+            if let new, !contact.identities.contains(where: { $0.identity == new }) { contact.identities.insert((new, found[0].label), at: place) }
+            return found.map { .init(label: $0.label, place: place) }
+        }
+    }
+
+    private static func undo(_ edit: ContactEdit, _ originals: [SavedContact.Original], _ contact: inout ImportedContact) {
+        switch edit {
+        case let .detail(detail, old, new): if detail.isSame(contact[detail], new) { contact[detail] = old }
+        case let .identity(old, new):
+            guard !contact.identities.contains(where: { $0.identity == old }) else { return }
+            let place = contact.identities.firstIndex { $0.identity == new }
+            if new != nil, place == nil { return }
+            contact.identities.removeAll { $0.identity == new }
+            contact.identities.insert(contentsOf: originals.map { (old, $0.label) }, at: place ?? min(originals.first?.place ?? 0, contact.identities.count))
+        }
+    }
+
+    public func undo(_ saved: SavedContact) throws {
         try lock.withLock {
             guard let index = contacts.firstIndex(where: { $0.id == saved.contact }) else { throw SaveProblem.gone }
             if saved.isNew {
                 contacts.remove(at: index)
                 return
             }
+            for edit in saved.added.edits.reversed() { Self.undo(edit, saved.originals[edit] ?? [], &contacts[index].contact) }
             contacts[index].contact.identities.removeAll { saved.added.identities.contains($0.identity) }
             if saved.added.birthday != nil { contacts[index].contact.birthday = nil }
             if saved.added.address != nil { contacts[index].contact.address = nil }

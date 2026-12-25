@@ -114,6 +114,56 @@ import Testing
         #expect(contacts.entries()[0].contact.identities.map(\.identity) == [work, profile])
     }
 
+    @Test func editsReplaceTheOldValueAndUndoBringsItBack() throws {
+        let new = Identity(.phone, "+12025550199")
+        let mara = AddressBookEntry(id: "1", contact: ImportedContact(name: "Mara Lind", address: "3 Harbor Street", identities: [(mobile, "mobile"), (email, "home")]))
+        let contacts = PretendContacts([mara]), saver = ContactSaver(store: store, access: contacts, folder: folder)
+        try store.importContacts([mara.contact])
+        let person = try #require(try store.graph().people.keys.first)
+        try store.setDetails([.address: "5 Mill Lane", .jobTitle: "Baker", .name: "Mara Berg"], of: person)
+        try store.replace(mobile, byNew: new)
+
+        let report = try saver.save(items(contacts)), after = contacts.entries()[0].contact
+        #expect(after == ImportedContact(name: "Mara Berg", jobTitle: "Baker", address: "5 Mill Lane", identities: [(new, "mobile"), (email, "home")]))
+        #expect(try items(contacts).isEmpty)
+        // The next edit counts from what Contacts says now, also before an import.
+        #expect(try store.setDetails([.address: "5 Mill Lane, Springfield"], of: person) == [.detail(.address, from: "5 Mill Lane", to: "5 Mill Lane, Springfield")])
+        try store.setDetails([.address: "5 Mill Lane"], of: person)
+        try store.importContacts([after])
+        #expect(try store.people().count == 1)
+
+        #expect(saver.undo(report.saved) == ContactSaver.Report())
+        #expect(contacts.entries() == [mara])
+        // The edits still hold here, so they are offered again.
+        #expect(try items(contacts).first?.change.details.edits.count == 4)
+    }
+
+    @Test func takesOutAndPutsBack() throws {
+        let owen = AddressBookEntry(id: "1", contact: ImportedContact(name: "Owen Achebe", birthday: Birthday(month: 2, day: 14), identities: [(mobile, "mobile"), (work, "work")]))
+        let contacts = PretendContacts([owen]), saver = ContactSaver(store: store, access: contacts, folder: folder)
+        try store.importContacts([owen.contact])
+        let person = try #require(try store.graph().people.keys.first)
+        try store.unlink(work)
+        let made = try store.setDetails([.birthday: ""], of: person), graph = try store.graph(), known = try #require(graph.person(person))
+        let change = try #require(AddressBook([owen]).change(for: known, in: graph, adding: ContactDetails(edits: made + [.identity(work, to: nil)])))
+        let report = try saver.save([.init(change, to: "1")])
+        #expect(contacts.entries()[0].contact == ImportedContact(name: "Owen Achebe", identities: [(mobile, "mobile")]))
+        #expect(try store.graph().person(person)?.birthday == nil)
+        #expect(saver.undo(report.saved) == ContactSaver.Report())
+        #expect(contacts.entries() == [owen])
+        #expect(try store.graph().person(person)?.birthday == nil)
+    }
+
+    @Test func undoLeavesWhatChangedSince() throws {
+        let owen = entry("1", "Owen Achebe", work), new = Identity(.email, "owen@new.example"), later = Identity(.email, "owen@later.example")
+        let contacts = PretendContacts([owen]), saver = ContactSaver(store: store, access: contacts, folder: folder)
+        try store.importContacts([owen.contact])
+        try store.replace(work, byNew: new)
+        let report = try saver.save(items(contacts)), changed = PretendContacts([entry("1", "Owen Achebe", later)])
+        #expect(ContactSaver(store: store, access: changed, folder: folder).undo(report.saved).problems.isEmpty)
+        #expect(changed.entries() == [entry("1", "Owen Achebe", later)])
+    }
+
     @Test func oneThatFailsDoesNotStopTheOthers() throws {
         let contacts = PretendContacts([entry("1", "Owen Achebe", Identity(.phone, "+12025550116"))], withNotes: ["1"])
         let saver = ContactSaver(store: store, access: contacts, folder: folder)

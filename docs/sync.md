@@ -84,6 +84,12 @@ The Mac that imports also writes the photos, each as an entity of its own. A pho
 
 What the app puts on a contact is noted on the person: a photo by its look and its account, a LinkedIn profile by its name. When Contacts is read again, the app knows its own photo by that and doesn't take it for the person's own.
 
+## Edits that Contacts lacks
+
+What Contacts says is in `contacts.<field>`, and what was typed here in `<field>`. An edit also notes in `contacts.replaced.<field>` what Contacts said at the time. A contact is only changed while it still says that. The note goes once the contact was changed. An empty `<field>` with a note means that it was taken out here, so what Contacts says isn't shown.
+
+A number or address that someone no longer uses stays linked to them, with the new one in `replacedBy`. If two devices replace two numbers by each other, the one that sorts first is used.
+
 ## Another iCloud account
 
 When someone signs in to another iCloud account on the device, sync stops and nothing goes into that account. Sync goes on by itself once the old account is back. "Use This Account" puts everything into the new one instead. The other devices then need that account too. A device that isn't in sync has nothing in the old account, so it uses the new one without asking.

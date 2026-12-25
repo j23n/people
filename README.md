@@ -22,7 +22,9 @@ When you come back from a call that you started in the app, it opens a note abou
 
 Numbers and addresses without a name wait under To review.
 
-If a number, an address, or a LinkedIn or Signal account is linked to the wrong person, open the menu beside it on their page. You can unlink it or say whose it is. Its messages go with it, nothing is deleted, and the app doesn't link it to them again by itself. Apple Contacts stays as it is.
+If a number, an address, or a LinkedIn or Signal account is linked to the wrong person, open the menu beside it on their page. You can unlink it or say whose it is. Its messages go with it, nothing is deleted, and the app doesn't link it to them again by itself.
+
+When someone has a new number or email address, choose Change in the same menu. The old one stays on their page with its messages, and the app no longer writes to it or calls it.
 
 Edit details adds a phone number or an email address by hand. To delete someone, open the menu at the top of their page, or More at its end. Their notes, reminders and details go on all your devices. Messages and calls stay under Everything, the next import doesn't bring them back, and Apple Contacts stays as it is.
 
@@ -88,10 +90,13 @@ Settings can turn photos off on a device. Then it shows none, and a Mac reads no
 
 ### Apple Contacts
 
-When you say whose number or LinkedIn profile something is under To review, or add a birthday or an address to someone, the app asks whether to save it to Contacts too. Settings can make it always or never do that. Not in Contacts, on the same page, lists everything Contacts lacks, so you can save it in one go.
+When you say whose number or LinkedIn profile something is under To review, or add or change something about someone, the app asks whether to save it to Contacts too. Settings can make it always or never do that. Not in Contacts, on the same page, lists everything Contacts lacks, so you can save it in one go.
 
-- It only adds: new contacts, phone numbers, email addresses, home addresses, birthdays, LinkedIn profiles, and photos from Signal or LinkedIn. If a contact has another birthday, address, LinkedIn profile or photo, that one stays.
-- Undo takes out only what the app added. It won't delete a contact that has changed since.
+- It adds new contacts, phone numbers, email addresses, home addresses, birthdays, LinkedIn profiles, and photos from Signal or LinkedIn. If a contact has another birthday, address, LinkedIn profile or photo, that one stays, unless you changed it here.
+- It changes a phone number, an email address, a name, a company, a job title, an address or a birthday that you changed here, and keeps its label. If the contact has something else by now, that stays.
+- It takes out a detail you removed here, or a number or email address you unlinked, only after asking, also when Settings says Always. Not in Contacts never lists these.
+- What you changed here before the app could change Contacts isn't listed either, because the app can't tell which one is newer.
+- Undo takes back only what the app did, with the labels as they were. It won't delete a contact that has changed since.
 - A number, an email address, a LinkedIn profile or a photo you take out of Contacts yourself isn't offered again.
 - When you unlink an account whose photo or LinkedIn profile the app put on a contact, the person's page asks whether to take it out there too.
 - Merging people never changes Contacts.

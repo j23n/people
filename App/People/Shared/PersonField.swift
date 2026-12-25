@@ -82,7 +82,7 @@ struct PersonField<Nobody: View>: View {
 
     /// Tells two people with the same name apart.
     private func detail(_ person: Person) -> String {
-        person.organisation ?? person.identities.first { [.phone, .email].contains($0.kind) }?.formatted
+        person.organisation ?? person.current.first { [.phone, .email].contains($0.kind) }?.formatted
             ?? model.phrases.lastContacted(model.people.first { $0.id == .person(person.id) }?.lastContact)
     }
 }

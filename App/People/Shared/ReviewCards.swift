@@ -84,7 +84,7 @@ struct ReviewCard: View {
 
     private func summary(_ person: Person) -> some View {
         let last = model.people.first { $0.id == .person(person.id) }?.lastContact
-        let facts = person.identities.prefix(3).map(name) + [person.organisation, last.map { model.phrases.lastContacted($0) }].compactMap { $0 }
+        let facts = person.current.prefix(3).map(name) + [person.organisation, last.map { model.phrases.lastContacted($0) }].compactMap { $0 }
         return VStack(alignment: .leading, spacing: Theme.fit(6, iPad: 4, mac: 3)) {
             Avatar(person, size: Theme.fit(40, iPad: 34, mac: 28))
             Text(person.name).fontWeight(.semibold).foregroundStyle(Theme.ink)

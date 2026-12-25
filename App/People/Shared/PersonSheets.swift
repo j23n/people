@@ -239,7 +239,7 @@ struct DetailsEditor: View {
                 TextField("Company", text: $organisation)
                 TextField("Job title", text: $jobTitle)
                 TextField("Home address", text: $address, axis: .vertical)
-            } footer: { Text("What is already in Apple Contacts won’t change") }
+            } footer: { if model.contacts.isOff { Text("Apple Contacts stays as it is") } }
             Section {
                 TextField("Add a number or email", text: $added).autocorrectionDisabled()
                     #if os(iOS)
@@ -291,22 +291,58 @@ struct DetailsEditor: View {
     private func save() {
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: birthday)
         let newBirthday = hasBirthday ? Birthday(year: knowsYear ? parts.year : nil, month: parts.month ?? 1, day: parts.day ?? 1) : nil
+        var values: [ContactEdit.Detail: String] = [:], edits: [ContactEdit] = []
+        if trimmedName != person.name { values[.name] = trimmedName }
+        if organisation != person.organisation ?? "" { values[.organisation] = organisation }
+        if jobTitle != person.jobTitle ?? "" { values[.jobTitle] = jobTitle }
+        if address != person.address ?? "" { values[.address] = address }
+        if newBirthday != person.birthday { values[.birthday] = newBirthday?.text ?? "" }
         model.perform {
+            edits = try model.store.setDetails(values, of: person.id)
             try model.store.edit(person.id) { draft in
-                if trimmedName != person.name { draft.set(Field.name, trimmedName) }
-                if organisation != person.organisation ?? "" { draft.set(Field.organisation, organisation) }
-                if jobTitle != person.jobTitle ?? "" { draft.set(Field.jobTitle, jobTitle) }
-                if address != person.address ?? "" { draft.set(Field.address, address) }
                 if howMet != person.howMet ?? "" { draft.set(Field.howMet, howMet) }
                 if metThrough != model.graph.resolve(person.metThrough) { draft.set(Field.metThrough, metThrough) }
-                if newBirthday != person.birthday { draft.set(Field.birthday, newBirthday?.text ?? "") }
             }
         }
-        let details = ContactDetails(birthday: newBirthday == person.birthday ? nil : newBirthday, address: address == person.address ?? "" || address.isEmpty ? nil : address)
+        // What was there before is among the edits.
+        func added(_ detail: ContactEdit.Detail) -> String? { edits.contains { if case .detail(detail, _, _) = $0 { true } else { false } } ? nil : values[detail].flatMap { $0.isEmpty ? nil : $0 } }
+        let details = ContactDetails(birthday: added(.birthday).flatMap(Birthday.init), address: added(.address), edits: edits)
         if !details.isEmpty { model.decide(nil, person.name, adding: .init(person: person.id, details: details)) {} }
         if let identity, owner == nil {
             model.link(identity, "\(identity.formatted) is \(trimmedName)", adding: .init(person: person.id, details: identity.contactDetails(in: model.graph)))
         }
+    }
+}
+
+/// Asks for the number or address that someone uses now.
+struct IdentityEditor: View {
+    let person: Person
+    let old: Identity
+    @Environment(AppModel.self) private var model
+    @State private var text = ""
+
+    var body: some View {
+        FormSheet(title: old.kind == .email ? "Change email" : "Change number", action: "Save", isReady: new != nil && problem == nil) {
+            if let new { model.replace(old, with: new, of: person) }
+        } content: {
+            Section {
+                TextField(old.kind == .email ? "Email" : "Number", text: $text).autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).keyboardType(old.kind == .email ? .emailAddress : .phonePad)
+                    #endif
+            } footer: { Text(problem ?? "The old one stays here, with its messages") }
+        }
+        .onAppear { text = old.formatted }
+    }
+
+    private var new: Identity? { Identity(typed: text.trimmingCharacters(in: .whitespacesAndNewlines), region: Locale.current.region?.identifier ?? "DE").flatMap { $0.kind == old.kind && $0 != old ? $0 : nil } }
+
+    private var problem: String? {
+        guard let new else { return text == old.formatted ? nil : old.kind == .email ? "Not a whole address yet" : "Not a whole number yet" }
+        guard let owner = model.graph.person(model.graph.owner(of: new)) else { return nil }
+        // One they used before can come back.
+        if owner.id == person.id { return person.replaced[new] == nil ? "Already here" : nil }
+        return "Belongs to \(owner.name)"
     }
 }
 
