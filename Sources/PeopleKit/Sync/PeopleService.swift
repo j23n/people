@@ -54,6 +54,8 @@ struct PeopleService: SyncService {
     func start(savedCode code: RecoveryCode, besidesOthers: Bool) async throws { try await sync.start(savedCode: code, besidesOthers: besidesOthers) }
     func startOver(savedCode code: RecoveryCode) async throws { try await sync.startOver(savedCode: code) }
 
+    func turnOff() async throws { try await sync.turnOff() }
+
     func requestToJoin(with code: PairingCode, keepingEdits: Bool) async throws { try await sync.requestToJoin(with: code, keepingWhatIsHere: keepingEdits) }
     func continueJoining(with code: PairingCode) async throws -> JoinProgress { try await sync.continueJoining(with: code) }
 
@@ -85,14 +87,19 @@ extension SyncAppInfo {
     /// What the shared screens say about People.
     public static let people = SyncAppInfo(
         name: "People", tagline: "The people in your life, on your own devices", content: "people and notes", isPlural: true,
-        wayToSync: "open Sync, which is in the sidebar on a Mac and under Settings on an iPhone or iPad")
+        wayToSync: "open Sync, which is in the sidebar on a Mac and under Settings on an iPhone or iPad",
+        keepsOwnLibrary: true, takesEditsEarly: true)
 }
 
 extension SyncModel {
     /// Runs sync, and has what the shared screens show.
     ///
-    /// - Parameter defaults: keeps what the person answered there.
-    public convenience init(_ sync: PeopleSync, defaults: UserDefaults) { self.init(app: .people, service: PeopleService(sync: sync), defaults: defaults) }
+    /// - Parameters:
+    ///   - defaults: keeps what the person answered there.
+    ///   - clock: another time than now is for the demo.
+    public convenience init(_ sync: PeopleSync, defaults: UserDefaults, clock: @escaping @Sendable () -> Date = { Date() }) {
+        self.init(app: .people, service: PeopleService(sync: sync), defaults: defaults, clock: clock)
+    }
 }
 
 extension PeopleSync {

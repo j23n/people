@@ -133,12 +133,22 @@ struct PeopleServiceTests {
         try await vault.exchange()
         for device in [vault.mac, vault.iphone] {
             #expect(try await PeopleService(sync: device.sync).returned().isEmpty)
-            #expect(try await device.sync.engine.returned().isEmpty)
             #expect(try device.store.reviewItems().count == 1)
         }
         try mac.keep(note)
         try await vault.exchange()
         #expect(try iphone.reviewItems().isEmpty)
+    }
+
+    /// A push may come while the app is in the background, where iOS stops it
+    /// once it says that it's done.
+    @Test func aPushBringsTheHistoryToo() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, model = try model(vault.iphone.sync)
+        await model.start()
+        try mac.history.save([text("1", owen, "One", at: date(2026, 12, 1))])
+        try await vault.exchange([vault.mac])
+        await model.syncWithFiles()
+        #expect(try vault.iphone.store.history.count == 1)
     }
 
     @Test func thingsHaveTheirNames() async throws {

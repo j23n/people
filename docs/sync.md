@@ -68,7 +68,9 @@ SyncKit has them, in its library `SyncKitUI`, and its [README](https://github.co
 
 - The first launch's screen comes only on a device without people, notes and history. The Mac starts importing after it.
 - `SyncPage` adds what the devices disagree about, which Mac imports, and what was merged this week.
-- What was deleted on one device and edited on another is a conflict of the app's own, not a card. The answer is an edit, so it counts on every device.
+- What was deleted on one device and edited on another is a conflict of the app's own, not a card. The answer is an edit, so it counts on every device. The app never calls SyncKit's `keep(_:)`, which would answer for the person.
+- Turning sync off keeps everything on the device. What is edited after that goes along when it joins again. A Mac that imported does so again then, although it comes back as a new device.
+- When iOS wakes the app for a push, the app waits for the history and the photos before it says that it's done.
 - A device that joins gets the people, notes and reminders first, then the history by month. Today shows how far it is until all of it was there once.
 
 ## Where it syncs

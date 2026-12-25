@@ -141,8 +141,9 @@ public actor PeopleSync {
         // The person hasn't read that yet (``acknowledgeCodeChange()``).
         shown.recoveryCodeChanged = false
         try await engine.handled(shown)
-        // The store asks about these, and the answer counts on every device.
-        for id in report.revived { try await engine.keep(id) }
+        // The store asks about what came back (`report.revived`), and the
+        // answer is an edit. SyncKit's `keep(_:)` would answer for the person,
+        // on every device.
         if !report.changed.isEmpty { store.didChange() }
     }
 

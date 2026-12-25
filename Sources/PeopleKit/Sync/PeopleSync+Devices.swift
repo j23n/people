@@ -42,6 +42,8 @@ extension PeopleSync {
 
     public var phase: SyncPhase { get async { await engine.phase } }
 
+    private var isInLibrary: Bool { get async { [.on, .catchingUp].contains(await phase) } }
+
     /// Whether the app's own sync was on here, before SyncKit.
     public var hadOlderSync: Bool { get throws { try store.setting("sync.keyring", as: Data.self) != nil } }
 
@@ -105,6 +107,16 @@ extension PeopleSync {
         try await acknowledgeCodeChange()
     }
 
+    /// Takes this device out of sync. It keeps everything, and what is edited
+    /// from now on goes along when it joins again.
+    func turnOff() async throws {
+        try await handOver()
+        let last = try store.entities.lastHandedOver
+        try await engine.turnOff()
+        // Nobody waits for them now.
+        try store.entities.sent(through: last)
+    }
+
     // MARK: Adding this device
 
     /// Asks to be added, with the code that another device shows. Unless
@@ -119,17 +131,20 @@ extension PeopleSync {
     public func continueJoining(with code: PairingCode) async throws -> JoinProgress {
         let progress = try await engine.continueJoining(with: code)
         if progress == .joined {
-            try expectHistory()
-            if !keepingWhatIsHere { try deleteFiles() }
+            try cameIn(keepingWhatIsHere: keepingWhatIsHere)
             keepingWhatIsHere = true
         }
         return progress
     }
 
+    /// This device is in a library now.
+    ///
     /// SyncKit deletes what it has when the person starts with only what the
     /// library has. The history and the photos that were only here aren't in
     /// there.
-    private func deleteFiles() throws {
+    private func cameIn(keepingWhatIsHere: Bool) throws {
+        try expectHistory()
+        guard !keepingWhatIsHere else { return }
         try store.history.deleteAll()
         try store.photos.deleteAll()
         store.didChange()
@@ -178,9 +193,17 @@ extension PeopleSync {
     @discardableResult
     func recover(with code: RecoveryCode, keeping: Set<String>, keepingWhatIsHere: Bool = true, side: String? = nil, acceptingLosses: Bool = false) async throws -> SyncReport {
         try await handOver()
-        let report = try await engine.recover(with: code, keeping: keeping, keepingEdits: keepingWhatIsHere, side: side, acceptingLosses: acceptingLosses)
-        try expectHistory()
-        if !keepingWhatIsHere { try deleteFiles() }
+        let wasIn = await isInLibrary
+        let report: SyncReport
+        do {
+            report = try await engine.recover(with: code, keeping: keeping, keepingEdits: keepingWhatIsHere, side: side, acceptingLosses: acceptingLosses)
+        } catch {
+            // It may have stopped once this device was in. The next sync does
+            // the rest then.
+            if !wasIn, await isInLibrary { try cameIn(keepingWhatIsHere: keepingWhatIsHere) }
+            throw error
+        }
+        try cameIn(keepingWhatIsHere: keepingWhatIsHere)
         try await show(report)
         return report
     }
