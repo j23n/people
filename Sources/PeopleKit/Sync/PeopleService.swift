@@ -23,6 +23,12 @@ struct PeopleService: SyncService {
         return SyncContents(parts.compactMap { $0 }.joined(separator: " and "))
     }
 
+    /// The app's own database has everything that the screens show, so most of
+    /// what the app takes isn't in SyncKit's folder.
+    func ownStorage() async -> [SyncStoragePart] {
+        [SyncStoragePart("People, messages and photos", files: sync.store.files), SyncStoragePart("Older copies", files: sync.store.olderCopies)]
+    }
+
     func title(of id: SyncKit.EntityID) async -> String? {
         guard let record = (try? await sync.record(of: id)) ?? nil, let graph = try? sync.store.graph() else { return nil }
         if let person = graph.person(record.id) { return person.name }
