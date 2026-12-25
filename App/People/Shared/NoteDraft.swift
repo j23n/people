@@ -33,9 +33,8 @@ final class NoteDraft: Identifiable {
     private(set) var occasion: Occasion
     /// As it is saved, with Markdown.
     var text: String { didSet { if text != oldValue { changedAt = Date() } } }
-    /// The same as the field shows it, and what is selected there.
-    var shown: AttributedString
-    var selection = AttributedTextSelection()
+    /// What is selected in the text.
+    var selection: TextSelection?
     var date: Date
     var talkAgain = TalkAgain.usual
     /// Whether the call counts as contact. It doesn't when nobody answered.
@@ -64,7 +63,7 @@ final class NoteDraft: Identifiable {
     private(set) var changedAt = Date()
 
     init(_ occasion: Occasion = .none, about people: [EntityID] = [], on date: Date, text: String = "") {
-        (self.occasion, pinned, self.date, self.text, shown) = (occasion, people, date, text, NoteField.styled(text))
+        (self.occasion, pinned, self.date, self.text) = (occasion, people, date, text)
     }
 
     convenience init(editing note: Note) {

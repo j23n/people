@@ -363,7 +363,7 @@ struct WriteBox: View {
 
     private func editor(_ draft: NoteDraft) -> some View {
         // The box grows with the text.
-        Text(NoteField.styled(draft.text) + "\n ").font(.system(size: NoteField.size)).lineSpacing(Theme.fit(4, iPad: 3, mac: 2)).padding(.vertical, AppModel.isMac ? 0 : 8)
+        Text(draft.text + "\n ").font(.system(size: NoteField.size)).lineSpacing(Theme.fit(4, iPad: 3, mac: 2)).padding(.vertical, AppModel.isMac ? 0 : 8)
             .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 260, alignment: .topLeading).fixedSize(horizontal: false, vertical: true).hidden()
             .overlay { NoteField(draft: draft, prompt: "Write about \(person.firstName)").focused($isWriting) }
     }
