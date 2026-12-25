@@ -79,8 +79,6 @@ final class AppModel {
     private(set) var opening = Opening.deciding
     /// The devices, and which one imports.
     private(set) var overview = SyncOverview()
-    /// Whether the app's own sync was on here, before SyncKit.
-    private(set) var hadOlderSync = false
     var devices: [SyncDevice] { overview.devices }
     /// What the person has to decide on the sync page.
     var syncDecisions: Int { syncModel.badge }
@@ -113,7 +111,11 @@ final class AppModel {
     init(store: PeopleStore, sync: PeopleSync, defaults: UserDefaults, mail: MailImporter? = nil, linkedIn: LinkedInImporter? = nil, folder: URL? = nil, pretendContacts: PretendContacts? = nil, isDemo: Bool = false) {
         self.store = store
         devicesSync = sync
+        #if DEBUG
+        syncModel = SyncModel(sync, defaults: defaults) { isDemo ? DemoData.now : Date() }
+        #else
         syncModel = SyncModel(sync, defaults: defaults)
+        #endif
         self.defaults = defaults
         self.mail = MailModel(importer: mail)
         contacts = ContactsModel(store: store, folder: folder, pretend: pretendContacts)
@@ -216,13 +218,15 @@ final class AppModel {
         }
         openKeptDrafts()
         Task { await contacts.follow() }
-        AppDelegate.onRemoteChange = { [weak self] in await self?.sync() }
+        AppDelegate.onRemoteChange = { [weak self] in await self?.syncAfterPush() }
         #if os(iOS)
         AppDelegate.onAnswer = { [weak self] in await self?.answer($0) }
         #endif
         Task { await open() }
         Task {
-            hadOlderSync = (try? await devicesSync.hadOlderSync) ?? false
+            if (try? await devicesSync.hadOlderSync) == true {
+                syncModel.libraryPlace = "This version of People syncs in a new way, so sync has to be turned on again. Your people, notes and chats are still on this \(Self.device). You’ll get a new recovery code, and the old one stops working."
+            }
             await syncModel.start()
             try? await devicesSync.place.cloud?.subscribe()
         }
@@ -717,6 +721,18 @@ final class AppModel {
         await syncModel.sync()
         #if os(iOS)
         await readSignals()
+        #endif
+    }
+
+    /// In the background, iOS may stop the app as soon as this returns, so it
+    /// waits for the history and the photos too.
+    private func syncAfterPush() async {
+        #if os(iOS)
+        guard UIApplication.shared.applicationState == .background else { return await sync() }
+        await syncModel.syncWithFiles()
+        await readSignals()
+        #else
+        await sync()
         #endif
     }
 

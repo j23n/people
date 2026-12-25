@@ -42,9 +42,11 @@ extension PeopleSync {
         let devices = await engine.devices()
         guard let me = devices.first(where: \.isThisDevice), !report.isLeftOut, !report.isWaitingForKeyring, report.behind.isEmpty else { return }
         if let importer = try importer {
-            if devices.contains(where: { $0.id == importer }) { return }
-            // SyncKit gives a device a new ID when its data went back to a backup.
+            // SyncKit gives a device a new ID when its data went back to a
+            // backup, and when it joins again after sync was turned off. Then
+            // the old one may still be listed.
             if await engine.writer(importer)?.isThisDevice == true { return try await makeImporter(me.id) }
+            if devices.contains(where: { $0.id == importer }) { return }
         }
         if me.kind == "mac" { try await makeImporter(me.id) }
     }

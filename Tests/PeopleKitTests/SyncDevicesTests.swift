@@ -100,6 +100,85 @@ struct SyncDevicesTests {
         #expect(try third.store.history.count == 2)
     }
 
+    /// What was edited while sync was off goes along when the device joins
+    /// again, and what others deleted meanwhile stays deleted.
+    @Test func turningSyncOffKeepsEverything() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, iphone = vault.iphone.store, now = vault.clock.now
+        let old = try mac.addPerson(named: "Owen Achebe", identities: [owen]), gone = try mac.addNote("Allergic to nuts.", about: old, on: now)
+        try mac.history.save([text("1", owen, "One", at: date(2026, 12, 1))])
+        try await vault.exchange()
+        // Not sent before sync is off.
+        try iphone.addPerson(named: "Hanna Virtanen")
+        try await PeopleService(sync: vault.iphone.sync).turnOff()
+        #expect(await vault.iphone.sync.phase == .off)
+        #expect(try iphone.entities.waitingEdits == 0)
+        #expect(try iphone.people(now: now).count == 2)
+        #expect(try iphone.history.count == 1)
+
+        try iphone.setDetails([.address: "5 Mill Lane"], of: old)
+        try await vault.iphone.sync.handOver()
+        #expect(try iphone.entities.waitingEdits == 0)
+        try mac.delete(gone)
+        try mac.history.save([text("2", owen, "Two", at: date(2026, 12, 2))])
+        try await vault.exchange([vault.mac])
+        #expect(try mac.people(now: now).count == 1)
+
+        try await join(vault.iphone, to: vault.mac, clock: vault.clock, keeping: true)
+        try await vault.exchange()
+        for store in [mac, iphone] {
+            #expect(try store.people(now: now).count == 2)
+            #expect(try store.graph().person(old)?.address == "5 Mill Lane")
+            #expect(try store.graph().notes[old] == nil)
+            #expect(try store.history.count == 2)
+            #expect(try store.reviewItems().isEmpty)
+        }
+        try vault.expectSame()
+    }
+
+    /// The other devices still list the ID that it had before.
+    @Test func aMacImportsAgainAfterSyncWasOff() async throws {
+        let vault = try await TestVault(), mac = vault.mac.store, before = await vault.mac.id
+        try mac.history.save([text("1", owen, "One", at: date(2026, 12, 1))])
+        try await vault.exchange()
+        #expect(try await vault.mac.sync.importer == before)
+        try await vault.mac.sync.turnOff()
+        #expect(try await vault.mac.sync.importsHistory)
+        try mac.history.save([text("2", owen, "Two", at: date(2026, 12, 2))])
+        try await join(vault.mac, to: vault.iphone, clock: vault.clock, keeping: true)
+        try await vault.exchange()
+        let after = await vault.mac.id
+        #expect(after != before)
+        #expect(try await vault.iphone.sync.overview().devices.map(\.id).contains(before))
+        #expect(try await vault.iphone.sync.importer == after)
+        for store in [mac, vault.iphone.store] { #expect(try store.history.count == 2) }
+        try vault.expectSame()
+
+        try await vault.iphone.sync.remove(before)
+        try await vault.exchange()
+        #expect(try await vault.mac.sync.importsHistory)
+        #expect(try mac.history.count == 2)
+    }
+
+    /// The code opens the library that only this device was in.
+    @Test func theOnlyDeviceComesBackWithTheCode() async throws {
+        let clock = TestClock(), objects = MemoryObjects(), mac = try TestDevice("Mac", objects, clock: clock), code = RecoveryCode()
+        try mac.store.addPerson(named: "Owen Achebe", identities: [owen])
+        try mac.store.history.save([text("1", owen, "One", at: date(2026, 12, 1))])
+        try await mac.sync.start(savedCode: code)
+        try await mac.sync.syncWithFiles()
+        try await mac.sync.turnOff()
+        try mac.store.addPerson(named: "Hanna Virtanen")
+        try await mac.sync.recover(with: code, keeping: [])
+        try await mac.sync.syncWithFiles()
+        #expect(try await mac.sync.importsHistory)
+        #expect(try await mac.sync.overview().devices.count == 1)
+
+        let new = try TestDevice("iPhone", objects, clock: clock)
+        try await mac.add(new)
+        #expect(try new.store.people(now: clock.now).count == 2)
+        #expect(try new.store.history.count == 1)
+    }
+
     /// Has two devices remove each other, before either sees that the other did.
     private func removeEachOther(_ vault: TestVault) async throws {
         let before = await vault.objects.all, mac = await vault.mac.id, iphone = await vault.iphone.id

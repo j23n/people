@@ -38,10 +38,8 @@ struct SyncPage: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.page)
         #else
-        // On the system's background, because SyncKit's cards have the
-        // system's color.
         NavigationStack {
-            page.toolbar {
+            page.scrollContentBackground(.hidden).background(Theme.page).toolbar {
                 if let back { ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "chevron.left", action: back) } }
             }
         }
@@ -57,12 +55,6 @@ struct SyncPage: View {
     // MARK: What the app asks
 
     @ViewBuilder private var questions: some View {
-        if model.hadOlderSync, !model.syncModel.isOn {
-            Section {
-                FormLines(title: "Set up sync again", detail: "This version syncs in a new way. Your people, notes and chats are still on this \(AppModel.device). You’ll get a new recovery code, and the old one stops working.")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
         if !model.conflicts.isEmpty {
             Section { PageRow(title: "\(model.conflicts.count) to review", detail: "Different on your devices") { place = .conflicts } }
         } else if model.decisions.contains(where: { $0.item?.isConflict == true }) {

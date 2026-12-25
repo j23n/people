@@ -25,6 +25,20 @@ public typealias KeychainSecretStore = SyncKit.KeychainSecretStore
 #endif
 
 #if canImport(SwiftUI)
+import SwiftUI
+
+extension View {
+    /// Gives SyncKit's screens the app's colors.
+    ///
+    /// - Parameters:
+    ///   - card: on a Mac, only for the cards that aren't in a form.
+    ///   - page: behind the steps in the sheets.
+    ///   - textOnTint: on the prominent buttons.
+    public func syncColors(card: Color, page: Color, textOnTint: Color) -> some View {
+        environment(\.syncCardColor, card).environment(\.syncPageColor, page).environment(\.syncTextOnTint, textOnTint)
+    }
+}
+
 public typealias SyncView = SyncKitUI.SyncView
 public typealias SyncWelcomeView = SyncKitUI.SyncWelcomeView
 public typealias SyncOfferView = SyncKitUI.SyncOfferView
