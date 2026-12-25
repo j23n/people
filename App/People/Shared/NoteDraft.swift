@@ -33,8 +33,8 @@ final class NoteDraft: Identifiable {
     private(set) var occasion: Occasion
     /// As it is saved, with Markdown.
     var text: String { didSet { if text != oldValue { changedAt = Date() } } }
-    /// What is selected in the text.
-    var selection: TextSelection?
+    /// The field it is written in, while there is one.
+    @ObservationIgnored weak var editor: NoteEditor.Coordinator?
     var date: Date
     var talkAgain = TalkAgain.usual
     /// Whether the call counts as contact. It doesn't when nobody answered.

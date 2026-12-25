@@ -325,15 +325,13 @@ public struct MarkdownEdit: Sendable, Equatable {
         return applying(zip(lines, found).map { line, found in Change(range: line.lowerBound..<found.start, new: removes ? "" : marker) }, selecting: selection)
     }
 
-    /// Goes on with a list after Return was pressed in it, or ends it on an
-    /// item without text. Nil where there is no list. The cursor is after the
-    /// new line.
-    public func continuingList() -> MarkdownEdit? {
+    /// What Return does in a list: it starts the next item, or ends the list on
+    /// an item without text. Nil where it only starts a new line.
+    public func returning() -> MarkdownEdit? {
         let cursor = selection.lowerBound
-        guard selection.isEmpty, cursor > text.startIndex else { return nil }
-        let end = text.index(before: cursor)
-        guard text[end].isNewline, let line = Markdown.lines(of: text).last(where: { $0.upperBound <= end }) else { return nil }
+        guard let line = Markdown.lines(of: text).last(where: { $0.lowerBound <= cursor && cursor <= $0.upperBound }) else { return nil }
         let (kind, _, start) = Markdown.prefix(of: line, in: text), marker: String
+        guard cursor >= start else { return nil }
         switch kind {
         case .bullet: marker = String(text[line.lowerBound..<start])
         case .task: marker = text[line.lowerBound..<start].replacingOccurrences(of: "[x]", with: "[ ]", options: .caseInsensitive)
@@ -342,8 +340,9 @@ public struct MarkdownEdit: Sendable, Equatable {
             marker = text[line.lowerBound..<start].prefix(while: \.isWhitespace) + "\(count + 1)\(sign) "
         case .text, .heading, .quote: return nil
         }
-        if text[start..<line.upperBound].allSatisfy(\.isWhitespace) { return applying([Change(range: line.lowerBound..<cursor, new: "")], selecting: selection) }
-        return applying([Change(range: cursor..<cursor, new: marker)], selecting: selection)
+        let end = selection.upperBound..<selection.upperBound
+        if selection.isEmpty, text[start..<line.upperBound].allSatisfy(\.isWhitespace) { return applying([Change(range: line, new: "")], selecting: end) }
+        return applying([Change(range: selection, new: "\n" + marker)], selecting: end)
     }
 
     private struct Change {
@@ -363,15 +362,46 @@ public struct MarkdownEdit: Sendable, Equatable {
             last = change.range.upperBound
         }
         result += text[last...]
+        // Counted as a text view does. A mark and an accent after it are one
+        // character, so counting characters could end after the text.
         func moved(_ index: String.Index) -> String.Index {
-            var offset = text.distance(from: text.startIndex, to: index)
+            var offset = index.utf16Offset(in: text)
             for change in changes {
-                let old = text.distance(from: change.range.lowerBound, to: change.range.upperBound)
-                if change.range.upperBound < index || change.range.upperBound == index && !change.isAfter { offset += change.new.count - old }
-                else if change.range.lowerBound < index { offset += change.new.count - text.distance(from: change.range.lowerBound, to: index) }
+                let old = text.utf16.distance(from: change.range.lowerBound, to: change.range.upperBound)
+                if change.range.upperBound < index || change.range.upperBound == index && !change.isAfter { offset += change.new.utf16.count - old }
+                else if change.range.lowerBound < index { offset += change.new.utf16.count - text.utf16.distance(from: change.range.lowerBound, to: index) }
             }
-            return result.index(result.startIndex, offsetBy: offset)
+            return String.Index(utf16Offset: offset, in: result)
         }
         return MarkdownEdit(result, moved(selecting.lowerBound)..<moved(selecting.upperBound))
+    }
+}
+
+// MARK: In a text view
+
+extension MarkdownEdit {
+    /// The text and the selection of a text view, which counts in UTF-16.
+    public init(_ text: String, _ selected: NSRange) {
+        var text = text
+        text.makeContiguousUTF8()
+        self.init(text, Range(selected, in: text) ?? text.endIndex..<text.endIndex)
+    }
+
+    public var selected: NSRange { NSRange(selection, in: text) }
+
+    /// The one part of an earlier text to replace to get this one, so that a
+    /// text view can take it back in one step.
+    public func change(from old: String) -> (range: NSRange, new: String) {
+        var (start, newStart, end, newEnd) = (old.startIndex, text.startIndex, old.endIndex, text.endIndex)
+        while start < end, newStart < newEnd, old[start] == text[newStart] {
+            old.formIndex(after: &start)
+            text.formIndex(after: &newStart)
+        }
+        while start < end, newStart < newEnd {
+            let (before, newBefore) = (old.index(before: end), text.index(before: newEnd))
+            guard old[before] == text[newBefore] else { break }
+            (end, newEnd) = (before, newBefore)
+        }
+        return (NSRange(start..<end, in: old), String(text[newStart..<newEnd]))
     }
 }

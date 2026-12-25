@@ -67,11 +67,33 @@ struct MarkdownTests {
     }
 
     @Test(arguments: [
-        ("- a\n|", "- a\n- |"), ("  * a\n|", "  * a\n  * |"), ("1. a\n|", "1. a\n2. |"), ("9) a\n|", "9) a\n10) |"), ("- [x] a\n|", "- [x] a\n- [ ] |"), ("- a\n|b", "- a\n- |b"),
+        ("- a|", "- a\n- |"), ("  * a|", "  * a\n  * |"), ("1. a|", "1. a\n2. |"), ("9) a|", "9) a\n10) |"), ("- [x] a|", "- [x] a\n- [ ] |"), ("- a|b", "- a\n- |b"),
+        ("- |a", "- \n- |a"), ("- a|b|c", "- a\n- |c"), ("- a|\n- b", "- a\n- |\n- b"),
         // An item without text ends the list.
-        ("- a\n- \n|", "- a\n|"),
-        ("a\n|", nil), ("# a\n|", nil), ("24. December\n|", nil), ("- a|", nil), ("|", nil), ("\n|", nil),
-    ] as [(String, String?)]) func returnContinuesAList(before: String, after: String?) { #expect(edit(before).continuingList().map(marked) == after) }
+        ("- a\n- |", "- a\n|"), ("- a\n- |\nb", "- a\n|\nb"),
+        ("a|", nil), ("# a|", nil), ("24. December|", nil), ("|- a", nil), ("|", nil), ("- a\n|", nil),
+    ] as [(String, String?)]) func returnContinuesAList(before: String, after: String?) { #expect(edit(before).returning().map(marked) == after) }
+
+    /// A text view gets one part to replace, and counts in UTF-16.
+    @Test(arguments: ["one |two| three", "😀 café |two|", "😀 cafe\u{301} |👨‍👩‍👧|", "|\u{301}a|", "- a\n- |b|\n\nc", "**|a|** *b*", "aa|a|aa", "|", "- a|"])
+    func textViewsGetOneChange(before: String) {
+        let old = edit(before), view = MarkdownEdit(old.text, old.selected)
+        #expect(view == old)
+        for format in MarkdownEdit.Format.allCases {
+            var now = view
+            for _ in 0..<2 {
+                let next = now.toggling(format), (range, new) = next.change(from: now.text)
+                #expect((now.text as NSString).replacingCharacters(in: range, with: new) == next.text)
+                now = MarkdownEdit(next.text, next.selected)
+                #expect(now == next)
+            }
+            if format == .bold || format == .italic { #expect(now.text == old.text) }
+        }
+        if let next = view.returning() {
+            let (range, new) = next.change(from: view.text)
+            #expect((view.text as NSString).replacingCharacters(in: range, with: new) == next.text)
+        }
+    }
 
     /// Whatever is typed and pressed, nothing but the marks changes.
     @Test func buttonsKeepTheWords() {
@@ -83,7 +105,7 @@ struct MarkdownTests {
             let ends = [0, 1].map { _ in Int.random(in: 0...text.count, using: &random) }.sorted().map { text.index(text.startIndex, offsetBy: $0) }
             let edit = MarkdownEdit(text, ends[0]..<ends[1])
             for format in MarkdownEdit.Format.allCases { #expect(words(edit.toggling(format).text) == words(text)) }
-            _ = edit.continuingList()
+            _ = edit.returning()
         }
     }
 }

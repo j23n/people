@@ -18,7 +18,7 @@ struct PenButton: View {
 struct NoteWriter: View {
     @Bindable var draft: NoteDraft
     @Environment(AppModel.self) private var model
-    @FocusState private var isWriting: Bool
+    @State private var isWriting = false
     @State private var asksToDiscard = false
     @State private var foundHeight: CGFloat = 0
     @State private var isPickingDay = false
@@ -34,7 +34,7 @@ struct NoteWriter: View {
                 Button("Save") { model.save(draft) }.buttonStyle(.pill()).disabled(!draft.isReady).keyboardShortcut(.return, modifiers: .command)
             }.padding(.bottom, Theme.fit(8, iPad: 8, mac: 8))
             header.padding(.bottom, Theme.fit(10, iPad: 10, mac: 8))
-            NoteField(draft: draft, prompt: prompt).focused($isWriting).frame(minHeight: 90, maxHeight: .infinity)
+            NoteField(draft: draft, prompt: prompt, isWriting: $isWriting).frame(minHeight: 90, maxHeight: .infinity)
             NoteBar(draft: draft).padding(.top, 6)
             ScrollView {
                 FoundInNote(draft: draft).padding(.top, 12).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foundHeight = $0 }
@@ -315,7 +315,7 @@ struct FoundInNote: View {
 struct WriteBox: View {
     let person: Person
     @Environment(AppModel.self) private var model
-    @FocusState private var isWriting: Bool
+    @State private var isWriting = false
 
     var body: some View {
         let draft = model.drafts[person.id]
@@ -363,8 +363,8 @@ struct WriteBox: View {
 
     private func editor(_ draft: NoteDraft) -> some View {
         // The box grows with the text.
-        Text(draft.text + "\n ").font(.system(size: NoteField.size)).lineSpacing(Theme.fit(4, iPad: 3, mac: 2)).padding(.vertical, AppModel.isMac ? 0 : 8)
+        Text(draft.text + "\n ").font(.system(size: NoteField.size)).lineSpacing(NoteField.lineSpacing).padding(.vertical, AppModel.isMac ? 0 : 8)
             .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 260, alignment: .topLeading).fixedSize(horizontal: false, vertical: true).hidden()
-            .overlay { NoteField(draft: draft, prompt: "Write about \(person.firstName)").focused($isWriting) }
+            .overlay { NoteField(draft: draft, prompt: "Write about \(person.firstName)", isWriting: $isWriting) }
     }
 }
