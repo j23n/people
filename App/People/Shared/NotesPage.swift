@@ -65,32 +65,49 @@ extension AppModel {
     }
 }
 
+/// Everything that happened, as far as it was loaded.
+private struct Everything {
+    var timeline = Timeline()
+    var limit = 60
+    var hasLoaded = false
+}
+
+/// Loads it for a whole list. On the rows, it would run once for each.
+private struct LoadsEverything: ViewModifier {
+    @Binding var everything: Everything
+    let filter: NotesFilter
+    @Environment(AppModel.self) private var model
+
+    private struct Key: Equatable { var isShown: Bool; var kind: TimelineEntry.Kind?; var limit: Int; var revision: Int }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: Key(isShown: filter.showsEverything, kind: filter.kind, limit: everything.limit, revision: model.revision)) {
+                guard filter.showsEverything else { return }
+                let found = await model.log(filter.kind, limit: everything.limit)
+                if !Task.isCancelled { (everything.timeline, everything.hasLoaded) = (found, true) }
+            }
+            .onChange(of: filter.kind) { everything.limit = 60 }
+    }
+}
+
 /// A list that shows more when its end comes in sight.
 private struct EverythingRows<Row: View>: View {
-    let kind: TimelineEntry.Kind?
+    @Binding var everything: Everything
     @ViewBuilder let row: (TimelineEntry) -> Row
     @Environment(AppModel.self) private var model
-    @State private var timeline = Timeline()
-    @State private var limit = 60
-    @State private var hasLoaded = false
-
-    private struct Key: Equatable { var kind: TimelineEntry.Kind?; var limit: Int; var revision: Int }
 
     var body: some View {
-        Group {
-            if hasLoaded, timeline.entries.isEmpty { Text("Nothing yet").foregroundStyle(Theme.muted).padding(.top, 22) }
-            ForEach(timeline.entries.byDay(model.phrases)) { day in
-                DayTitle(day.title)
-                ForEach(day.entries) { row($0) }
-            }
-            // It asks once more after each load, for as long as it's in sight.
-            if timeline.hasMore || !hasLoaded { ProgressView().frame(maxWidth: .infinity).padding(20).task(id: timeline.entries.count) { if hasLoaded { limit = timeline.entries.count + 60 } } }
+        let entries = everything.timeline.entries
+        if everything.hasLoaded, entries.isEmpty { Text("Nothing yet").foregroundStyle(Theme.muted).padding(.top, 22) }
+        ForEach(entries.byDay(model.phrases)) { day in
+            DayTitle(day.title)
+            ForEach(day.entries) { row($0) }
         }
-        .task(id: Key(kind: kind, limit: limit, revision: model.revision)) {
-            let found = await model.log(kind, limit: limit)
-            if !Task.isCancelled { (timeline, hasLoaded) = (found, true) }
+        // It asks once more after each load, for as long as it's in sight.
+        if everything.timeline.hasMore || !everything.hasLoaded {
+            ProgressView().frame(maxWidth: .infinity).padding(20).task(id: entries.count) { if everything.hasLoaded { everything.limit = entries.count + 60 } }
         }
-        .onChange(of: kind) { limit = 60 }
     }
 }
 
@@ -111,6 +128,7 @@ private struct NotesFeed: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @State private var filter = NotesFilter.atStart
+    @State private var everything = Everything()
 
     private struct Day: Identifiable { let id: String; var notes: [Note] }
 
@@ -119,7 +137,7 @@ private struct NotesFeed: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 NotesHeader(filter: $filter)
                 if filter.showsEverything, filter.words.isEmpty {
-                    EverythingRows(kind: filter.kind) { EntryRow(entry: $0).padding(.bottom, 10) }
+                    EverythingRows(everything: $everything) { EntryRow(entry: $0).padding(.bottom, 10) }
                 } else {
                     if filter.words.isEmpty {
                         write.padding(.top, 12)
@@ -136,6 +154,7 @@ private struct NotesFeed: View {
             .padding(.horizontal, Theme.margin + 4).padding(.top, Theme.fit(16, iPad: 4, mac: 16)).padding(.bottom, 28)
             .frame(maxWidth: 680).frame(maxWidth: .infinity)
         }
+        .modifier(LoadsEverything(everything: $everything, filter: filter))
         #if os(iOS)
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await model.sync() }
@@ -292,6 +311,7 @@ private struct EntryRow: View {
 private struct NotesColumns: View {
     @Environment(AppModel.self) private var model
     @State private var filter = NotesFilter.atStart
+    @State private var everything = Everything()
     /// The note or the entry that was picked, and whose it is.
     @State private var picked: (id: String, person: EntityID)?
 
@@ -303,7 +323,7 @@ private struct NotesColumns: View {
             ListColumn {
                 NotesHeader(filter: $filter).padding(.bottom, Theme.fit(6, iPad: 6, mac: 5))
                 if isEverything {
-                    EverythingRows(kind: filter.kind) { entry in EntryRow(entry: entry, isSelected: entry.id == picked?.id) { picked = (entry.id, $0) }.padding(.horizontal, -7).padding(.bottom, 2) }
+                    EverythingRows(everything: $everything) { entry in EntryRow(entry: entry, isSelected: entry.id == picked?.id) { picked = (entry.id, $0) }.padding(.horizontal, -7).padding(.bottom, 2) }
                 } else {
                     if notes.isEmpty { Text(filter.words.isEmpty ? "What you write shows here" : "No results").foregroundStyle(Theme.muted).padding(.top, 14) }
                     ForEach(notes) { note in row(note, isSelected: note.id.rawValue == shown?.id) }
@@ -312,7 +332,7 @@ private struct NotesColumns: View {
             if let person = shown?.person ?? model.daily.current?.id { PersonPage(id: person).id(person).frame(maxWidth: .infinity) } else {
                 ContentUnavailableView("No notes yet", systemImage: "note.text").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }
+        }.modifier(LoadsEverything(everything: $everything, filter: filter))
     }
 
     private func row(_ note: Note, isSelected: Bool) -> some View {
