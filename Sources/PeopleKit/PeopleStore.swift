@@ -60,6 +60,8 @@ public final class PeopleStore: Sendable {
     public let entities: EntityStore
     public let history: HistoryStore
     public let photos: PhotoStore
+    /// Where the database is.
+    private let path: String
     /// Names this installation, for as long as its database is there.
     public let device: String
     private let cache = Cache()
@@ -74,6 +76,7 @@ public final class PeopleStore: Sendable {
     /// Opens or creates the database. `key` must be 32 random bytes that stay
     /// on this device; nil is only for tests.
     public init(path: String, key: Data?) throws {
+        self.path = path
         db = try Database(path: path, key: key)
         try db.executeScript("""
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value BLOB NOT NULL);
@@ -101,6 +104,18 @@ public final class PeopleStore: Sendable {
             DELETE FROM topics WHERE since <= old.at AND until > old.at;
         END;
         """)
+    }
+
+    /// The database, with what SQLite keeps next to it.
+    var files: [URL] { ["", "-wal", "-shm"].map { URL(filePath: path + $0) } }
+
+    /// The copies from before SyncKit, and of what SyncKit couldn't read
+    /// (``PeopleSync/setCopyAside(_:folder:now:)``). They stay next to the
+    /// database.
+    var olderCopies: [URL] {
+        let folder = URL(filePath: path).deletingLastPathComponent()
+        return ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("before-synckit") || $0.lastPathComponent.hasPrefix("sync-unreadable-") }
     }
 
     /// Has everything handed over to SyncKit again, whose copy is gone.

@@ -51,6 +51,25 @@ struct PeopleServiceTests {
         #expect(await service.joinQuestion() == .none)
     }
 
+    @Test func theSizeCountsTheAppsOwnFiles() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "people-\(UUID().uuidString)"), files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        let store = try PeopleStore(path: folder.appending(path: "people.db").path, key: nil)
+        let service = PeopleService(sync: try TestDevice("Mac", MemoryObjects(), clock: TestClock(), store: store, folder: folder.appending(path: "sync")).sync)
+        try store.addPerson(named: "Owen Achebe")
+        let own = await service.ownStorage()
+        #expect(own.map(\.title) == ["People, messages and photos", "Older copies"])
+        #expect(own[0].bytes > 0)
+        #expect(own[1].bytes == 0)
+
+        for name in ["before-synckit", "sync-unreadable-20261224T080000Z"] {
+            try files.createDirectory(at: folder.appending(path: name), withIntermediateDirectories: true)
+            try Data(count: 1000).write(to: folder.appending(path: "\(name)/copy"))
+        }
+        #expect(await service.ownStorage()[1].bytes == 2000)
+    }
+
     @Test func anEmptyDeviceFindsTheLibrary() async throws {
         let vault = try await TestVault(), new = try TestDevice("iPad", vault.objects, clock: vault.clock), model = try model(new.sync)
         await model.start()
