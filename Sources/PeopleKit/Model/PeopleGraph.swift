@@ -62,12 +62,17 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var birthdayLeadDays: Int
     /// Whether nudges may use what was said, which is off until turned on.
     public var readsMessages: Bool
+    /// Everything that is theirs, also what they no longer use.
     public var identities: [Identity]
+    /// The numbers and addresses they no longer use, and what to use instead.
+    public var replaced: [Identity: Identity] = [:]
     public var labels: [Identity: String]
     /// The names this person has, or had, in Apple Contacts.
     public var contactNames: [String]
     /// The numbers and addresses that are, or were, in Apple Contacts.
     public var contactIdentities: Set<Identity>
+    /// What was changed here and may still be the old way in Apple Contacts.
+    public var contactEdits: [ContactEdit] = []
     /// Whether a contact of theirs has, or had, a picture.
     public var hasContactPhoto = false
     /// The picture that the app put on their contact.
@@ -96,7 +101,9 @@ public struct Person: Identifiable, Sendable, Hashable {
         return groups.isEmpty ? organisation ?? howMet : groups.joined(separator: ", ")
     }
 
-    public func identities(_ kind: Identity.Kind) -> [Identity] { identities.filter { $0.kind == kind } }
+    /// The ones in use.
+    public var current: [Identity] { identities.filter { replaced[$0] == nil } }
+    public func identities(_ kind: Identity.Kind) -> [Identity] { current.filter { $0.kind == kind } }
 }
 
 public struct Note: Identifiable, Sendable, Hashable {
@@ -180,7 +187,7 @@ public struct PeopleGraph: Sendable {
 
         for (member, person) in root { owner[Identity(person: member)] = person }
         var identities: [EntityID: [(Identity, String?)]] = [:]
-        var inContacts: Set<Identity> = []
+        var inContacts: Set<Identity> = [], replacedBy: [Identity: Identity] = [:]
         for link in byKind[.link] ?? [] {
             let others = link.unlinkedFrom
             if !others.isEmpty { unlinked[Identity(key: link.id.name)] = Set(others) }
@@ -190,11 +197,14 @@ public struct PeopleGraph: Sendable {
             identities[owner, default: []].append((identity, link[string: Field.label]))
             // Only an import from Contacts gives labels.
             if link[flag: Field.fromContacts] || link[string: Field.label] != nil { inContacts.insert(identity) }
+            replacedBy[identity] = link[string: Field.replacedBy].map(Identity.init(key:))
         }
         for (id, members) in Dictionary(grouping: persons, by: { root[$0.id] ?? $0.id }) {
             var person = Self.person(id, members: members, identities: identities[id] ?? [], inContacts: inContacts)
             let found = person.members.map(Identity.init(person:)) + person.identities
             person.photos = Photo.Source.allCases.flatMap { source in found.compactMap { self.photos[$0]?.first { $0.source == source } } }
+            person.replaced = Self.replaced(person.identities, by: replacedBy)
+            person.contactEdits += person.identities.compactMap { old in person.replaced[old].map { .identity(old, to: $0) } }
             people[id] = person
         }
 
@@ -285,12 +295,38 @@ public struct PeopleGraph: Sendable {
         return result
     }
 
+    /// Follows every old number to the one used now. When two devices replaced
+    /// them by each other, the first one is used.
+    private static func replaced(_ identities: [Identity], by next: [Identity: Identity]) -> [Identity: Identity] {
+        let next = next.filter { identities.contains($0.key) && identities.contains($0.value) }
+        return identities.reduce(into: [:]) { result, start in
+            var path = [start]
+            while let last = path.last, let following = next[last] {
+                if let loop = path.firstIndex(of: following) {
+                    path.append(path[loop...].min() ?? following)
+                    break
+                }
+                path.append(following)
+            }
+            if let last = path.last, last != start { result[start] = last }
+        }
+    }
+
     private static func person(_ id: EntityID, members: [EntityRecord], identities: [(Identity, String?)], inContacts: Set<Identity>) -> Person {
         let ordered = members.sorted { ($0.id == id ? 0 : 1, $0.id) < ($1.id == id ? 0 : 1, $1.id) }
         // What was typed here goes before what Contacts says, and the person
         // who was kept goes before the ones merged into them.
+        func inContact(_ field: String) -> String? { ordered.lazy.compactMap { $0[string: Field.contacts(field)] }.first }
         func first(_ field: String) -> String? {
-            ordered.lazy.compactMap { $0[string: field] }.first ?? ordered.lazy.compactMap { $0[string: Field.contacts(field)] }.first
+            if let typed = ordered.lazy.compactMap({ $0[string: field] }).first { return typed }
+            let there = inContact(field)
+            // Whoever took it out here doesn't want it from Contacts.
+            return ordered.contains { $0.fields[Field.replaced(field)]?.string == there && there != nil } ? nil : there
+        }
+        let edits = ContactEdit.Detail.allCases.compactMap { detail -> ContactEdit? in
+            guard let record = ordered.first(where: { $0.fields[Field.replaced(detail.rawValue)] != nil }), let old = record.fields[Field.replaced(detail.rawValue)]?.string,
+                  let new = record[string: detail.rawValue], new == first(detail.rawValue) else { return nil }
+            return .detail(detail, from: old.isEmpty ? nil : old, to: new)
         }
         let sorted = identities.sorted { $0.0 < $1.0 }
         var organisation = first(Field.organisation), jobTitle = first(Field.jobTitle)
@@ -323,7 +359,7 @@ public struct PeopleGraph: Sendable {
             identities: sorted.map(\.0),
             labels: Dictionary(sorted.compactMap { identity, label in label.map { (identity, $0) } }, uniquingKeysWith: { a, _ in a }),
             contactNames: ordered.compactMap { $0[string: Field.contacts(Field.name)] },
-            contactIdentities: inContacts.intersection(sorted.map(\.0)),
+            contactIdentities: inContacts.intersection(sorted.map(\.0)), contactEdits: edits,
             hasContactPhoto: ordered.contains { $0[flag: Field.contacts(Field.hasPhoto)] },
             savedPhoto: ordered.lazy.compactMap { $0[string: Field.contacts(Field.savedPhoto)].flatMap(SavedPhoto.init) }.first,
             savedProfile: ordered.lazy.compactMap { $0[string: Field.contacts(Field.savedProfile)].map(Identity.init(key:)) }.first,

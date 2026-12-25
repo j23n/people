@@ -117,12 +117,28 @@ public struct Phrases: Sendable {
     /// "Email priya@example.com, birthday 30 January". `isPlain` leaves out what
     /// numbers and addresses are, for a new contact.
     public func details(_ details: ContactDetails, isPlain: Bool = false) -> String {
-        let parts = details.identities.map { identity in
-            identity.kind == .linkedin ? "LinkedIn profile" : isPlain ? identity.formatted : (identity.kind == .email ? "email " : "phone ") + identity.formatted
+        // An edit names the new one too.
+        let added = details.identities.filter { new in !details.edits.contains { if case .identity(_, new) = $0 { true } else { false } } }
+        let parts = details.edits.map(describe) + added.map { identity in
+            identity.kind == .linkedin ? "LinkedIn profile" : isPlain ? identity.formatted : named(identity)
         } + [details.address.map { "address \($0)" }, details.birthday.map { "birthday \(birthday($0))" }, details.photo.map { _ in "photo" }].compactMap { $0 }
         let text = parts.joined(separator: ", ")
         // An email address keeps its case.
-        return isPlain && details.identities.first.map { $0.kind != .linkedin } == true ? text : text.prefix(1).uppercased() + text.dropFirst()
+        return isPlain && details.edits.isEmpty && added.first.map { $0.kind != .linkedin } == true ? text : text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    private func named(_ identity: Identity) -> String { (identity.kind == .email ? "email " : "phone ") + identity.formatted }
+
+    /// "phone +1 202-555-0142 instead of +1 202-555-0116"
+    private func describe(_ edit: ContactEdit) -> String {
+        switch edit {
+        case let .identity(old, new): return new.map { "\(named($0)) instead of \(old.formatted)" } ?? "no \(named(old))"
+        case let .detail(detail, old, new):
+            func read(_ value: String) -> String { detail == .birthday ? Birthday(value).map { birthday($0) } ?? value : value }
+            let name = switch detail { case .name: "name"; case .organisation: "company"; case .jobTitle: "job title"; case .address: "address"; case .birthday: "birthday" }
+            guard let new else { return "no \(name)" }
+            return "\(name) \(read(new))" + (old.map { " instead of \(read($0))" } ?? "")
+        }
     }
 
     /// What tells a contact from another one with the same name.

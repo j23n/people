@@ -20,25 +20,41 @@ public struct ContactDetails: Sendable, Equatable {
     public var birthday: Birthday?
     public var address: String?
     public var photo: Photo?
-    public var isEmpty: Bool { identities.isEmpty && birthday == nil && address == nil && photo == nil }
+    /// What replaces something, or takes it out.
+    public var edits: [ContactEdit]
+    public var isEmpty: Bool { identities.isEmpty && birthday == nil && address == nil && photo == nil && edits.isEmpty }
+    /// Whether it takes something out for good.
+    public var takesOut: Bool { edits.contains(where: \.takesOut) }
+    public var onlyTakesOut: Bool { !edits.isEmpty && edits.allSatisfy(\.takesOut) && self == ContactDetails(edits: edits) }
     /// Whether it has what makes a contact of its own worth having.
     public var reachesSomeone: Bool { identities.contains { [.phone, .email].contains($0.kind) } }
 
-    public init(identities: [Identity] = [], birthday: Birthday? = nil, address: String? = nil, photo: Photo? = nil) {
+    public init(identities: [Identity] = [], birthday: Birthday? = nil, address: String? = nil, photo: Photo? = nil, edits: [ContactEdit] = []) {
         self.identities = identities
         self.birthday = birthday
         self.address = address
         self.photo = photo
+        self.edits = edits
     }
 
     /// What a contact lacks. A birthday, an address, a LinkedIn profile or a
-    /// photo that is already there stays, even when it is a different one.
+    /// photo that is already there stays, even when it is a different one,
+    /// unless it is what an edit replaces.
     public func missing(from contacts: [ImportedContact]) -> ContactDetails {
         let there = Set(contacts.flatMap { $0.identities.map(\.identity) }), hasProfile = there.contains { $0.kind == .linkedin }
+        let edits = edits.filter { contacts.contains(where: $0.applies) }
         return ContactDetails(
-            identities: identities.filter { !there.contains($0) && !(hasProfile && $0.kind == .linkedin) }, birthday: contacts.contains { $0.birthday != nil } ? nil : birthday,
-            address: contacts.contains { $0.address != nil } ? nil : address, photo: contacts.contains(where: \.hasPhoto) ? nil : photo
+            identities: identities.filter { new in !there.contains(new) && !edits.contains { if case .identity(_, new) = $0 { true } else { false } } && !(hasProfile && new.kind == .linkedin) }, birthday: contacts.contains { $0.birthday != nil } ? nil : birthday,
+            address: contacts.contains { $0.address != nil } ? nil : address, photo: contacts.contains(where: \.hasPhoto) ? nil : photo, edits: edits
         )
+    }
+}
+
+extension ContactDetails {
+    /// Every detail that is different on the contact afterwards.
+    var changed: [(detail: ContactEdit.Detail, old: String?, new: String?)] {
+        edits.compactMap { if case let .detail(detail, old, new) = $0 { (detail, old, new) } else { nil } }
+            + [birthday.map { (.birthday, nil, $0.text) }, address.map { (.address, nil, $0) }].compactMap { $0 }
     }
 }
 
@@ -71,7 +87,7 @@ public struct ContactChange: Identifiable, Sendable, Equatable {
         var change = self
         change.details = ContactDetails(
             identities: details.identities.filter(added.identities.contains), birthday: added.birthday == nil ? nil : details.birthday, address: added.address == nil ? nil : details.address,
-            photo: added.photo == nil ? nil : details.photo
+            photo: added.photo == nil ? nil : details.photo, edits: details.edits.filter { edit in added.edits.contains(where: edit.hasSameResult) }
         )
         return change.details.isEmpty ? nil : change
     }
@@ -127,29 +143,61 @@ public struct AddressBook: Sendable {
         return details.isEmpty ? nil : ContactLeftover(person: person.id, contacts: contacts, details: details)
     }
 
+    /// What to do about something that was just added, changed or taken out. Only
+    /// this ever takes anything out of Contacts.
+    public func change(for person: Person, in graph: PeopleGraph, adding added: ContactDetails) -> ContactChange? {
+        var change = change(for: person, in: graph, again: added)?.limited(to: added)
+        // An edit alone is no reason for a new contact.
+        if change?.details.edits.isEmpty == true, ContactDetails(edits: added.edits) == added { change = nil }
+        let removals = added.edits.filter(\.takesOut), there = contacts(of: person, in: graph) { entry in removals.contains { $0.applies(to: entry.contact) } }
+        guard let first = there.first else { return change }
+        guard var change else {
+            return ContactChange(person: person.id, name: person.name, details: ContactDetails(edits: removals), target: there.count == 1 ? .existing(first) : .unclear(there))
+        }
+        if change.target == .existing(first) { change.details.edits += removals.filter { $0.applies(to: first.contact) } }
+        return change
+    }
+
+    /// The contacts with someone's name, or else those with one of their numbers.
+    private func contacts(of person: Person, in graph: PeopleGraph, where isMeant: (AddressBookEntry) -> Bool) -> [AddressBookEntry] {
+        let names = Set((person.contactNames + [person.name]).map(Matching.key))
+        let named = names.flatMap { byName[$0] ?? [] }.sorted().map { entries[$0] }.filter(isMeant)
+        return named.isEmpty ? sharing(with: person, in: graph).filter(isMeant) : named
+    }
+
+    private func sharing(with person: Person, in graph: PeopleGraph) -> [AddressBookEntry] {
+        Set(person.identities.flatMap { identity in
+            // One that was taken off someone else can still be on their contact.
+            let others = Set((graph.unlinked[identity] ?? []).compactMap(graph.person).filter { $0.id != person.id }.flatMap { $0.contactNames + [$0.name] }.map(Matching.key))
+            return (byIdentity[identity] ?? []).filter { !others.contains(Matching.key(entries[$0].name)) }
+        }).sorted().map { entries[$0] }
+    }
+
     /// What Contacts lacks about one person, or nil when it has everything.
-    public func change(for person: Person, in graph: PeopleGraph) -> ContactChange? {
+    /// `again` is what it may get although it was taken out there once.
+    public func change(for person: Person, in graph: PeopleGraph, again: ContactDetails = ContactDetails()) -> ContactChange? {
         // What was in Contacts once and is gone was taken out there.
-        let kept = person.identities.filter { !person.contactIdentities.contains($0) }
-        let details = ContactDetails(
+        func isWanted(_ identity: Identity) -> Bool { !person.contactIdentities.contains(identity) || again.identities.contains(identity) }
+        let kept = person.current.filter(isWanted)
+        var details = ContactDetails(
             identities: kept.filter { [.phone, .email].contains($0.kind) } + kept.filter { $0.kind == .linkedin }.prefix(1),
-            birthday: person.birthday, address: person.address, photo: person.hasContactPhoto ? nil : person.accountPhoto
+            birthday: person.birthday, address: person.address, photo: person.hasContactPhoto ? nil : person.accountPhoto,
+            edits: person.contactEdits.filter { if case let .identity(_, new?) = $0 { isWanted(new) } else { true } }
         )
         func change(_ details: ContactDetails, _ target: ContactChange.Target) -> ContactChange? {
             details.isEmpty ? nil : ContactChange(person: person.id, name: person.name, details: details, target: target)
         }
 
         let names = Set((person.contactNames + [person.name]).map(Matching.key))
-        let sharing = Set(person.identities.flatMap { identity in
-            // One that was taken off someone else can still be on their contact.
-            let others = Set((graph.unlinked[identity] ?? []).compactMap(graph.person).filter { $0.id != person.id }.flatMap { $0.contactNames + [$0.name] }.map(Matching.key))
-            return (byIdentity[identity] ?? []).filter { !others.contains(Matching.key(entries[$0].name)) }
-        }).sorted().map { entries[$0] }
+        let sharing = sharing(with: person, in: graph)
         // A number can be on the contacts of a whole family.
         let named = sharing.filter { names.contains(Matching.key($0.name)) }
         let linked = named.isEmpty ? sharing : named
         if !linked.isEmpty {
-            return change(details.missing(from: linked.map(\.contact)), linked.count == 1 ? .existing(linked[0]) : .unclear(linked))
+            let missing = details.missing(from: linked.map(\.contact))
+            // Of several, the one that still has the old value.
+            let old = linked.filter { entry in missing.edits.contains { $0.applies(to: entry.contact) } }, targets = old.isEmpty ? linked : old
+            return change(missing, targets.count == 1 ? .existing(targets[0]) : .unclear(targets))
         }
 
         let namesakes = Set(names.flatMap { byName[$0] ?? [] }).sorted().map { entries[$0] }.filter { entry in
@@ -158,8 +206,13 @@ public struct AddressBook: Sendable {
         // The import ties a contact without numbers to a person by its name.
         if let entry = namesakes.first, namesakes.count == 1, person.contactNames.map(Matching.key).contains(Matching.key(entry.name)),
            !entry.contact.identities.contains(where: { graph.owner(of: $0.identity).map { $0 != person.id } ?? false }) {
-            return change(details.missing(from: [entry.contact]), .existing(entry))
+            var missing = details.missing(from: [entry.contact])
+            // With another name, the next import wouldn't know whose it is.
+            missing.edits.removeAll { if case .detail(.name, _, _) = $0 { true } else { false } }
+            return change(missing, .existing(entry))
         }
+        // Nobody knows yet which contact it is, so there is nothing to replace.
+        details.edits = []
         if !namesakes.isEmpty { return change(details, .unclear(namesakes)) }
 
         // Someone who was in Contacts and isn't any more was deleted there. A
@@ -172,11 +225,13 @@ public struct AddressBook: Sendable {
 }
 
 extension PeopleStore {
-    /// Notes which photo and which profile the app put on someone's contact.
+    /// Notes what someone's contact says now, and which photo and which profile
+    /// the app put there.
     public func rememberSaved(_ details: ContactDetails, of person: EntityID) throws {
         let profile = details.identities.first { $0.kind == .linkedin }
-        guard details.photo != nil || profile != nil else { return }
         try change {
+            for (detail, _, new) in details.changed { try setContact(detail, new, of: person) }
+            guard details.photo != nil || profile != nil else { return }
             _ = try entities.edit(person) { draft in
                 if let photo = details.photo {
                     draft.set(Field.contacts(Field.hasPhoto), true)
@@ -192,6 +247,26 @@ extension PeopleStore {
         try change { try clear([Field.savedPhoto, Field.savedProfile], of: leftover.person) }
     }
 
+    /// Notes what a contact says after the app changed it. `new` is what still
+    /// replaces that here, after the change was undone.
+    private func setContact(_ detail: ContactEdit.Detail, _ value: String?, replacing new: String?? = .none, of person: EntityID) throws {
+        let field = Field.contacts(detail.rawValue), note = Field.replaced(detail.rawValue)
+        let members = try (graph().person(person)?.members ?? [person]).compactMap(entities.record)
+        let holder = members.first { $0[string: field] != nil }?.id ?? person
+        for member in members where member.id == holder || member.fields[note] != nil {
+            _ = try entities.edit(member.id) { draft in
+                if member.id == holder { draft.set(field, value) }
+                draft.set(note, to: nil)
+            }
+        }
+        // What only was added is found without a note.
+        guard case let .some(new) = new, value != nil || ![.address, .birthday].contains(detail) else { return }
+        for member in members where detail.isSame(member[string: detail.rawValue], new) && member.fields[detail.rawValue] != nil {
+            _ = try entities.edit(member.id) { $0.set(note, value ?? "") }
+            return
+        }
+    }
+
     private func clear(_ fields: [String], of person: EntityID) throws {
         for member in try graph().person(person)?.members ?? [person] {
             guard let record = try entities.record(member), fields.contains(where: { record.fields[Field.contacts($0)] != nil }) else { continue }
@@ -201,9 +276,11 @@ extension PeopleStore {
 
     /// Forgets that something was in Contacts, after the app took it out again.
     /// Otherwise it would count as deleted by the user.
-    public func forgetContact(of person: EntityID, identities: [Identity], photo: Bool = false, wasNew: Bool) throws {
+    public func forgetContact(of person: EntityID, _ details: ContactDetails, wasNew: Bool) throws {
+        let new = details.edits.compactMap { if case let .identity(_, new) = $0 { new } else { nil } }, identities = details.identities + new
         try change {
-            if photo { try clear([Field.hasPhoto, Field.savedPhoto], of: person) }
+            for (detail, old, new) in details.changed { try setContact(detail, old, replacing: new, of: person) }
+            if details.photo != nil { try clear([Field.hasPhoto, Field.savedPhoto], of: person) }
             if identities.contains(where: { $0.kind == .linkedin }) { try clear([Field.savedProfile], of: person) }
             for identity in identities where try entities.record(identity.linkID)?[flag: Field.fromContacts] == true {
                 _ = try entities.edit(identity.linkID) { $0.set(Field.fromContacts, to: nil) }

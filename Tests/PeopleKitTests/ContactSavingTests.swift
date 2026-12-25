@@ -139,7 +139,7 @@ import Testing
         let mara = try store.addPerson(named: "Mara Lind", identities: [mobile])
         try store.importContacts([ImportedContact(name: "Mara Lind", identities: [(mobile, "mobile")])])
         #expect(try changes(store).isEmpty)
-        try store.forgetContact(of: mara, identities: [mobile], wasNew: true)
+        try store.forgetContact(of: mara, ContactDetails(identities: [mobile]), wasNew: true)
         #expect(try changes(store).map(\.target) == [.new])
     }
 

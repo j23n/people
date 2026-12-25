@@ -10,7 +10,7 @@ public enum Export {
             lines.append("N:\(escape(words.dropFirst().joined(separator: " ")));\(escape(words.first.map(String.init) ?? ""));;;")
             if let organisation = person.organisation { lines.append("ORG:\(escape(organisation))") }
             if let title = person.jobTitle { lines.append("TITLE:\(escape(title))") }
-            for identity in person.identities {
+            for identity in person.current {
                 switch identity.kind {
                 case .phone: lines.append("TEL:\(identity.value)")
                 case .email: lines.append("EMAIL:\(escape(identity.value))")

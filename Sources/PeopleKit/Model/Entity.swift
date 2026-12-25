@@ -120,6 +120,9 @@ public enum Field {
     /// The LinkedIn profile that the app put on a contact.
     static let savedProfile = "savedProfile"
 
+    /// Set on the link of an old number or address, to the one that is used now.
+    static let replacedBy = "replacedBy"
+
     public static let person = "person"
     public static let label = "label"
     public static let text = "text"
@@ -139,6 +142,9 @@ public enum Field {
     /// What Apple Contacts says, kept apart from what was typed in this app so
     /// the next import doesn't undo an edit.
     public static func contacts(_ field: String) -> String { "contacts." + field }
+    /// What Apple Contacts said when it was changed here. Empty if that was
+    /// nothing.
+    static func replaced(_ field: String) -> String { contacts("replaced." + field) }
     /// What LinkedIn says, used where nothing else is known.
     public static func linkedIn(_ field: String) -> String { "linkedin." + field }
     public static func tag(_ name: String) -> String { "tag." + name }
