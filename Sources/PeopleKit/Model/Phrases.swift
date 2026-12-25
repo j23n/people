@@ -12,7 +12,7 @@ public struct Phrases: Sendable {
         self.locale = locale
     }
 
-    private func format(_ template: Date.FormatStyle, _ date: Date) -> String {
+    func format(_ template: Date.FormatStyle, _ date: Date) -> String {
         var style = template
         style.calendar = calendar
         style.timeZone = calendar.timeZone
@@ -48,6 +48,8 @@ public struct Phrases: Sendable {
         abs(days(from: date, to: now)) < 300 ? format(.dateTime.day().month(.abbreviated), date) : format(.dateTime.day().month(.abbreviated).year(), date)
     }
 
+    /// "12 January", with the year when it isn't this year or a close one.
+    public func longDated(_ date: Date) -> String { abs(days(from: date, to: now)) < 300 ? long(date) : format(.dateTime.day().month(.wide).year(), date) }
     /// "12 January"
     public func long(_ date: Date) -> String { format(.dateTime.day().month(.wide), date) }
     /// "30 January"

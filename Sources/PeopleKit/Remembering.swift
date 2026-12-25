@@ -27,5 +27,8 @@ extension Phrases {
     public func died(_ day: Birthday) -> String { "Died \(date(day))" }
 
     /// "12 January 2024", or without the year when nobody knows it.
-    public func date(_ day: Birthday) -> String { birthday(day) + (day.year.map { " \($0)" } ?? "") }
+    public func date(_ day: Birthday) -> String {
+        guard let year = day.year, let date = calendar.date(from: DateComponents(year: year, month: day.month, day: day.day)) else { return birthday(day) }
+        return format(.dateTime.day().month(.wide).year(), date)
+    }
 }

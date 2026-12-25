@@ -16,7 +16,7 @@ struct NudgeCard: View {
             if isTinted {
                 VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 10, mac: 8)) {
                     text
-                    OthersToWriteTo(nudge: nudge)
+                    OthersToWriteTo(nudge: nudge, isOnColor: true)
                     HStack(spacing: 8) {
                         Button(title, action: act).buttonStyle(.pill(.filled(hue), fills: true))
                         Button("Later", action: putOff).buttonStyle(.pill(.raised(hue), fills: true))
@@ -50,6 +50,8 @@ struct NudgeCard: View {
 /// The people who knew someone who died. Each opens their own page.
 struct OthersToWriteTo: View {
     let nudge: Nudge
+    /// Whether they are on a card in someone's color, and not on a white one.
+    var isOnColor = false
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
 
@@ -58,13 +60,14 @@ struct OthersToWriteTo: View {
             Flow(spacing: 6) {
                 ForEach(nudge.others, id: \.self) { id in
                     if let person = model.graph.person(id) {
+                        let hue = Theme.hue(person.id)
                         Button { navigator.open(.page(person.id)) } label: {
                             HStack(spacing: 6) {
                                 Avatar(person, size: Theme.fit(26, iPad: 24, mac: 18))
                                 Text(person.firstName)
                             }
                         }
-                        .buttonStyle(.pill(.raised(Theme.hue(person.id)))).accessibilityLabel(person.name).accessibilityHint("Opens their page")
+                        .buttonStyle(.pill(isOnColor ? .raised(hue) : .tinted(hue))).accessibilityLabel(person.name).accessibilityHint("Opens their page")
                     }
                 }
             }

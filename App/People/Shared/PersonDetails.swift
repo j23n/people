@@ -59,7 +59,7 @@ struct PersonDetails: View {
     }
 
     private func account(_ identity: Identity) -> some View {
-        let ways = isInColumn && person.replaced[identity] == nil ? Reaching.options(for: identity) : []
+        let ways = isInColumn && !person.hasDied && person.replaced[identity] == nil ? Reaching.options(for: identity) : []
         // A long address needs the icons' room.
         return ViewThatFits(in: .horizontal) {
             if !ways.isEmpty { account(identity, ways) }

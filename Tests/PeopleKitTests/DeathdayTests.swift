@@ -102,6 +102,7 @@ import Testing
         let added = try #require(try change(entry(nil)))
         #expect(added == ContactDetails(deathday: day))
         #expect(Phrases(locale: Locale(identifier: "en_GB")).details(added) == "Died 24 December 2023")
+        #expect(Phrases(locale: Locale(identifier: "en_US")).died(day) == "Died December 24, 2023")
         #expect(try change(entry(later)) == nil && change(entry(day)) == nil)
 
         try store.importContacts([entry(day).contact])
