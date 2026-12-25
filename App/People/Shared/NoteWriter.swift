@@ -1,6 +1,19 @@
 import PeopleKit
 import SwiftUI
 
+/// Starts a note, above a list. The iPhone has a tab for it instead.
+struct PenButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        RoundButton("Write a note", symbol: "pencil") { model.write() }.help("Write a note")
+            #if os(iOS)
+            // The Mac has it in its menu.
+            .keyboardShortcut("n")
+            #endif
+    }
+}
+
 /// Writes or changes a note, on top of everything else.
 struct NoteWriter: View {
     @Bindable var draft: NoteDraft

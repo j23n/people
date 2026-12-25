@@ -178,6 +178,9 @@ extension AppModel {
         writing = draft
     }
 
+    /// Whether a menu can start one, without a sheet in the way.
+    var canStartNote: Bool { opening == .app && writing == nil && !isPlacing }
+
     /// Goes on with the note underneath, after an empty one was swiped away.
     func openNextNote() { if writing == nil { writing = underneath.popLast() } }
 

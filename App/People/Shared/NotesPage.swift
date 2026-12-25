@@ -44,7 +44,7 @@ private struct NotesHeader: View {
                     filter.isSearching.toggle()
                     (filter.query, isFocused) = ("", filter.isSearching)
                 }.keyboardShortcut("f")
-                if Theme.isDense { RoundButton("Write a note", symbol: "pencil") { model.write() }.keyboardShortcut("n").help("Write a note") }
+                if Theme.isDense { PenButton() }
             }
             if filter.isSearching { SearchField(prompt: "Search", text: $filter.query).environment(\.isInColumn, true).focused($isFocused) }
             if filter.words.isEmpty {

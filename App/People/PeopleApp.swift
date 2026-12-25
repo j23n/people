@@ -27,7 +27,9 @@ struct PeopleApp: App {
         }
         .defaultSize(width: 1280, height: 860)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                Button("New Note") { launch.model?.write() }.keyboardShortcut("n").disabled(launch.model?.canStartNote != true)
+            }
             CommandGroup(after: .importExport) {
                 Button("Import Now") { Task { await launch.model?.importNow() } }.keyboardShortcut("r")
                 Divider()

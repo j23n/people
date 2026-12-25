@@ -90,7 +90,7 @@ private struct TodayCards: View {
                 }
             }
             // The iPad has a tab for them, and room for the pen here.
-            if Theme.isDense { RoundButton("Write a note", symbol: "pencil") { model.write() } } else {
+            if Theme.isDense { PenButton() } else {
                 Button { model.showsSettings = true } label: {
                     Image(systemName: "gearshape").font(.system(size: 18, weight: .medium)).foregroundStyle(Hue.plum.ink).frame(width: 40, height: 44).contentShape(.rect)
                         .overlay(alignment: .topTrailing) { if model.syncDecisions > 0 { Circle().fill(Theme.danger).frame(width: 9, height: 9).padding(.top, 8).padding(.trailing, 5) } }
@@ -459,7 +459,7 @@ private struct TodayColumns: View {
     private var header: some View {
         HStack(alignment: .top) {
             PageTitle(title: "Today", subtitle: model.phrases.full(model.now)).padding(.leading, -4)
-            RoundButton("Write a note", symbol: "pencil") { model.write() }.keyboardShortcut("n").help("Write a note")
+            PenButton()
         }
     }
 
