@@ -8,6 +8,8 @@ struct PersonDetails: View {
     @Environment(\.isInColumn) private var isInColumn
     /// What is about to go to someone else.
     @State private var moving: Identity?
+    /// The number or address that is about to be replaced.
+    @State private var changing: Identity?
     @State private var unlinked: UnlinkedAccount?
 
     /// What was just taken off this person.
@@ -19,7 +21,7 @@ struct PersonDetails: View {
 
     var body: some View {
         Card {
-            ForEach(person.identities, id: \.self) { account($0) }
+            ForEach(person.current + person.identities.filter { person.replaced[$0] != nil }, id: \.self) { account($0) }
             if let unlinked, let decision = model.standing.first(where: { $0.id == unlinked.decision }) {
                 HStack(spacing: 12) {
                     TwoLines(title: unlinked.title, detail: unlinked.detail)
@@ -43,14 +45,20 @@ struct PersonDetails: View {
                 if let moving { unlink(moving, movingTo: model.graph.person(other)) }
             }
         }
+        .sheet(isPresented: .init(get: { changing != nil }, set: { if !$0 { changing = nil } })) {
+            if let changing { IdentityEditor(person: person, old: changing) }
+        }
         #if DEBUG
         // For Scripts/screenshots.sh.
+        .onAppear {
+            if UserDefaults.standard.bool(forKey: "change"), let phone = person.identities(.phone).first { model.replace(phone, with: Identity(.phone, "+12025550117"), of: person) }
+        }
         .onAppear { if UserDefaults.standard.bool(forKey: "unlink"), let profile = person.identities(.linkedin).first { unlink(profile) } }
         #endif
     }
 
     private func account(_ identity: Identity) -> some View {
-        let ways = isInColumn ? Reaching.options(for: identity) : []
+        let ways = isInColumn && person.replaced[identity] == nil ? Reaching.options(for: identity) : []
         // A long address needs the icons' room.
         return ViewThatFits(in: .horizontal) {
             if !ways.isEmpty { account(identity, ways) }
@@ -59,11 +67,17 @@ struct PersonDetails: View {
     }
 
     private func account(_ identity: Identity, _ ways: [Reaching.Option]) -> some View {
-        HStack(alignment: isInColumn ? .center : .firstTextBaseline, spacing: 0) {
-            FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: identity.kind == .linkedin ? identity.formatted : model.graph.name(of: identity),
+        let isOld = person.replaced[identity] != nil
+        return HStack(alignment: isInColumn ? .center : .firstTextBaseline, spacing: 0) {
+            FactRow(label: isOld ? "Old \(Self.label(identity).lowercased())" : person.labels[identity]?.capitalized ?? Self.label(identity), value: identity.kind == .linkedin ? identity.formatted : model.graph.name(of: identity),
                     url: identity.kind == .linkedin ? Reaching.linkedInURL(identity) : nil, isOneLine: true)
             if !ways.isEmpty { WayIcons(name: person.name, ways: ways).padding(.leading, -16) }
             Menu {
+                if isOld {
+                    Button("Use again", systemImage: "arrow.uturn.backward") { model.useAgain(identity, of: person) }
+                } else if [.phone, .email].contains(identity.kind) {
+                    Button("Change…", systemImage: "pencil") { changing = identity }
+                }
                 Button("Belongs to someone else…", systemImage: "arrow.right") { moving = identity }
                 Button("Unlink from \(person.firstName)", systemImage: "minus.circle") { unlink(identity) }
             } label: {
@@ -78,8 +92,8 @@ struct PersonDetails: View {
     }
 
     private func unlink(_ identity: Identity, movingTo other: Person? = nil) {
-        // It may be on their contact, and nobody agreed to change that.
-        let contacts = person.contactIdentities.contains(identity) ? ". Contacts stays as it is." : ""
+        // Otherwise a card asks about their contact.
+        let contacts = model.contacts.isOff && person.contactIdentities.contains(identity) ? ". Contacts stays as it is." : ""
         let detail = (other.map { "Now with \($0.name)" } ?? "Now under To review, with its messages") + contacts
         guard let decision = model.unlink(identity, from: person, movingTo: other) else { return }
         unlinked = UnlinkedAccount(title: "\(Self.label(identity)) unlinked", detail: detail, decision: decision)

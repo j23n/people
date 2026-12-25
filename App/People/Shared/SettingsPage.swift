@@ -62,7 +62,7 @@ private struct ContactsSection: View {
         if contacts.permission == .denied { NoContactsAccess() } else {
             Card {
                 HStack(spacing: 12) {
-                    TwoLines(title: "Save to Contacts", detail: "When you add people or details")
+                    TwoLines(title: "Save to Contacts", detail: "When you add or change something")
                     Spacer(minLength: 0)
                     Picker("Save to Contacts", selection: $contacts.saving) {
                         ForEach(ContactsModel.Saving.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -79,7 +79,7 @@ private struct ContactsSection: View {
                 }
                 if let copy = contacts.copy { CopyRow(copy: copy) }
             }
-            Text("Adds people, numbers, emails, addresses, birthdays, LinkedIn profiles and photos. Never changes or deletes what’s there.")
+            Text("Adds people, numbers, emails, addresses, birthdays, LinkedIn profiles and photos, and changes what you edit here. Always asks before it takes anything out.")
                 .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
         }
     }

@@ -421,6 +421,8 @@ final class AppModel {
         var identity: Identity?
         /// What was added to someone, which Contacts may not have.
         var addition: Addition?
+        /// The one that this only asks about in Contacts.
+        var follows: UUID?
         /// Nil when there is nothing to save to Contacts.
         var contact: ContactStep?
         let undo: (() throws -> Void)?
@@ -428,6 +430,7 @@ final class AppModel {
         var isOnlyForContacts: Bool { item == nil && undo == nil }
     }
 
+    /// What someone got, or what was changed or taken off them.
     struct Addition {
         let person: EntityID
         let details: ContactDetails
@@ -448,6 +451,10 @@ final class AppModel {
         /// Whether it is over, and only Undo is left.
         var isSettled: Bool {
             switch self { case .saved, .onlyHere: true; case .looking, .offered, .saving: false }
+        }
+        /// Whether Contacts was changed, or is about to be.
+        var isSaved: Bool {
+            switch self { case .saved, .saving: true; case .looking, .offered, .onlyHere: false }
         }
     }
 
@@ -473,7 +480,7 @@ final class AppModel {
             try action()
             reopened.removeAll { $0.id == item?.id }
             var decision = Decision(item: item, text: text, identity: identity, addition: addition, undo: undo)
-            let saves = addition?.details.isEmpty == false && contacts.saving != .never && contacts.permission != .denied
+            let saves = addition?.details.isEmpty == false && !contacts.isOff
             if saves { decision.contact = answer == .onlyHere ? .onlyHere : .looking }
             if !saves, decision.isOnlyForContacts { return }
             decisions.insert(decision, at: 0)
@@ -505,10 +512,38 @@ final class AppModel {
     func unlink(_ identity: Identity, from person: Person, movingTo other: Person? = nil) -> UUID? {
         let name = graph.name(of: identity), store = store
         var unlinked: LinkChange?
-        return decide(nil, other.map { "\(name) is \($0.name)" } ?? "\(name) isn’t \(person.name)", about: identity, adding: other.map { Addition(person: $0.id, details: identity.contactDetails(in: graph)) }) {
+        let made = decide(nil, other.map { "\(name) is \($0.name)" } ?? "\(name) isn’t \(person.name)", about: identity, adding: other.map { Addition(person: $0.id, details: identity.contactDetails(in: graph)) }) {
             unlinked = try store.unlink(identity, movingTo: other?.id)
         } undo: {
             if let unlinked { try store.undo(unlinked) }
+        }
+        // It may still be on their contact.
+        if let made, [.phone, .email].contains(identity.kind), person.contactIdentities.contains(identity),
+           let asked = decide(nil, person.name, adding: Addition(person: person.id, details: ContactDetails(edits: [.identity(identity, to: nil)])), {}),
+           let index = decisions.firstIndex(where: { $0.id == asked }) {
+            decisions[index].follows = made
+        }
+        return made
+    }
+
+    /// Gives someone a new number or address in place of an old one.
+    func replace(_ old: Identity, with new: Identity, of person: Person) {
+        let store = store
+        var made: LinkChange?
+        decide(nil, "\(old.formatted) is now \(new.formatted)", about: new, adding: Addition(person: person.id, details: ContactDetails(identities: [new], edits: [.identity(old, to: new)]))) {
+            made = try store.replace(old, byNew: new)
+        } undo: {
+            if let made { try store.undo(made) }
+        }
+    }
+
+    func useAgain(_ identity: Identity, of person: Person) {
+        let store = store
+        var made: LinkChange?
+        decide(nil, "\(person.name) uses \(identity.formatted) again", about: identity, adding: Addition(person: person.id, details: ContactDetails(identities: [identity]))) {
+            made = try store.useAgain(identity)
+        } undo: {
+            if let made { try store.undo(made) }
         }
     }
 
@@ -538,7 +573,8 @@ final class AppModel {
     private func takeBack(_ decision: Decision) {
         perform {
             try decision.undo?()
-            decisions.removeAll { $0.id == decision.id }
+            // Nobody needs an answer about Contacts any more.
+            decisions.removeAll { $0.id == decision.id || $0.follows == decision.id && $0.contact?.isSaved == false }
             // Two devices no longer disagree, so the store won't ask again.
             if let item = decision.item, item.isConflict { reopened.append(item) }
         }
@@ -560,7 +596,8 @@ final class AppModel {
         case .allowed:
             guard let change = await contacts.change(for: addition.person, adding: addition.details) else { return setStep(nil, of: decision) }
             if case .unclear = change.target { return setStep(.offered(change), of: decision) }
-            if answer == .save || contacts.saving == .always { await save(change, for: decision) } else { setStep(.offered(change), of: decision) }
+            // Always is for adding and changing. Taking something out is asked.
+            if answer == .save || contacts.saving == .always && !change.details.takesOut { await save(change, for: decision) } else { setStep(.offered(change), of: decision) }
         }
     }
 

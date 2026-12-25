@@ -23,6 +23,7 @@ screens=(
   "person-page|-tab people -person owen-10 -page YES"
   "person-circle|-tab people -person owen-10 -circle YES"
   "person-unlinked|-tab people -person owen-10 -unlink YES"
+  "person-changed|-tab people -person owen-10 -change YES"
   "person-linked|-tab people -person tobias-3000 -page YES -answer YES"
   "history|-tab people -person owen-10 -history YES"
   "search|-tab people -query harbor"

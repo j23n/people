@@ -1,21 +1,23 @@
 import PeopleKit
 import SwiftUI
 
-/// Something that was added to a person, and whether it goes to Contacts too.
+/// Something that was added to a person or changed, and whether it goes to
+/// Contacts too.
 struct AnsweredCard: View {
     let decision: AppModel.Decision
     @Environment(AppModel.self) private var model
 
     var body: some View {
         if let addition = decision.addition, let person = model.graph.person(addition.person), let step = decision.contact {
-            if step.isSettled { settled(person, step) } else { ContactOffer(decision: decision, addition: addition, person: person) }
+            if step.isSettled { settled(person, step, takesOut: addition.details.onlyTakesOut) } else { ContactOffer(decision: decision, addition: addition, person: person) }
         }
     }
 
-    private func settled(_ person: Person, _ step: AppModel.ContactStep) -> some View {
-        HStack(spacing: 12) {
+    private func settled(_ person: Person, _ step: AppModel.ContactStep, takesOut: Bool) -> some View {
+        let detail = if case .saved = step { takesOut ? "Taken out of Contacts" : "Saved to Contacts" } else { takesOut ? "Still in Contacts" : "Only in this app" }
+        return HStack(spacing: 12) {
             Avatar(person)
-            TwoLines(title: person.name, detail: { if case .saved = step { "Saved to Contacts" } else { "Only in this app" } }())
+            TwoLines(title: person.name, detail: detail)
             Spacer(minLength: 0)
             Button("Undo") { model.undo(decision) }.buttonStyle(.pill(.quiet))
         }
@@ -24,7 +26,7 @@ struct AnsweredCard: View {
     }
 }
 
-/// Asks whether something that was just added goes to Contacts too.
+/// Asks whether something that was just added or changed goes to Contacts too.
 private struct ContactOffer: View {
     let decision: AppModel.Decision
     let addition: AppModel.Addition
@@ -71,17 +73,18 @@ private struct ContactOffer: View {
             }
             Button("Not now") { model.keepOnlyHere(decision) }.buttonStyle(.pill(.raised(hue), fills: true))
         } else {
-            title("Also save to Contacts?")
+            let details = change?.details ?? addition.details, edits = details.edits, takesOut = details.onlyTakesOut
+            title(takesOut ? "Also take it out of Contacts?" : edits.isEmpty ? "Also save to Contacts?" : "Also change it in Contacts?")
             if let change {
                 switch change.target {
                 case let .existing(contact):
-                    box("person.text.rectangle", "\(Matching.isSame(contact.name, person.name) ? person.firstName : contact.name)’s contact", "Adds \(what(change.details))", hue)
+                    box("person.text.rectangle", "\(Matching.isSame(contact.name, person.name) ? person.firstName : contact.name)’s contact", edits.isEmpty ? "Adds \(what(change.details))" : model.phrases.details(change.details), hue)
                 default: box("person.text.rectangle", "New contact", "\(person.name), \(model.phrases.details(change.details, isPlain: true))", hue)
                 }
             }
             HStack(spacing: 8) {
-                Button("Save") { model.saveToContacts(decision) }.buttonStyle(.pill(.filled(hue), fills: true))
-                Button("Not now") { model.keepOnlyHere(decision) }.buttonStyle(.pill(.raised(hue), fills: true))
+                Button(takesOut ? "Take out" : edits.isEmpty ? "Save" : "Change") { model.saveToContacts(decision) }.buttonStyle(.pill(.filled(hue), fills: true))
+                Button(takesOut ? "Keep" : "Not now") { model.keepOnlyHere(decision) }.buttonStyle(.pill(.raised(hue), fills: true))
             }
         }
     }
