@@ -57,6 +57,8 @@ final class AppModel {
     }
     /// The note that is being written, over everything else.
     var writing: NoteDraft?
+    /// Notes that another one was opened over. They come back after it.
+    @ObservationIgnored var underneath: [NoteDraft] = []
     /// On the iPhone, which has no tab for them.
     var showsSettings = false
     /// Whether the iPhone still has to be unlocked.
@@ -360,7 +362,7 @@ final class AppModel {
         guard TimelineEntry.Kind(app.channel) == .call else { opened = app; return }
         if pageWithRoom == app.person {
             if let draft = drafts[app.person] { draft.continueAfterCall(app.channel, on: now) } else { drafts[app.person] = NoteDraft(.call(app.channel), about: [app.person], on: now) }
-        } else { writing = NoteDraft(.call(app.channel), about: [app.person], on: now) }
+        } else { open(NoteDraft(.call(app.channel), about: [app.person], on: now)) }
         keepDrafts()
     }
 

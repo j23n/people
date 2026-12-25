@@ -495,7 +495,7 @@ extension Phrases {
 }
 
 extension AppModel {
-    func edit(_ note: Note) { writing = NoteDraft(editing: note) }
+    func edit(_ note: Note) { open(NoteDraft(editing: note)) }
     func note(_ id: EntityID) -> Note? { id.kind == .note ? graph.allNotes.first { $0.id == id } : nil }
 }
 

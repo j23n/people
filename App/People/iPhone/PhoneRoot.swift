@@ -36,7 +36,7 @@ struct PhoneRoot: View {
             model.write()
         }
         .sheet(isPresented: $model.showsSettings) { SettingsPage().background(Theme.page).coveredWhileLocked() }
-        .sheet(item: $model.writing) { NoteWriter(draft: $0).coveredWhileLocked() }
+        .sheet(item: $model.writing, onDismiss: model.openNextNote) { NoteWriter(draft: $0).coveredWhileLocked() }
         .fullScreenCover(isPresented: $model.isPlacing) { PlacingPage().coveredWhileLocked() }
         .problemAlert($model.problem)
         #if DEBUG

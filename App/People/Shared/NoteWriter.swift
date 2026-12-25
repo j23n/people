@@ -37,7 +37,7 @@ struct NoteWriter: View {
         #else
         .formSheet(.large)
         #endif
-        .interactiveDismissDisabled(!draft.isEmpty)
+        .interactiveDismissDisabled(draft.hasSomethingToKeep)
         .confirmationDialog("Discard what you wrote?", isPresented: $asksToDiscard, titleVisibility: .visible) {
             Button("Discard", role: .destructive, action: close)
         }

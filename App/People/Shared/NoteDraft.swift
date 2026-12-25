@@ -158,6 +158,12 @@ final class NoteDraft: Identifiable {
 
     // MARK: Saving
 
+    /// Whether something would be lost without this note.
+    var hasSomethingToKeep: Bool {
+        if case .call = occasion { return true }
+        return !isEmpty
+    }
+
     /// After a call, there is something to save without a word.
     var isReady: Bool {
         if case .call = occasion { return true }
@@ -166,15 +172,24 @@ final class NoteDraft: Identifiable {
 }
 
 extension AppModel {
+    /// Shows a note. One that is being written waits underneath.
+    func open(_ draft: NoteDraft) {
+        if let writing, writing !== draft, writing.hasSomethingToKeep { underneath.append(writing) }
+        writing = draft
+    }
+
+    /// Goes on with the note underneath, after an empty one was swiped away.
+    func openNextNote() { if writing == nil { writing = underneath.popLast() } }
+
     /// Opens a note about someone, or about nobody yet.
     func write(about person: EntityID? = nil, text: String = "", as channel: Channel? = nil) {
         let draft = NoteDraft(about: person.map { [$0] } ?? [], on: now, text: text)
         if let channel { draft.setChannel(channel) }
-        writing = draft
+        open(draft)
     }
 
     /// Opens a note about a meeting that has none yet.
-    func write(about meeting: Nudge) { writing = draft(about: meeting) }
+    func write(about meeting: Nudge) { open(draft(about: meeting)) }
 
     func draft(about meeting: Nudge) -> NoteDraft {
         let event = Self.event(of: meeting)
@@ -200,14 +215,6 @@ extension AppModel {
     func title(of meeting: Nudge) -> String {
         guard let end = meeting.detail.range(of: ", ", options: .backwards) else { return meeting.detail }
         return String(meeting.detail[..<end.lowerBound])
-    }
-
-    /// What is being written on someone's page.
-    func draft(for person: EntityID) -> NoteDraft {
-        if let draft = drafts[person] { return draft }
-        let draft = NoteDraft(about: [person], on: now)
-        drafts[person] = draft
-        return draft
     }
 
     /// Saves a note with everything that was agreed to. `isWithoutText` is for
@@ -242,7 +249,8 @@ extension AppModel {
 
     /// Closes a note without saving it.
     func forget(_ draft: NoteDraft) {
-        if writing === draft { writing = nil }
+        underneath.removeAll { $0 === draft }
+        if writing === draft { writing = underneath.popLast() }
         drafts = drafts.filter { $0.value !== draft }
         keepDrafts()
     }
@@ -262,7 +270,7 @@ extension AppModel {
     private static let keptDrafts = "drafts"
 
     func keepDrafts() {
-        let open = Array(drafts.values) + (writing.map { [$0] } ?? [])
+        let open = Array(drafts.values) + underneath + (writing.map { [$0] } ?? [])
         let kept = open.compactMap { draft -> KeptDraft? in
             switch draft.occasion {
             case .none: draft.isEmpty ? nil : KeptDraft(people: draft.pinned, date: draft.date, text: draft.text)
@@ -278,11 +286,11 @@ extension AppModel {
 
     /// Goes on with what was being written when the app was stopped.
     func openKeptDrafts() {
-        guard writing == nil, let kept = try? store.setting(Self.keptDrafts, as: [KeptDraft].self) else { return }
+        guard let kept = try? store.setting(Self.keptDrafts, as: [KeptDraft].self) else { return }
         for one in kept {
             let occasion: NoteDraft.Occasion = one.call.map { .call($0) } ?? one.meeting.map { .meeting($0) } ?? .none
             let draft = NoteDraft(occasion, about: one.people, on: one.date, text: one.text)
-            if Theme.isDense, let person = one.people.first, one.meeting == nil { drafts[person] = draft } else if writing == nil { writing = draft }
+            if Theme.isDense, let person = one.people.first, one.meeting == nil { drafts[person] = draft } else { open(draft) }
         }
     }
 }

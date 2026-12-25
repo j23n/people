@@ -101,7 +101,7 @@ extension AppModel {
             return
         }
         guard let event = await event(answer.event), !event.people.isEmpty else { return }
-        writing = NoteDraft(.meeting(event.title), about: event.people, on: event.date)
+        open(NoteDraft(.meeting(event.title), about: event.people, on: event.date))
     }
 }
 #endif
