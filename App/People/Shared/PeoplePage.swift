@@ -101,7 +101,7 @@ struct PeoplePage: View {
 
     @ViewBuilder private var header: some View {
         if isTable {
-            let wide = Theme.fit(300, iPad: 300, mac: 250)
+            let wide: CGFloat = Theme.fit(300, iPad: 300, mac: 250)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     PageTitle(title: title).lineLimit(1)
