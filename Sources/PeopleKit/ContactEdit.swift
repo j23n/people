@@ -7,7 +7,12 @@ public enum ContactEdit: Sendable, Hashable {
     case identity(Identity, to: Identity?)
 
     /// What a contact has one of. The names are those of the fields.
-    public enum Detail: String, Sendable, CaseIterable { case name, organisation, jobTitle, address, birthday }
+    public enum Detail: String, Sendable, CaseIterable { case name, organisation, jobTitle, address, birthday, deathday
+
+        /// Where a contact has none, one of these is only added, which needs no
+        /// note of what it replaces.
+        static let additions: Set<Detail> = [.address, .birthday, .deathday]
+    }
 
     /// Whether it leaves nothing in the old value's place.
     public var takesOut: Bool {
@@ -57,6 +62,7 @@ extension ImportedContact {
             case .jobTitle: jobTitle
             case .address: address
             case .birthday: birthday?.text
+            case .deathday: deathday?.text
             }
         }
         set {
@@ -66,6 +72,7 @@ extension ImportedContact {
             case .jobTitle: jobTitle = newValue
             case .address: address = newValue
             case .birthday: birthday = newValue.flatMap(Birthday.init)
+            case .deathday: deathday = newValue.flatMap(Birthday.init)
             }
         }
     }
@@ -84,9 +91,7 @@ extension PeopleStore {
                     let field = detail.rawValue, new = value.isEmpty ? nil : value
                     let old = members.lazy.compactMap { $0[string: Field.contacts(field)] }.first
                     draft.set(field, value)
-                    // An address or a birthday where there was none is only
-                    // added, and needs no note.
-                    let isEdit = !detail.isSame(old, new) && !(old == nil && [.address, .birthday].contains(detail))
+                    let isEdit = !detail.isSame(old, new) && !(old == nil && ContactEdit.Detail.additions.contains(detail))
                     draft.set(Field.replaced(field), isEdit ? old ?? "" : nil)
                     if isEdit { made.append(.detail(detail, from: old, to: new)) }
                 }

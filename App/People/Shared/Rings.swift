@@ -68,8 +68,8 @@ struct Segments<Value: Hashable>: View {
 extension AppModel {
     /// "Close, every 2 months"
     func rhythm(of person: Person) -> String {
-        guard let circle = person.circle, let days = person.intervalDays else { return "No circle" }
-        return "\(circle.title), \(phrases.every(days: days))"
+        guard let circle = person.circle else { return "No circle" }
+        return person.intervalDays.map { "\(circle.title), \(phrases.every(days: $0))" } ?? circle.title
     }
 }
 

@@ -231,6 +231,9 @@ struct DetailsEditor: View {
     @State private var hasBirthday = false
     @State private var birthday = Date()
     @State private var knowsYear = false
+    @State private var hasDied = false
+    @State private var deathday = Date()
+    @State private var knowsDeathYear = true
 
     var body: some View {
         FormSheet(title: "Edit details", action: "Save", isReady: !trimmedName.isEmpty && (typed.isEmpty || (identity != nil && owner == nil)), save: save) {
@@ -256,6 +259,13 @@ struct DetailsEditor: View {
                     Toggle("Include year", isOn: $knowsYear)
                 }
             }
+            Section {
+                Toggle("Died", isOn: $hasDied)
+                if hasDied {
+                    DatePicker("Date", selection: $deathday, in: ...model.now, displayedComponents: .date)
+                    Toggle("Include year", isOn: $knowsDeathYear)
+                }
+            } footer: { if hasDied { Text("You get a reminder on this day and on their birthday, and none to be in touch") } }
             Section {
                 TextField("How you met", text: $howMet, axis: .vertical)
                 Picker("Met through", selection: $metThrough) {
@@ -283,20 +293,31 @@ struct DetailsEditor: View {
         if let known = person.birthday {
             hasBirthday = true
             knowsYear = known.year != nil
-            birthday = Calendar.current.date(from: DateComponents(year: known.year ?? 2000, month: known.month, day: known.day)) ?? birthday
+            birthday = Self.date(known) ?? birthday
         }
+        deathday = person.deathday.flatMap(Self.date) ?? model.now
+        hasDied = person.hasDied
+        knowsDeathYear = person.deathday.map { $0.year != nil } ?? true
+    }
+
+    /// Without a year, one that has a 29 February.
+    private static func date(_ day: Birthday) -> Date? { Calendar.current.date(from: DateComponents(year: day.year ?? 2000, month: day.month, day: day.day)) }
+
+    private static func day(_ date: Date, hasYear: Bool) -> Birthday {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return Birthday(year: hasYear ? parts.year : nil, month: parts.month ?? 1, day: parts.day ?? 1)
     }
 
     /// Writes only what changed, so other fields keep following Contacts.
     private func save() {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: birthday)
-        let newBirthday = hasBirthday ? Birthday(year: knowsYear ? parts.year : nil, month: parts.month ?? 1, day: parts.day ?? 1) : nil
+        let newBirthday = hasBirthday ? Self.day(birthday, hasYear: knowsYear) : nil, newDeathday = hasDied ? Self.day(deathday, hasYear: knowsDeathYear) : nil
         var values: [ContactEdit.Detail: String] = [:], edits: [ContactEdit] = []
         if trimmedName != person.name { values[.name] = trimmedName }
         if organisation != person.organisation ?? "" { values[.organisation] = organisation }
         if jobTitle != person.jobTitle ?? "" { values[.jobTitle] = jobTitle }
         if address != person.address ?? "" { values[.address] = address }
         if newBirthday != person.birthday { values[.birthday] = newBirthday?.text ?? "" }
+        if newDeathday != person.deathday { values[.deathday] = newDeathday?.text ?? "" }
         model.perform {
             edits = try model.store.setDetails(values, of: person.id)
             try model.store.edit(person.id) { draft in
@@ -306,7 +327,7 @@ struct DetailsEditor: View {
         }
         // What was there before is among the edits.
         func added(_ detail: ContactEdit.Detail) -> String? { edits.contains { if case .detail(detail, _, _) = $0 { true } else { false } } ? nil : values[detail].flatMap { $0.isEmpty ? nil : $0 } }
-        let details = ContactDetails(birthday: added(.birthday).flatMap(Birthday.init), address: added(.address), edits: edits)
+        let details = ContactDetails(birthday: added(.birthday).flatMap(Birthday.init), deathday: added(.deathday).flatMap(Birthday.init), address: added(.address), edits: edits)
         if !details.isEmpty { model.decide(nil, person.name, adding: .init(person: person.id, details: details)) {} }
         if let identity, owner == nil {
             model.link(identity, "\(identity.formatted) is \(trimmedName)", adding: .init(person: person.id, details: identity.contactDetails(in: model.graph)))

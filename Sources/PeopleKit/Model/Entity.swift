@@ -97,6 +97,8 @@ public enum Field {
     public static let organisation = "organisation"
     public static let jobTitle = "jobTitle"
     public static let birthday = "birthday"
+    /// The day someone died, written like a birthday.
+    public static let deathday = "deathday"
     public static let address = "address"
     public static let howMet = "howMet"
     public static let metThrough = "metThrough"
@@ -107,6 +109,7 @@ public enum Field {
     public static let isWork = "isWork"
     /// What to know about someone whatever happens next. Merges word by word.
     public static let goodToKnow = "goodToKnow"
+    /// Counts for the death day too.
     public static let birthdayLeadDays = "birthdayLeadDays"
     public static let readsMessages = "readsMessages"
     public static let mergedInto = "mergedInto"

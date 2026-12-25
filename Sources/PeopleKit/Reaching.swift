@@ -26,6 +26,7 @@ public enum Reaching {
         func lastUsed(_ identities: [Identity], _ channels: Channel...) -> Identity? {
             identities.compactMap { identity in latest(identity, channels).map { (identity, $0) } }.max { $0.1 < $1.1 }?.0
         }
+        guard !person.hasDied else { return [] }
         let phones = person.identities(.phone), emails = person.identities(.email)
         let mobile = phones.filter { $0.value.hasPrefix("+") }
         var options: [Option] = []

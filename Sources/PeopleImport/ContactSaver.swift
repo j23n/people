@@ -163,7 +163,7 @@ public final class PretendContacts: ContactsAccess, @unchecked Sendable {
     public func add(_ details: ContactDetails, photo: Data?, name: String, to contact: String?) throws -> SavedContact {
         try lock.withLock {
             guard let contact else {
-                let entry = AddressBookEntry(id: UUID().uuidString, contact: ImportedContact(name: name, birthday: details.birthday, address: details.address, identities: details.identities.map { ($0, nil) }, photo: photo))
+                let entry = AddressBookEntry(id: UUID().uuidString, contact: ImportedContact(name: name, birthday: details.birthday, deathday: details.deathday, address: details.address, identities: details.identities.map { ($0, nil) }, photo: photo))
                 contacts.append(entry)
                 return SavedContact(contact: entry.id, isNew: true, name: name, added: details)
             }
@@ -172,6 +172,7 @@ public final class PretendContacts: ContactsAccess, @unchecked Sendable {
             let missing = details.missing(from: [contacts[index].contact])
             contacts[index].contact.identities += missing.identities.map { ($0, nil) }
             if let birthday = missing.birthday { contacts[index].contact.birthday = birthday }
+            if let deathday = missing.deathday { contacts[index].contact.deathday = deathday }
             if let address = missing.address { contacts[index].contact.address = address }
             if missing.photo != nil { (contacts[index].contact.hasPhoto, contacts[index].contact.photo) = (true, photo) }
             var originals: [ContactEdit: [SavedContact.Original]] = [:]
@@ -216,6 +217,7 @@ public final class PretendContacts: ContactsAccess, @unchecked Sendable {
             for edit in saved.added.edits.reversed() { Self.undo(edit, saved.originals[edit] ?? [], &contacts[index].contact) }
             contacts[index].contact.identities.removeAll { saved.added.identities.contains($0.identity) }
             if saved.added.birthday != nil { contacts[index].contact.birthday = nil }
+            if saved.added.deathday != nil { contacts[index].contact.deathday = nil }
             if saved.added.address != nil { contacts[index].contact.address = nil }
             if let photo = saved.added.photo, contacts[index].contact.photo.flatMap(PreparedPhoto.init).map(photo.looksLike) == true { (contacts[index].contact.hasPhoto, contacts[index].contact.photo) = (false, nil) }
         }

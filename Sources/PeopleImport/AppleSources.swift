@@ -32,7 +32,7 @@ public enum AppleContacts {
         [
             CNContactFormatter.descriptorForRequiredKeys(for: .fullName), CNContactOrganizationNameKey as NSString, CNContactJobTitleKey as NSString,
             CNContactPhoneNumbersKey as NSString, CNContactEmailAddressesKey as NSString, CNContactBirthdayKey as NSString,
-            CNContactPostalAddressesKey as NSString, CNContactSocialProfilesKey as NSString, CNContactUrlAddressesKey as NSString,
+            CNContactDatesKey as NSString, CNContactPostalAddressesKey as NSString, CNContactSocialProfilesKey as NSString, CNContactUrlAddressesKey as NSString,
             CNContactImageDataAvailableKey as NSString,
         ]
     }
@@ -52,6 +52,11 @@ public enum AppleContacts {
 
     static func convert(_ contact: CNContact, region: String) -> ImportedContact {
         func label(_ raw: String?) -> String? { raw.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) } }
+        func day(_ date: DateComponents) -> Birthday? {
+            guard let month = date.month, let day = date.day else { return nil }
+            // Contacts without a year carry a placeholder such as 1604.
+            return Birthday(year: date.year.flatMap { $0 > 1800 ? $0 : nil }, month: month, day: day)
+        }
         func filled(_ text: String) -> String? { text.isEmpty ? nil : text }
         var identities: [(identity: Identity, label: String?)] = []
         for phone in contact.phoneNumbers {
@@ -65,11 +70,7 @@ public enum AppleContacts {
         return ImportedContact(
             name: CNContactFormatter.string(from: contact, style: .fullName) ?? "", organisation: filled(contact.organizationName),
             jobTitle: filled(contact.jobTitle),
-            birthday: contact.birthday.flatMap { date in
-                guard let month = date.month, let day = date.day else { return nil }
-                // Contacts without a year carry a placeholder such as 1604.
-                return Birthday(year: date.year.flatMap { $0 > 1800 ? $0 : nil }, month: month, day: day)
-            },
+            birthday: contact.birthday.flatMap(day), deathday: contact.dates.first { ImportedContact.isDeath(label: $0.label) }.flatMap { day($0.value as DateComponents) },
             address: contact.postalAddresses.first.map {
                 CNPostalAddressFormatter.string(from: $0.value, style: .mailingAddress).replacingOccurrences(of: "\n", with: ", ")
             }.flatMap(filled),
