@@ -6,7 +6,7 @@ struct MailAddress: Equatable, Sendable {
     var identity: Identity
 }
 
-/// All the app ever knows about an email.
+/// What the app knows about an email, apart from its text.
 struct MailHeader: Equatable, Sendable {
     var number: Int
     var date: Date

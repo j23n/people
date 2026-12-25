@@ -391,7 +391,7 @@ public final class PeopleStore: Sendable {
             }
             let source = hit.item.channel == .message ? "Text" : hit.item.channel.name
             return .init(id: hit.id, person: subject, name: hit.item.direction == .outgoing ? "You to \(name)" : name,
-                         detail: "\(source), \(phrases.short(hit.item.date))", text: hit.item.text ?? hit.item.title ?? "", date: hit.item.date)
+                         detail: "\(source), \(phrases.short(hit.item.date))", text: (hit.item.channel == .email ? hit.item.subjectAndText : hit.item.text ?? hit.item.title) ?? "", date: hit.item.date)
         }
         return results
     }

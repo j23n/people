@@ -8,6 +8,8 @@ final class FakeMailServer: @unchecked Sendable {
     struct Folder {
         var flags = "", validity = 1
         var emails: [Int: String] = [:]
+        /// What they say. The others are nothing but a picture.
+        var texts: [Int: String] = [:]
     }
 
     private let lock = NSLock()
@@ -21,7 +23,8 @@ final class FakeMailServer: @unchecked Sendable {
     var batchesLeft = Int.max
     private(set) var log: [String] = []
 
-    func add(_ folder: String, _ number: Int, from: String, to: String, subject: String = "Hello", id: String? = nil, headers: String = "", flags: String = "", labels: String? = nil, extra: String = "NIL", year: Int = 2026) {
+    func add(_ folder: String, _ number: Int, from: String, to: String, subject: String = "Hello", id: String? = nil, headers: String = "", flags: String = "", labels: String? = nil, extra: String = "NIL", year: Int = 2026, text: String? = nil) {
+        folders[folder]!.texts[number] = text
         func address(_ text: String) -> String {
             let list = text.split(separator: ",").map { entry in
                 let parts = entry.split(separator: "@")
@@ -79,9 +82,9 @@ final class FakeMailServer: @unchecked Sendable {
                 let condition = rest.split(separator: " ")
                 let found: [Int]
                 if condition[1] == "UID" {
-                    let start = Int(condition[2].prefix(while: \.isNumber))!
+                    let ends = condition[2].split(separator: ":").map { Int($0) }
                     // The highest number always matches "n:*".
-                    found = numbers.filter { $0 >= start || $0 == numbers.last }
+                    found = numbers.filter { ends[0]! <= $0 && $0 <= ends[1] ?? .max || ends[1] == nil && $0 == numbers.last }
                 } else {
                     // Every email is from the 1st, and the tests search for the 22nd.
                     let year = Int(condition[2].suffix(4))!
@@ -96,10 +99,24 @@ final class FakeMailServer: @unchecked Sendable {
                     let ends = part.split(separator: ":").map { Int($0)! }
                     return Array(ends[0]...ends[ends.count - 1])
                 }
-                if server.batchesLeft == 0 { return }
-                server.batchesLeft -= 1
+                if rest.contains("ENVELOPE") {
+                    if server.batchesLeft == 0 { return }
+                    server.batchesLeft -= 1
+                }
                 if !server.damaged.isDisjoint(with: set) { return say("\(tag) NO Internal error") }
-                for number in set { if let email = server.folders[folder]!.emails[number] { say("* \(number) FETCH (\(email))") } }
+                for number in set {
+                    guard let email = server.folders[folder]!.emails[number] else { continue }
+                    let text = server.folders[folder]!.texts[number]
+                    if rest.contains("ENVELOPE") {
+                        say("* \(number) FETCH (\(email))")
+                    } else if rest.contains("BODYSTRUCTURE") {
+                        let picture = "(\"IMAGE\" \"PNG\" NIL NIL NIL \"BASE64\" 90000 NIL (\"ATTACHMENT\" NIL) NIL)"
+                        let part = text.map { "(\"TEXT\" \"PLAIN\" (\"CHARSET\" \"utf-8\") NIL NIL \"8BIT\" \($0.utf8.count) 1 NIL NIL NIL)" }
+                        say("* \(number) FETCH (UID \(number) BODYSTRUCTURE (\(part ?? "")\(picture) \"MIXED\" NIL NIL NIL))")
+                    } else if rest.contains("BODY.PEEK[1]<0.65536>"), let text {
+                        say("* \(number) FETCH (UID \(number) BODY[1]<0> {\(text.utf8.count)}\r\n\(text))")
+                    }
+                }
                 say("* 4 EXISTS", "\(tag) OK done")
             case "LOGOUT": say("* BYE", "\(tag) OK done")
             default: say("\(tag) BAD Unknown")
@@ -155,12 +172,12 @@ struct MailImporterTests {
         for number in 1...600 { server.add("INBOX", number, from: "owen@example.com", to: "me@example.com") }
         let account = try await signIn()
         #expect(try await importer.update(account, now: now) == 600)
-        let asked = server.log.count { $0.contains("FETCH") }
+        let asked = server.log.count { $0.contains("ENVELOPE") }
         #expect(asked == 3)
         #expect(try await importer.update(account, now: now) == 0)
         server.add("INBOX", 601, from: "owen@example.com", to: "me@example.com")
         #expect(try await importer.update(account, now: now) == 1)
-        #expect(server.log.count { $0.contains("FETCH") } == asked + 1)
+        #expect(server.log.count { $0.contains("ENVELOPE") } == asked + 1)
         // The server numbers everything again. Nothing appears twice.
         server.folders["INBOX"]!.validity = 2
         #expect(try await importer.update(account, now: now) == 0)
@@ -181,7 +198,7 @@ struct MailImporterTests {
         server.batchesLeft = .max
         server.add("INBOX", 603, from: "mara@example.com", to: "me@example.com")
         #expect(try await importer.update(account, now: now) == 102)
-        func fetched() -> [String] { server.log.filter { $0.contains("FETCH") }.map { String($0.split(separator: " ")[3]) } }
+        func fetched() -> [String] { server.log.filter { $0.contains("ENVELOPE") }.map { String($0.split(separator: " ")[3]) } }
         #expect(fetched() == ["601", "352:600,602", "102:351", "1:101", "603", "1:101"])
         #expect(try store.history.names()[owen] == "Owen Newname", "an old name must not replace a newer one")
         #expect(try await importer.update(account, now: now) == 0)
@@ -195,9 +212,47 @@ struct MailImporterTests {
         let account = try await signIn()
         try store.setSetting("mail.progress.\(account.id)", to: MailImporter.Progress(folders: ["INBOX": .init(validity: 1, last: 2)]))
         #expect(try await importer.update(account, now: now) == 1)
-        #expect(server.log.filter { $0.contains("FETCH") }.map { $0.split(separator: " ")[3] } == ["1"])
+        #expect(server.log.filter { $0.contains("ENVELOPE") }.map { $0.split(separator: " ")[3] } == ["1", "1:2"], "the second time for the text")
         #expect(try await importer.update(account, now: now) == 0)
-        #expect(server.log.count { $0.contains("FETCH") } == 1)
+        #expect(server.log.count { $0.contains("ENVELOPE") } == 2)
+    }
+
+    @Test func readsWhatEmailsSay() async throws {
+        server.add("Sent", 1, from: "me@example.com", to: "owen@example.com", text: "Shall we?\r\n-- \r\nMe\r\n")
+        server.add("INBOX", 1, from: "owen@example.com", to: "me@example.com", text: "Grüße, yes!\r\n\r\nOn 1 Dec 2026, me@example.com wrote:\r\n> Shall we?\r\n")
+        server.add("INBOX", 2, from: "owen@example.com", to: "me@example.com")
+        server.add("INBOX", 3, from: "shop@example.com", to: "me@example.com", headers: "List-Id: <a.example.com>\r\n", text: "Sale")
+        let account = try await signIn()
+        #expect(try await importer.update(account, now: now) == 3)
+        #expect(try Set(items().map(\.text)) == ["Shall we?", "Grüße, yes!", nil])
+        #expect(server.log.filter { $0.contains("BODYSTRUCTURE") }.map { $0.split(separator: " ")[3] } == ["1", "1:2"], "a newsletter isn't read")
+        #expect(try store.history.search("yes").count == 1)
+        // A copy that the server can't read any more doesn't take the text away.
+        server.folders["Copies"] = .init()
+        server.add("Copies", 1, from: "owen@example.com", to: "me@example.com", id: "INBOX-1")
+        #expect(try await importer.update(account, now: now) == 0)
+        #expect(try items().compactMap(\.text).count == 2)
+    }
+
+    @Test func addsTheTextThatEarlierVersionsLeftOut() async throws {
+        for number in 1...600 { server.add("INBOX", number, from: "owen@example.com", to: "me@example.com", year: number < 300 ? 2010 : 2026) }
+        let account = try await signIn()
+        #expect(try await importer.update(account, now: now) == 600)
+        for number in 1...600 { server.folders["INBOX"]!.texts[number] = "Text \(number)" }
+        try store.setSetting("mail.progress.\(account.id)", to: MailImporter.Progress(folders: ["INBOX": .init(validity: 1, last: 600, older: 0)]))
+        let deleted = try items()[599].id
+        try store.history.delete([deleted])
+        // The connection breaks after two batches.
+        server.batchesLeft = 2
+        await #expect(throws: MailError.lost) { try await importer.update(account, now: now) }
+        #expect(try items().compactMap(\.text).count == 499)
+        server.batchesLeft = .max
+        #expect(try await importer.update(account, now: now) == 0)
+        #expect(try items().compactMap(\.text).count == 599)
+        #expect(try store.history.item(deleted) == nil)
+        let asked = server.log.count { $0.contains("ENVELOPE") }
+        #expect(try await importer.update(account, now: now) == 0)
+        #expect(server.log.count { $0.contains("ENVELOPE") } == asked)
     }
 
     @Test func leavesOutNewslettersAndMachines() async throws {
@@ -315,6 +370,55 @@ struct MailImporterTests {
 }
 
 struct MailFormatTests {
+    private func part(_ text: String) throws -> MailPart? { try MailPart(#require(IMAPParser.values(in: Array(text.utf8)).first)) }
+
+    @Test func findsTheText() throws {
+        let plain = #"("text" "plain" ("charset" "ISO-8859-1" "format" "flowed") NIL NIL "QUOTED-PRINTABLE" 40 2 NIL NIL NIL)"#
+        let html = #"("TEXT" "HTML" ("CHARSET" "utf-8") NIL NIL "BASE64" 900 12)"#
+        let file = #"("TEXT" "PLAIN" ("NAME" "a.txt") NIL NIL "BASE64" 90 2 NIL ("ATTACHMENT" ("FILENAME" "a.txt")) NIL)"#
+        let picture = #"("IMAGE" "PNG" NIL "<1>" NIL "BASE64" 9000)"#
+        #expect(try part(plain)?.section == "1")
+        #expect(try part("(\(html)\(plain) \"ALTERNATIVE\")")?.section == "2")
+        #expect(try part("(\(file)(\(plain)(\(html)\(picture) \"RELATED\") \"ALTERNATIVE\" (\"BOUNDARY\" \"x\"))\(file) \"MIXED\")")?.section == "2.1")
+        #expect(try part("((\(html)\(picture) \"RELATED\")\(plain) \"MIXED\")")?.section == "1.1")
+        #expect(try part("(\(plain.replacingOccurrences(of: " 40 ", with: " 2 "))\(html) \"ALTERNATIVE\")")?.isHTML == true, "an empty text says nothing")
+        #expect(try part("(\(file)\(picture) \"MIXED\")") == nil)
+        #expect(try part(#"("MESSAGE" "RFC822" NIL NIL NIL "7BIT" 90 NIL NIL 3)"#) == nil)
+        #expect(try part(plain)?.text(Array("Gr=FC=DFe aus =\r\nBerlin, \r\nbis bald=\r\n!".utf8)) == "Grüße aus Berlin, bis bald!")
+        #expect(try part(html)?.text(Array(Data("<p>Grüße</p>".utf8).base64EncodedString().prefix(13).utf8)) == "Grüß")
+    }
+
+    @Test(arguments: [
+        ("<html><head><title>No</title><style>p { a: b > c }</style></head><body><p>Hi&nbsp;Owen,</p>\n<p>See\n you <b>soon</b>&#8230; 1 &lt; 2 &amp; Gr&uuml;&#xDF;e<br>Me</p></body></html>", "Hi Owen,\n\nSee you soon… 1 < 2 & Grüße\nMe"),
+        ("<div>Yes</div><div><br></div><div class=\"gmail_quote\"><div>On Tue, 1 Dec 2026 at 10:00, Owen &lt;owen@example.com&gt; wrote:<br></div><blockquote>Shall <blockquote>older</blockquote> we?</blockquote></div>", "Yes"),
+        ("<p class=MsoNormal>One</p><p class=MsoNormal>Two</p><div><b>From:</b> Owen<br><b>Sent:</b> Tuesday<br><b>To:</b> Me<br><b>Subject:</b> Hi</div><p>Old</p>", "One\nTwo"),
+        ("<ul><li>Milk</li><li>Bread</li></ul><table><tr><td>a</td><td>b</td></tr></table>", "- Milk\n- Bread\na b"),
+        ("a <!-- <p>no</p> --> b <script>if (a < b) {}</script> 1 < 2 <a href=\"https://example.com", "a b 1 < 2"),
+        ("&unknown; &#99999999; & &", "&unknown; &#99999999; & &"),
+        ("<style>never closed", nil),
+    ] as [(String, String?)])
+    func readsHTML(html: String, expected: String?) { #expect(MailBody.written(MailBody.plain(html: html)) == expected) }
+
+    @Test(arguments: [
+        ("Yes.\r\n\r\nOn Tue, 1 Dec 2026 at 10:00, Owen Example <owen@\r\nexample.com> wrote:\r\n> Shall we?\r\n>\r\n>> older\r\n", "Yes."),
+        ("Am 1.12.2026 um 10:00 schrieb Owen:\n> Kommst du?\nJa.\n> Und Mara?\nAuch.\n\n\n\nBis dann\n-- \nMe\nStreet 1", "Ja.\nAuch.\n\nBis dann"),
+        ("I have two questions:\n> quoted\nAnswer", "I have two questions:\nAnswer"),
+        ("Passt\n\n-----Ursprüngliche Nachricht-----\nVon: Owen\nAlt", "Passt"),
+        ("Fine\n\n________________________________\nFrom: Owen\nSent: Tuesday\nOld", "Fine"),
+        ("From: my point of view it works", "From: my point of view it works"),
+        ("---------- Forwarded message ---------\nFrom: Owen\nDate: Tue\nSubject: Hut\n\nIt has 8 beds", "---------- Forwarded message ---------\nFrom: Owen\nDate: Tue\nSubject: Hut\n\nIt has 8 beds"),
+        ("-- \nMe", "--\nMe"), ("", nil), (" \n\n", nil), (">\n", nil),
+    ] as [(String, String?)])
+    func keepsWhatIsNew(text: String, expected: String?) { #expect(MailBody.written(text) == expected) }
+
+    @Test func cutsOffLongTexts() throws {
+        let text = try #require(MailBody.written(String(repeating: "word ", count: 9000)))
+        #expect(text.count == MailBody.longest + 1 && text.hasSuffix("…"))
+        // None of these may take long.
+        for piece in ["<!--", "<", "&", "<blockquote>", "</", "<style>", ">\n", "On 1:\n"] { _ = MailBody.written(MailBody.plain(html: String(repeating: piece, count: 100_000))) }
+        for encoding in ["base64", "quoted-printable"] { _ = MailBody.decode(Array(repeating: UInt8(ascii: "="), count: 200_000), encoding) }
+    }
+
     @Test(arguments: [
         ("Tue, 22 Dec 2026 13:35:00 +0100 (CET)", 1_797_942_900), ("22-Dec-2026 13:35:00 +0100", 1_797_942_900), (" 2-Dec-2026 00:00:00 -0530", 1_796_189_400),
         ("22 Dec 26 12:35 GMT", 1_797_942_900), ("Tue, 22 Dec 2026 07:35:00 EST", 1_797_942_900),

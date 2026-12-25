@@ -62,6 +62,21 @@ struct ConversationTests {
         #expect(try store.messages(in: conversation(entries.first), matching: "flat", calendar: berlin).map(\.id) == ["1", "3"])
     }
 
+    @Test func showsWhatEmailsSay() throws {
+        let (store, subject) = try store()
+        func email(_ id: String, _ day: Int, _ title: String?, _ text: String?, group: String? = nil) -> HistoryItem {
+            HistoryItem(id: id, channel: .email, direction: .incoming, date: date(2026, 12, day), participants: [owen], group: group, title: title, text: text)
+        }
+        try store.history.save([email("1", 1, "Hut", "It has 8 beds"), email("2", 2, "Only a subject", nil), email("3", 3, "To all", nil, group: "email:3"), email("4", 3, nil, "Hello")])
+        let entries = try store.timeline(subject, now: date(2026, 12, 22), calendar: berlin).entries
+        #expect(entries.map(\.detail) == ["Email", "To all", "Only a subject", "Hut"] || entries.map(\.detail) == ["To all", "Email", "Only a subject", "Hut"])
+        #expect(entries.map { $0.conversation != nil }.count { $0 } == 2, "one email opens if there is something to read")
+        let messages = try store.messages(in: conversation(entries.last), calendar: berlin)
+        #expect(messages.map(\.subject) == ["Hut"] && messages.map(\.text) == ["It has 8 beds"])
+        #expect(try store.timeline(subject, matching: "beds", now: date(2026, 12, 22), calendar: berlin).entries.map(\.detail) == ["Hut"])
+        #expect(try store.search("beds", now: date(2026, 12, 22)).messages.map(\.text) == ["Hut\nIt has 8 beds"])
+    }
+
     @Test func logHasEveryoneOncePerDay() throws {
         let (store, subject) = try store()
         let shop = Identity(.email, "shop@example.com"), stranger = phone("0173 5555555")

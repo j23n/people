@@ -45,6 +45,12 @@ public struct HistoryItem: Sendable, Equatable, Identifiable {
 
     /// Whether this is contact with one person, in either direction.
     public var isDirect: Bool { group == nil && !missed }
+
+    /// All that an email says, on a line each.
+    var subjectAndText: String? {
+        let parts = [title, text].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
 }
 
 // Packs hold hundreds of thousands of these, so the names are short.

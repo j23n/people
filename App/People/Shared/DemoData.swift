@@ -196,7 +196,7 @@ enum DemoData {
         add(phone(108), .message, .outgoing, date(2026, 12, 5, 19), "Are you around over the holidays?")
         add(phone(116), .message, .incoming, date(2026, 12, 1, 18), "Lunch in January?")
         add(phone(116), .message, .outgoing, date(2026, 11, 30, 10), "Good to see you on Saturday")
-        add(Identity(.email, "owen@example.com"), .email, .incoming, date(2026, 10, 12, 21), title: "Photos from the hike")
+        add(Identity(.email, "owen@example.com"), .email, .incoming, date(2026, 10, 12, 21), "Here are the ones from the summit. The last one is my favorite.", title: "Photos from the hike")
         add(phone(116), .phone, .outgoing, date(2026, 8, 8, 17), minutes: 14)
         add(phone(187), .message, .incoming, date(2026, 11, 15, 22), "It was lovely meeting you both")
         add(phone(105), .message, .outgoing, date(2026, 11, 9, 9), "Happy birthday!")

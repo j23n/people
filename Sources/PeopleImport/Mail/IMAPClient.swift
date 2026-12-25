@@ -8,12 +8,13 @@ struct MailFolder: Equatable, Sendable {
     var flags: Set<String>
 }
 
-/// Speaks the little IMAP that reading headers takes. Folders are opened
-/// read-only and headers are peeked at, so nothing in the mailbox changes, not
+/// Speaks the little IMAP that reading emails takes. Folders are opened
+/// read-only and emails are peeked at, so nothing in the mailbox changes, not
 /// even which emails count as read.
 actor IMAPClient {
     /// More than any answer to what is asked here.
     static let largestAnswer = 32 << 20
+    static let textsAtOnce = 50
     static let headerFields = "LIST-ID LIST-POST LIST-UNSUBSCRIBE PRECEDENCE AUTO-SUBMITTED"
 
     private let transport: any MailTransport
@@ -87,18 +88,46 @@ actor IMAPClient {
     }
 
     func headers(_ numbers: ArraySlice<Int>) async throws -> [MailHeader] {
+        try await fetch("FLAGS INTERNALDATE \(hasLabels ? "X-GM-LABELS " : "")ENVELOPE BODY.PEEK[HEADER.FIELDS (\(Self.headerFields))]", of: numbers).compactMap(MailHeader.init)
+    }
+
+    /// What the emails say, by number. Those that say nothing are left out.
+    /// Attachments are never asked for.
+    func texts(_ numbers: [Int]) async throws -> [Int: String] {
+        var parts: [Int: MailPart] = [:]
+        for fields in try await fetch("BODYSTRUCTURE", of: numbers.sorted()[...]) {
+            if let number = Self.number(fields), let structure = fields.first(where: { $0.list != nil }) { parts[number] = MailPart(structure) }
+        }
+        var result: [Int: String] = [:]
+        for (wanted, parts) in Dictionary(grouping: parts, by: { "BODY.PEEK[\($0.value.section)]<0.\($0.value.limit)>" }) {
+            let numbers = parts.map(\.key).sorted()
+            for first in stride(from: 0, to: numbers.count, by: Self.textsAtOnce) {
+                for fields in try await fetch(wanted, of: numbers[first..<min(first + Self.textsAtOnce, numbers.count)]) {
+                    guard let number = Self.number(fields), let bytes = fields.lazy.compactMap(\.bytes).first else { continue }
+                    result[number] = parts.first { $0.key == number }?.value.text(bytes)
+                }
+            }
+        }
+        return result
+    }
+
+    private static func number(_ fields: [IMAPValue]) -> Int? {
+        fields.firstIndex { $0.word?.uppercased() == "UID" }.flatMap { $0 + 1 < fields.count ? fields[$0 + 1].word.flatMap(Int.init) : nil }
+    }
+
+    /// The names and values that the server lists for each email.
+    private func fetch(_ what: String, of numbers: ArraySlice<Int>) async throws -> [[IMAPValue]] {
         guard !numbers.isEmpty else { return [] }
         do {
-            let lines = try await send("UID FETCH \(Self.ranges(numbers)) (UID FLAGS INTERNALDATE \(hasLabels ? "X-GM-LABELS " : "")ENVELOPE BODY.PEEK[HEADER.FIELDS (\(Self.headerFields))])")
-            return lines.compactMap { line in
+            return try await send("UID FETCH \(Self.ranges(numbers)) (UID \(what))").compactMap { line in
                 // One email the server can't describe properly is skipped.
-                guard let values = try? Self.values(line, of: "FETCH", at: 2), values.count >= 4, let fields = values[3].list else { return nil }
-                return MailHeader(fields)
+                guard let values = try? Self.values(line, of: "FETCH", at: 2), values.count >= 4 else { return nil }
+                return values[3].list
             }
         } catch MailError.refused where numbers.count > 1 {
             // Some servers refuse a whole request over one damaged email.
             let middle = numbers.startIndex + numbers.count / 2
-            return try await headers(numbers[..<middle]) + headers(numbers[middle...])
+            return try await fetch(what, of: numbers[..<middle]) + fetch(what, of: numbers[middle...])
         } catch MailError.refused {
             return []
         }

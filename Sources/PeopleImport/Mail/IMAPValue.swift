@@ -8,6 +8,7 @@ enum IMAPValue: Equatable {
     case none
 
     var list: [IMAPValue]? { if case let .list(values) = self { values } else { nil } }
+    var bytes: [UInt8]? { if case let .text(bytes) = self { bytes } else { nil } }
     var word: String? { if case let .word(word) = self { word } else { nil } }
 
     /// The characters of a word or text. Old mail isn't always valid UTF-8.
@@ -21,7 +22,7 @@ enum IMAPValue: Equatable {
 }
 
 struct IMAPParser {
-    private static let deepest = 30
+    private static let deepest = 100
 
     private let bytes: [UInt8]
     private var position = 0

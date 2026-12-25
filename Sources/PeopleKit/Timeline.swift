@@ -68,7 +68,7 @@ public struct TimelineEntry: Identifiable, Sendable, Hashable {
     /// Such as the latest message, the subject or the note.
     public let detail: String
     public let date: Date
-    /// Set when there are several messages or emails to open.
+    /// Set when there are several messages, or emails with a text, to open.
     public var conversation: Conversation?
     /// Set for entries written in this app, which can be edited or deleted.
     public var entity: EntityID?
@@ -92,6 +92,8 @@ public struct ConversationMessage: Identifiable, Sendable, Hashable {
     public let sender: String?
     public let channel: Channel
     public let date: Date
+    /// Of an email that has a text too.
+    public var subject: String?
 }
 
 extension PeopleStore {
@@ -210,7 +212,7 @@ extension PeopleStore {
                 id: conversation.id, subject: key.subject, name: talk.name, kind: key.kind,
                 amount: "\(count) \(key.kind == .email ? "email" : "message")\(count == 1 ? "" : "s")\(key.kind == .email ? "" : place)",
                 detail: count == 1 || key.kind == .email ? phrases.headline(latest) : "“\(phrases.headline(latest))”",
-                date: latest.date, conversation: count == 1 ? nil : conversation))
+                date: latest.date, conversation: count == 1 && (key.kind != .email || latest.text == nil) ? nil : conversation))
         }
         return result
     }
@@ -233,11 +235,11 @@ extension PeopleStore {
             items.removeAll { !hits.contains($0.id) }
         }
         return items.reversed().map { item in
-            let sender = item.participants.first
+            let sender = item.participants.first, isEmail = item.channel == .email
             return ConversationMessage(
-                id: item.id, text: item.text ?? (item.group == nil ? item.title : nil) ?? "Attachment", isOutgoing: item.direction == .outgoing,
+                id: item.id, text: item.text ?? (item.group == nil || isEmail ? item.title : nil) ?? (isEmail ? "No text" : "Attachment"), isOutgoing: item.direction == .outgoing,
                 sender: item.group == nil || item.direction == .outgoing ? nil : sender.map { graph.person(graph.owner(of: $0))?.firstName ?? graph.name(of: $0) },
-                channel: item.channel, date: item.date)
+                channel: item.channel, date: item.date, subject: isEmail && item.text != nil ? item.title : nil)
         }
     }
 
@@ -272,7 +274,7 @@ extension PeopleStore {
         func latest() throws -> [ConversationMessage] {
             guard let (identities, _) = Self.participant(subject, in: try graph()) else { return [] }
             return try history.items(with: identities, directOnly: true, before: now, limit: Self.summarisedItems).reversed().compactMap { item in
-                (item.channel == .meeting ? item.title : item.text ?? item.title).map {
+                (item.channel == .meeting ? item.title : item.channel == .email ? item.subjectAndText : item.text ?? item.title).map {
                     ConversationMessage(id: item.id, text: $0, isOutgoing: item.direction == .outgoing, sender: nil, channel: item.channel, date: item.date)
                 }
             }

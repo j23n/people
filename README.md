@@ -121,7 +121,7 @@ Under Accounts, choose Add email and sign in with the IMAP server and a password
 
 For Proton Mail, use the server, port and password that Proton Mail Bridge shows. A server on the same Mac can make its own certificate. The app remembers it when you sign in and asks you to sign in again if it changes. Any other server needs a certificate that macOS trusts.
 
-The app reads the sender, recipients, date and subject of every email, never what it says. The last four years come first, then the older ones, which can take a while. If you quit the app, it goes on from there the next time. It leaves out newsletters, automatic emails, drafts, spam and the trash. It opens the mailbox read-only. Passwords stay in the Keychain on that Mac.
+The app reads the sender, recipients, date, subject and text of every email, never its attachments. It leaves out the quoted emails below a reply and the signature, and keeps up to 10,000 characters. The last four years come first, then the older ones, which can take a while. If you quit the app, it goes on from there the next time. It leaves out newsletters, automatic emails, drafts, spam and the trash. It opens the mailbox read-only. Passwords stay in the Keychain on that Mac.
 
 ### Signal
 
