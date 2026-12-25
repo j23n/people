@@ -28,11 +28,17 @@ struct SettingsPage: View {
     private var overview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTitle(title: "Settings")
+                HStack {
+                    PageTitle(title: "Settings")
+                    if !Theme.isDense { Button("Done") { model.showsSettings = false }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.accent).frame(minHeight: 44).contentShape(.rect) }
+                }
                 // The Mac has Sync in the sidebar.
                 if !AppModel.isMac { Card { LinkRow(title: "Sync", value: model.syncSummary) { place = .sync } }.padding(.top, 14) }
                 ContactsSection { place = .missing }
                 PhotosSection()
+                #if os(iOS)
+                NotificationsSection()
+                #endif
                 SectionTitle("About")
                 Card { LinkRow(title: "Acknowledgments", value: "") { place = .acknowledgments } }
             }
@@ -95,6 +101,24 @@ private struct PhotosSection: View {
         }
     }
 }
+
+#if os(iOS)
+private struct NotificationsSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        SectionTitle("Notifications")
+        Card {
+            Toggle(isOn: .init(get: { model.asksAfterMeetings }, set: { value in
+                model.asksAfterMeetings = value
+                if !model.isDemo { model.planReminders() }
+            })) {
+                TwoLines(title: "Ask after meetings", detail: "To write a note about whoever was there").frame(maxWidth: .infinity, alignment: .leading)
+            }.tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
+        }
+    }
+}
+#endif
 
 /// The copy of all contacts from before the first save.
 private struct CopyRow: View {

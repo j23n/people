@@ -123,14 +123,6 @@ struct HistoryTests {
         #expect(try store.unnamed(now: date(2026, 12, 22)).count == 1)
     }
 
-    @Test func namesGoByLetter() throws {
-        let store = try makeStore()
-        for name in ["Zoe", "émile", "Owen", "+49 171", "Özlem", "Elise", "Emma"] { try store.addPerson(named: name) }
-        let sections = LetterSection.sections(try store.people())
-        #expect(sections.map(\.letter) == ["E", "O", "Z", "#"])
-        #expect(sections.first?.people.map(\.name) == ["Elise", "émile", "Emma"])
-    }
-
     @Test func savingAgainAddsNothing() throws {
         let store = try makeStore()
         let item = text("1", phone("0171 2345678"), "Hello", at: date(2026, 1, 1))
@@ -211,11 +203,11 @@ struct NudgeTests {
         store.didChange()
         let nudge = try #require(try store.digest(now: now, calendar: berlin).nudges.first)
         #expect(nudge.title == "Catch up with Elise")
-        #expect(nudge.detail == "Last contacted 7 months ago")
+        #expect(nudge.detail == "7 months since you talked")
         try store.recordOutreach(to: id, by: .message, at: now)
         let after = try store.digest(now: now, calendar: berlin)
         #expect(after.nudges.isEmpty)
-        #expect(after.upcoming.map(\.text) == ["Catch up with Elise"])
+        #expect(after.upcoming.map(\.text) == ["6 weeks since you talked"])
         #expect(after.upcoming.first.map { berlin.dateComponents([.month, .day], from: $0.date) } == DateComponents(month: 2, day: 2))
     }
 

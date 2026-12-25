@@ -51,6 +51,14 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var tags: [String]
     /// How many days may pass without contact. Nil means no reminders.
     public var intervalDays: Int?
+    /// Nil without reminders.
+    public var circle: SocialCircle?
+    /// Whether someone said which circle they are in, or that they are in none.
+    public var isPlaced: Bool
+    /// Whether they are there for work.
+    public var isWork: Bool
+    /// What to know about them whatever happens next.
+    public var goodToKnow: String?
     public var birthdayLeadDays: Int
     /// Whether nudges may use what was said, which is off until turned on.
     public var readsMessages: Bool
@@ -82,16 +90,30 @@ public struct Person: Identifiable, Sendable, Hashable {
         return letters.isEmpty ? "?" : String(letters).uppercased()
     }
 
+    /// Where you know them from: their groups, or where they work.
+    public var from: String? {
+        let groups = tags.filter { !["personal", "work"].contains($0) }
+        return groups.isEmpty ? organisation ?? howMet : groups.joined(separator: ", ")
+    }
+
     public func identities(_ kind: Identity.Kind) -> [Identity] { identities.filter { $0.kind == kind } }
 }
 
 public struct Note: Identifiable, Sendable, Hashable {
     public let id: EntityID
+    /// Whom it is about first.
     public let person: EntityID
+    /// Everyone else it is about, and whether they were there too.
+    public let others: [EntityID: Bool]
     public let text: String
     public let date: Date
     /// Set when the note records something no source sees, such as a coffee.
     public let channel: Channel?
+
+    /// Everyone it is about.
+    public var people: [EntityID] { [person] + others.keys.sorted() }
+    /// Whether it says that you were in touch with someone it is about.
+    public func isContact(with id: EntityID) -> Bool { channel != nil && (id == person || others[id] == true) }
 }
 
 public struct Reminder: Identifiable, Sendable, Hashable {
@@ -101,6 +123,11 @@ public struct Reminder: Identifiable, Sendable, Hashable {
     public let date: Date
     public let source: String?
     public let doneAt: Date?
+    /// Nil for those that earlier versions made.
+    public let createdAt: Date?
+
+    /// The source of one that says when to talk again.
+    public static let talk = "talk"
 }
 
 /// A message sent or a call made from the app, kept until the Mac imports it.
@@ -127,6 +154,10 @@ public struct PeopleGraph: Sendable {
     public private(set) var outreach: [EntityID: [Outreach]] = [:]
     public private(set) var relationships: [EntityID: [Relationship]] = [:]
     public private(set) var dismissals: [String: Date] = [:]
+    /// When they were put off or dismissed.
+    private(set) var dismissedAt: [String: Date] = [:]
+    /// Every note once, latest first.
+    public private(set) var allNotes: [Note] = []
     public private(set) var distinct: Set<Set<EntityID>> = []
     public private(set) var exclusions: Set<String> = []
     private(set) var events: [String: EventAnswer] = [:]
@@ -168,17 +199,22 @@ public struct PeopleGraph: Sendable {
         }
 
         for record in byKind[.note] ?? [] {
-            guard let person = resolve(record[entity: Field.person]) else { continue }
-            notes[person, default: []].append(Note(
-                id: record.id, person: person, text: record[string: Field.text] ?? "",
-                date: record[date: Field.date] ?? record[date: Field.createdAt] ?? .distantPast,
-                channel: record[string: Field.channel].flatMap(Channel.init(rawValue:))))
+            var others = record.others(resolve)
+            // Whoever it is about first may be deleted since.
+            guard let person = resolve(record[entity: Field.person]) ?? others.keys.min() else { continue }
+            others[person] = nil
+            let note = Note(id: record.id, person: person, others: others, text: record[string: Field.text] ?? "",
+                            date: record[date: Field.date] ?? record[date: Field.createdAt] ?? .distantPast,
+                            channel: record[string: Field.channel].flatMap(Channel.init(rawValue:)))
+            allNotes.append(note)
+            for person in note.people { notes[person, default: []].append(note) }
         }
+        allNotes.sort { ($0.date, $0.id) > ($1.date, $1.id) }
         for record in byKind[.reminder] ?? [] {
             guard let person = resolve(record[entity: Field.person]), let date = record[date: Field.date] else { continue }
             reminders[person, default: []].append(Reminder(
                 id: record.id, person: person, title: record[string: Field.title] ?? "", date: date,
-                source: record[string: Field.source], doneAt: record[date: Field.doneAt]))
+                source: record[string: Field.source], doneAt: record[date: Field.doneAt], createdAt: record[date: Field.createdAt]))
         }
         for record in byKind[.outreach] ?? [] {
             guard let person = resolve(record[entity: Field.person]), let date = record[date: Field.date],
@@ -191,7 +227,10 @@ public struct PeopleGraph: Sendable {
             relationships[person, default: []].append(Relationship(id: record.id, person: person, other: other, type: type))
             relationships[other, default: []].append(Relationship(id: record.id, person: other, other: person, type: type))
         }
-        for record in byKind[.dismissal] ?? [] { dismissals[record.id.name] = record[date: Field.until] ?? .distantFuture }
+        for record in byKind[.dismissal] ?? [] {
+            dismissals[record.id.name] = record[date: Field.until] ?? .distantFuture
+            dismissedAt[record.id.name] = record[date: Field.createdAt]
+        }
         for record in byKind[.distinct] ?? [] {
             if let first = record[entity: Field.person], let second = record[entity: Field.other] { distinct.insert([first, second]) }
         }
@@ -210,6 +249,8 @@ public struct PeopleGraph: Sendable {
     public func owner(of identity: Identity) -> EntityID? { owner[identity] }
     /// Whether it was linked to this person by mistake, and taken off them.
     func isUnlinked(_ identity: Identity, from person: Person) -> Bool { unlinked[identity].map { !$0.isDisjoint(with: person.members) } ?? false }
+    /// "Ines Cardoso, Jonas Meier"
+    public func names(of note: Note) -> String { note.people.compactMap { person($0)?.name }.formatted(.list(type: .and, width: .narrow)) }
     /// How an identity is shown. A Signal account's own identifier would mean
     /// nothing to anyone, and a LinkedIn profile's often ends in random digits.
     public func name(of identity: Identity) -> String {
@@ -259,14 +300,24 @@ public struct PeopleGraph: Sendable {
         }) {
             (organisation, jobTitle) = (record[string: Field.linkedIn(Field.organisation)], record[string: Field.linkedIn(Field.jobTitle)])
         }
+        let tags = Set(ordered.flatMap { record in record.fields.compactMap { $0.key.hasPrefix("tag.") && $0.value.bool == true ? String($0.key.dropFirst(4)) : nil } }).sorted()
+        // The circle goes with the days, so both come from the same one.
+        let placed = ordered.first { $0[int: Field.intervalDays] != nil }
+        let days = placed?[int: Field.intervalDays].flatMap { $0 > 0 ? $0 : nil }
+        let good = ordered.compactMap { $0[string: Field.goodToKnow] }.joined(separator: "\n")
         return Person(
             id: id, members: ordered.map(\.id),
             name: first(Field.name) ?? organisation ?? sorted.first?.0.formatted ?? "No name",
             organisation: organisation, jobTitle: jobTitle, address: first(Field.address),
             birthday: first(Field.birthday).flatMap(Birthday.init), howMet: first(Field.howMet),
             metThrough: ordered.lazy.compactMap { $0[entity: Field.metThrough] }.first,
-            tags: Set(ordered.flatMap { record in record.fields.compactMap { $0.key.hasPrefix("tag.") && $0.value.bool == true ? String($0.key.dropFirst(4)) : nil } }).sorted(),
-            intervalDays: ordered.lazy.compactMap { $0[int: Field.intervalDays] }.first.flatMap { $0 > 0 ? $0 : nil },
+            tags: tags, intervalDays: days,
+            circle: days.map { placed?[string: Field.circle].flatMap(SocialCircle.init(rawValue:)) ?? .fitting(days: $0) },
+            isPlaced: placed != nil || ordered.contains { $0[string: Field.circle] != nil },
+            // Early versions had a group for each. Otherwise a company that
+            // isn't only from LinkedIn tells.
+            isWork: ordered.lazy.compactMap { $0.fields[Field.isWork]?.bool }.first ?? (tags.contains("work") || !tags.contains("personal") && first(Field.organisation) != nil),
+            goodToKnow: good.isEmpty ? nil : good,
             birthdayLeadDays: ordered.lazy.compactMap { $0[int: Field.birthdayLeadDays] }.first ?? 1,
             readsMessages: ordered.contains { $0[flag: Field.readsMessages] },
             identities: sorted.map(\.0),
@@ -286,6 +337,14 @@ public struct PeopleGraph: Sendable {
 }
 
 extension EntityRecord {
+    /// Who else a note is about, following merges.
+    func others(_ resolve: (EntityID?) -> EntityID?) -> [EntityID: Bool] {
+        fields.reduce(into: [:]) { others, field in
+            guard let person = resolve(Field.person(ofAlso: field.key)), let isThere = field.value.bool else { return }
+            others[person] = others[person] == true || isThere
+        }
+    }
+
     /// The people that a link was taken off.
     var unlinkedFrom: [EntityID] { fields.compactMap { $0.value.bool == true ? Field.person(ofIsNot: $0.key) : nil }.sorted() }
 }

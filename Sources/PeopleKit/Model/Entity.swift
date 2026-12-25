@@ -101,6 +101,12 @@ public enum Field {
     public static let howMet = "howMet"
     public static let metThrough = "metThrough"
     public static let intervalDays = "intervalDays"
+    /// A ``SocialCircle``, or "none" once that was decided.
+    public static let circle = "circle"
+    /// Whether someone is there for work, once that was said.
+    public static let isWork = "isWork"
+    /// What to know about someone whatever happens next. Merges word by word.
+    public static let goodToKnow = "goodToKnow"
     public static let birthdayLeadDays = "birthdayLeadDays"
     public static let readsMessages = "readsMessages"
     public static let mergedInto = "mergedInto"
@@ -139,12 +145,19 @@ public enum Field {
     /// Whether someone is at an event. Each has their own field, so that two
     /// devices can add different people at the same time.
     static func guest(_ identity: Identity) -> String { "guest." + identity.key }
+    /// Set on a note for someone else it is about. True if they were there too,
+    /// and false if it only mentions them. Each has their own field, like a
+    /// guest.
+    static func also(_ person: EntityID) -> String { "also." + person.rawValue }
+    static func person(ofAlso field: String) -> EntityID? { field.hasPrefix("also.") ? EntityID(rawValue: String(field.dropFirst(5))) : nil }
     static func identity(ofGuest field: String) -> Identity? { field.hasPrefix("guest.") ? Identity(key: String(field.dropFirst(6))) : nil }
     /// Set on a link for someone it was taken off, because it isn't theirs.
     static func isNot(_ person: EntityID) -> String { "not." + person.rawValue }
     static func person(ofIsNot field: String) -> EntityID? { field.hasPrefix("not.") ? EntityID(rawValue: String(field.dropFirst(4))) : nil }
     /// Set to when something was deleted, once you chose to keep it.
     static let keptAfter = "keptAfter"
+    /// The text fields that merge word by word.
+    static let mergesWords: Set<String> = [text, goodToKnow]
     /// The device whose imports the others get.
     static let importer = "importer"
     /// The entity's own name, where SyncKit has a hash of it.

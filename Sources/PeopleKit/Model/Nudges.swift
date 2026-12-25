@@ -29,6 +29,8 @@ public struct UpcomingNudge: Identifiable, Sendable, Hashable {
     public let text: String
     /// Set for reminders, which can be ticked off early.
     public var reminder: EntityID?
+    /// Set for calendar events.
+    public var event: String?
 }
 
 public struct Digest: Sendable, Equatable {
@@ -54,6 +56,8 @@ struct NudgeEngine {
     /// Recent direct items with people whose messages may be read, newest first.
     let readable: [EntityID: [(HistoryItem, MessageSignal)]]
     let recentMeetings: [EntityID: HistoryItem]
+    /// Set to see what there was to do before anything was done today.
+    var morning: Date?
 
     private var now: Date { phrases.now }
     private var calendar: Calendar { phrases.calendar }
@@ -70,14 +74,27 @@ struct NudgeEngine {
         return digest
     }
 
-    private func isDismissed(_ id: String) -> Bool { graph.dismissals[id].map { $0 > now } ?? false }
+    private func isDismissed(_ id: String) -> Bool {
+        guard let until = graph.dismissals[id], until > now else { return false }
+        return !wasToday(graph.dismissedAt[id])
+    }
+
+    private func wasToday(_ date: Date?) -> Bool { morning.map { morning in date.map { $0 >= morning } ?? false } ?? false }
+
+    /// Whether a reminder is still to be done. One to talk again has done its
+    /// job once you talked, unless that was closer to when it was made.
+    private func isOpen(_ reminder: Reminder, _ person: Person) -> Bool {
+        guard reminder.doneAt == nil || wasToday(reminder.doneAt), !wasToday(reminder.createdAt) || calendar.startOfDay(for: reminder.date) > today else { return false }
+        guard reminder.source == Reminder.talk, let made = reminder.createdAt, let last = lastContact[person.id]?.date else { return true }
+        return last < made.addingTimeInterval(reminder.date.timeIntervalSince(made) / 2)
+    }
 
     func nudges(for person: Person) -> [Nudge] {
         var result: [Nudge] = []
         let name = person.firstName
         let last = lastContact[person.id]
 
-        for reminder in graph.reminders[person.id] ?? [] where reminder.doneAt == nil && calendar.startOfDay(for: reminder.date) <= today {
+        for reminder in graph.reminders[person.id] ?? [] where isOpen(reminder, person) && calendar.startOfDay(for: reminder.date) <= today {
             result.append(Nudge(id: "reminder:\(reminder.id.name)", kind: .promise, person: person.id, title: reminder.title,
                                 detail: "Reminder for \(phrases.days(from: reminder.date, to: now) < 2 ? relative(reminder.date) : phrases.long(reminder.date))", action: .markDone, date: reminder.date, reminder: reminder.id))
         }
@@ -89,7 +106,7 @@ struct NudgeEngine {
                 let when = switch away { case 0: "today"; case 1: "tomorrow"; default: "on \(phrases.long(date))" }
                 let age = birthday.year.map { calendar.component(.year, from: date) - $0 }
                 let title = age.map { "\(name) turns \($0) \(when)" } ?? "\(possessive(name)) birthday is \(when)"
-                let detail = last.map { "Last contacted \(lowercasedFirst(phrases.ago($0.date)))" } ?? "No contact yet"
+                let detail = last.map { phrases.since($0.date) } ?? "No contact yet"
                 result.append(Nudge(id: "birthday:\(person.id.name):\(calendar.component(.year, from: date))", kind: .birthday,
                                     person: person.id, title: title, detail: detail, action: .write, date: date))
             }
@@ -97,7 +114,7 @@ struct NudgeEngine {
 
         let messages = readable[person.id] ?? []
         // Answering a suggestion settles the message it came from as well.
-        let reminded = Set((graph.reminders[person.id] ?? []).compactMap(\.source))
+        let reminded = Set((graph.reminders[person.id] ?? []).filter { !wasToday($0.createdAt) }.compactMap(\.source))
         func isHandled(_ item: HistoryItem) -> Bool { reminded.contains(item.id) || isDismissed("plan:\(item.id)") }
         if let (item, signal) = messages.first(where: { $0.1.plan != nil && phrases.days(from: $0.0.date, to: now) <= Self.planDays }),
            let plan = signal.plan, !isHandled(item), !hasMet(person, since: item.date) {
@@ -112,7 +129,7 @@ struct NudgeEngine {
         }
 
         if let due = dueDate(person), due <= today {
-            let detail = last.map { "Last contacted \(lowercasedFirst(phrases.ago($0.date)))" } ?? "No contact yet"
+            let detail = last.map { phrases.since($0.date) } ?? "No contact yet"
             result.append(Nudge(id: "touch:\(person.id.name):\(last.map { Int($0.date.timeIntervalSince1970) } ?? 0)", kind: .keepInTouch,
                                 person: person.id, title: "Catch up with \(name)", detail: detail, action: .call, date: due))
         }
@@ -128,9 +145,10 @@ struct NudgeEngine {
     }
 
     /// When a keep-in-touch interval runs out. Nil without an interval, or when
-    /// there has never been any contact to count from.
+    /// there has never been any contact to count from. A day you picked to talk
+    /// again counts instead.
     func dueDate(_ person: Person) -> Date? {
-        guard let interval = person.intervalDays, let last = lastContact[person.id] else { return nil }
+        guard !(graph.reminders[person.id] ?? []).contains(where: { $0.source == Reminder.talk && isOpen($0, person) }), let interval = person.intervalDays, let last = lastContact[person.id] else { return nil }
         return calendar.date(byAdding: .day, value: interval, to: calendar.startOfDay(for: last.date))
     }
 
@@ -138,12 +156,14 @@ struct NudgeEngine {
         guard let limit = calendar.date(byAdding: .day, value: Self.upcomingDays, to: today) else { return [] }
         var result: [UpcomingNudge] = []
         if let due = dueDate(person), due > today, due <= limit {
-            result.append(.init(id: "touch:\(person.id.name)", person: person.id, date: due, text: "Catch up with \(person.firstName)"))
+            result.append(.init(id: "touch:\(person.id.name)", person: person.id, date: due,
+                                text: "\(phrases.span(days: phrases.days(from: lastContact[person.id]?.date ?? now, to: due))) since you talked"))
         }
         if let date = person.birthday?.next(onOrAfter: now, calendar: calendar), phrases.days(from: now, to: date) > person.birthdayLeadDays, date <= limit {
-            result.append(.init(id: "birthday:\(person.id.name)", person: person.id, date: date, text: "\(possessive(person.firstName)) birthday"))
+            result.append(.init(id: "birthday:\(person.id.name)", person: person.id, date: date,
+                                text: person.birthday?.year.map { "Turns \(calendar.component(.year, from: date) - $0)" } ?? "Birthday"))
         }
-        for reminder in graph.reminders[person.id] ?? [] where reminder.doneAt == nil && reminder.date > now && reminder.date <= limit
+        for reminder in graph.reminders[person.id] ?? [] where isOpen(reminder, person) && reminder.date > now && reminder.date <= limit
             && calendar.startOfDay(for: reminder.date) > today {
             result.append(.init(id: reminder.id.rawValue, person: person.id, date: reminder.date, text: reminder.title, reminder: reminder.id))
         }

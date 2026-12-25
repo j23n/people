@@ -16,29 +16,36 @@ struct MacRoot: View {
         NavigationSplitView(columnVisibility: $columns) {
             List(selection: $navigator.place) {
                 Section {
-                    SidebarLabel(title: "Today", symbol: "calendar", isSelected: navigator.place == .today).tag(Navigator.Place.today)
-                    SidebarLabel(title: "People", symbol: "person.2", isSelected: navigator.place == .people).tag(Navigator.Place.people)
-                    SidebarLabel(title: "Log", symbol: "list.bullet", isSelected: navigator.place == .log).tag(Navigator.Place.log)
+                    label("Today", "sun.max", .today)
+                    label("People", "person.2", .people, badge: model.people.count)
+                    label("Notes", "note.text", .notes)
+                }
+                if !model.graph.groups.isEmpty {
+                    Section("Groups") {
+                        ForEach(model.graph.groups, id: \.self) { group in
+                            Label {
+                                Text(PeopleGraph.title(ofGroup: group))
+                            } icon: {
+                                Circle().fill(Theme.hue(ofGroup: group, in: model.graph.groups).ink).frame(width: 9, height: 9)
+                            }.badge(model.graph.members(ofGroup: group).count).tag(Navigator.Place.group(group))
+                        }
+                    }
                 }
                 Section {
-                    SidebarLabel(title: "To review", symbol: "exclamationmark.circle", isSelected: navigator.place == .review).badge(model.toReview).tag(Navigator.Place.review)
-                    SidebarLabel(title: "Accounts", symbol: "envelope", isSelected: navigator.place == .accounts).badge(model.accountsNeedingYou).tag(Navigator.Place.accounts)
-                    SidebarLabel(title: "Sync", symbol: "arrow.triangle.2.circlepath", isSelected: navigator.place == .sync).badge(model.syncDecisions).tag(Navigator.Place.sync)
-                    SidebarLabel(title: "Settings", symbol: "slider.horizontal.3", isSelected: navigator.place == .settings).tag(Navigator.Place.settings)
+                    label("To review", "exclamationmark.circle", .review, badge: model.toReview)
+                    label("Accounts", "envelope", .accounts, badge: model.accountsNeedingYou)
+                    label("Sync", "arrow.triangle.2.circlepath", .sync, badge: model.syncDecisions)
+                    label("Settings", "slider.horizontal.3", .settings)
                 }
             }
             .tint(Theme.selection)
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
             Group {
-                switch navigator.place {
-                case .today, nil: TodayPage()
-                case .people: beside { PeoplePage() }
-                case .log: LogPage()
-                case .review: beside { ReviewPage() }
-                case .accounts: AccountsPage()
-                case .sync: SyncPage()
-                case .settings: SettingsPage()
+                switch navigator.path.last {
+                case let .page(id): page { PersonPage(id: id).id(id) }
+                case let .history(subject): HistoryPage(subject: subject).id(subject)
+                default: place
                 }
             }
             // The toolbar is empty beside the sidebar, so the page starts at
@@ -52,23 +59,56 @@ struct MacRoot: View {
             .toolbarBackground(Theme.page, for: .windowToolbar)
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
+        .sheet(item: $model.writing) { NoteWriter(draft: $0) }
+        .sheet(isPresented: $model.isPlacing) { PlacingPage() }
         .environment(navigator)
         .navigationTitle("People")
         .toolbar(removing: .title)
         .problemAlert($model.problem)
+        .onChange(of: model.revision) {
+            // Its last member may have left.
+            if case let .group(group) = navigator.place, !model.graph.groups.contains(group) { navigator.place = .people }
+        }
         #if DEBUG
         .onAppear(perform: showScreen)
+        .task { await model.showDemoNote() }
         #endif
     }
 
-    /// The list, or everything with one person, and who is selected on the right.
+    /// The tag has to come last, or the row can't be selected.
+    private func label(_ title: String, _ symbol: String, _ place: Navigator.Place, badge: Int = 0) -> some View {
+        SidebarLabel(title: title, symbol: symbol, isSelected: navigator.place == place).badge(badge).tag(place)
+    }
+
+    @ViewBuilder private var place: some View {
+        switch navigator.place {
+        case .today, nil: TodayPage()
+        case .people: beside { PeoplePage() }
+        case let .group(group): beside { PeoplePage(fixedGroup: group).id(group) }
+        case .notes: NotesPage()
+        case .review: beside { ReviewPage() }
+        case .accounts: AccountsPage()
+        case .sync: SyncPage()
+        case .settings: SettingsPage()
+        }
+    }
+
+    /// A page on top of the place, with a way back.
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            BackButton("Back") { navigator.back() }.keyboardShortcut("[").padding(.horizontal, Theme.margin).padding(.vertical, 6)
+                // The page reaches up to the window's edge when it's scrolled.
+                .background(Theme.page).zIndex(1)
+            content()
+        }.background(Theme.page)
+    }
+
+    /// A list, and who is selected on the right.
     private func beside<List: View>(@ViewBuilder _ list: () -> List) -> some View {
         HStack(spacing: 0) {
-            Group {
-                if let subject = navigator.history { HistoryPage(subject: subject).id(subject) } else { list() }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            list().frame(maxWidth: .infinity, maxHeight: .infinity)
             switch navigator.selected {
-            case let .person(id) where navigator.place == .people: PersonPage(id: id, columnWidth: PersonPage.width(beside: pageWidth)).id(id)
+            case let .person(id) where navigator.place?.isPeople == true: PersonPanel(id: id, width: PersonPanel.width(beside: pageWidth)).id(id)
             case let .unnamed(identity) where navigator.place == .review: UnnamedPage(identity: identity).id(identity).frame(width: 340)
             default: EmptyView()
             }
@@ -80,7 +120,7 @@ struct MacRoot: View {
     private func showScreen() {
         switch UserDefaults.standard.string(forKey: "tab") {
         case "people": navigator.place = .people
-        case "log": navigator.place = .log
+        case "notes": navigator.place = .notes
         case "review": navigator.place = .review
         case "accounts": navigator.place = .accounts
         case "sync": navigator.place = .sync
@@ -91,6 +131,7 @@ struct MacRoot: View {
         if let name = UserDefaults.standard.string(forKey: "person") {
             let person = PersonSummary.Subject.person(EntityID(.person, name))
             navigator.open(.subject(person))
+            if UserDefaults.standard.bool(forKey: "page") { navigator.open(.page(EntityID(.person, name))) }
             if UserDefaults.standard.bool(forKey: "history") { navigator.open(.history(person)) }
         }
     }

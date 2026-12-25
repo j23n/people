@@ -381,6 +381,15 @@ public final class HistoryStore: Sendable {
         return Dictionary(uniqueKeysWithValues: rows.compactMap { channel, count in channel.map { ($0, count) } })
     }
 
+    /// The days with one-to-one contact, by identity. `offset` is how many
+    /// seconds the time zone is ahead.
+    func contactDays(since start: Date, until end: Date, offset: Int) throws -> [Identity: Set<Int>] {
+        let rows = try db.query("""
+        SELECT DISTINCT identity, CAST((at + ?) / 86400 AS INTEGER) FROM participants WHERE direct = 1 AND at >= ? AND at <= ?
+        """, [SQLValue(offset), SQLValue(start), SQLValue(end)]) { (Identity(key: $0.string(0)), $0.int(1)) }
+        return Dictionary(grouping: rows, by: \.0).mapValues { Set($0.map(\.1)) }
+    }
+
     private static func marks(_ count: Int) -> String { Array(repeating: "?", count: count).joined(separator: ", ") }
     private static func isIn(_ column: String, _ channels: Set<Channel>?) -> (sql: String, values: [SQLValue]) {
         ("\(column) IN (\(marks(channels?.count ?? 0)))", (channels ?? []).map { .text($0.rawValue) })

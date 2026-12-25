@@ -7,26 +7,46 @@ struct PhoneRoot: View {
     @Environment(AppModel.self) private var model
     @State private var tab = Tabs.today
 
-    enum Tabs: String { case today, people, log, settings }
+    enum Tabs: String {
+        case today, people, notes, settings
+        /// Not a page: it opens a note.
+        case write
+    }
 
     var body: some View {
         @Bindable var model = model
         TabView(selection: $tab) {
-            Tab("Today", systemImage: "calendar", value: Tabs.today) { Pages { TodayPage() } }
+            Tab("Today", systemImage: "sun.max", value: Tabs.today) { Pages { TodayPage() } }
             Tab("People", systemImage: "person.2", value: Tabs.people) { Pages(showsBeside: true) { PeoplePage() } }
-            Tab("Log", systemImage: "list.bullet", value: Tabs.log) { Pages { LogPage() } }
-            Tab("Settings", systemImage: "slider.horizontal.3", value: Tabs.settings) { SettingsPage() }.badge(model.syncDecisions)
+            Tab("Notes", systemImage: "note.text", value: Tabs.notes) { Pages { NotesPage() } }
+            if Theme.isDense {
+                Tab("Settings", systemImage: "slider.horizontal.3", value: Tabs.settings) { SettingsPage() }.badge(model.syncDecisions)
+            } else {
+                // iOS shows the tab for searching apart from the others, where
+                // the thumb is.
+                Tab("Write", systemImage: "pencil", value: Tabs.write, role: .search) { Theme.page.ignoresSafeArea() }
+            }
         }
         // Lets the iPad show the tabs in a sidebar as well.
         .tabViewStyle(.sidebarAdaptable)
         .tint(Theme.accent)
+        .onChange(of: tab) { before, now in
+            guard now == .write else { return }
+            tab = before
+            model.write()
+        }
+        .sheet(isPresented: $model.showsSettings) { SettingsPage().background(Theme.page).coveredWhileLocked() }
+        .sheet(item: $model.writing, onDismiss: model.openNextNote) { NoteWriter(draft: $0).coveredWhileLocked() }
+        .fullScreenCover(isPresented: $model.isPlacing) { PlacingPage().coveredWhileLocked() }
         .problemAlert($model.problem)
         #if DEBUG
         .onAppear {
             let name = UserDefaults.standard.string(forKey: "tab") ?? ""
             // Settings then opens Sync.
-            if let start = name == "sync" ? .settings : Tabs(rawValue: name) { tab = start }
+            let start = name == "sync" ? .settings : Tabs(rawValue: name)
+            if start == .settings, !Theme.isDense { model.showsSettings = true } else if let start { tab = start }
         }
+        .task { await model.showDemoNote() }
         #endif
     }
 }
@@ -56,12 +76,13 @@ private struct Pages<Content: View>: View {
         NavigationStack(path: $navigator.path) {
             HStack(spacing: 0) {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let selected = navigator.selected { page(selected, columnWidth: PersonPage.width(beside: width)).id(selected) }
+                if let selected = navigator.selected { beside(selected).id(selected) }
             }
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
                 switch route {
-                case let .subject(subject): page(subject).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+                case let .subject(.person(id)), let .page(id): PersonPage(id: id).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+                case let .subject(.unnamed(identity)): UnnamedPage(identity: identity).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
                 case let .history(subject): HistoryPage(subject: subject)
                 case .review: ReviewPage()
                 }
@@ -72,7 +93,7 @@ private struct Pages<Content: View>: View {
             width = $0
             navigator.hasRoomBeside = showsBeside && $0 >= 800
         }
-        .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
+        .sheet(item: $navigator.event) { EventSheet(id: $0.id).coveredWhileLocked() }
         .denseText()
         .environment(navigator)
         #if DEBUG
@@ -87,10 +108,10 @@ private struct Pages<Content: View>: View {
         #endif
     }
 
-    @ViewBuilder private func page(_ subject: PersonSummary.Subject, columnWidth: CGFloat? = nil) -> some View {
+    @ViewBuilder private func beside(_ subject: PersonSummary.Subject) -> some View {
         switch subject {
-        case let .person(id): PersonPage(id: id, columnWidth: columnWidth)
-        case let .unnamed(identity): UnnamedPage(identity: identity).frame(maxWidth: columnWidth ?? .infinity)
+        case let .person(id): PersonPanel(id: id, width: PersonPanel.width(beside: width))
+        case let .unnamed(identity): UnnamedPage(identity: identity).frame(width: 360)
         }
     }
 }

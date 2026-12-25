@@ -57,13 +57,17 @@ enum DemoData {
         return model
     }
 
+    /// What is being written after a call.
+    static let callNote = "The bakery has been open since September 4. Up at 3, and loves it.\n\nTwo people work there now. Wants us to come by in spring."
+    static let lunchNote = "Lunch with Ines. The contract is fine, except for the notice period. She asks them to change it.\n\nJonas gets the sea chart from both of us. Pick it up tomorrow at noon."
+
     /// Most of these people, so that a few are missing in Contacts.
     private static func contacts() -> PretendContacts {
         func entry(_ name: String, _ number: Int, birthday: Birthday? = nil, address: String? = nil, more: [Identity] = [], hasPhoto: Bool = false) -> AddressBookEntry {
             AddressBookEntry(id: "\(name) \(number)", contact: ImportedContact(name: name, birthday: birthday, address: address, identities: ([phone(number)] + more).map { ($0, nil) }, hasPhoto: hasPhoto))
         }
         return PretendContacts([
-            entry("Owen Achebe", 116, birthday: Birthday(month: 2, day: 14), address: "3 Harbour Street"),
+            entry("Owen Achebe", 116, birthday: Birthday(month: 2, day: 14), address: "3 Harbor Street"),
             entry("Mara Lindqvist", 101, birthday: Birthday(year: 1990, month: 12, day: 27), more: [Identity(.email, "mara@example.com")], hasPhoto: true),
             entry("Tobias Renner", 102),
             entry("Ines Cardoso", 103, birthday: Birthday(month: 1, day: 3)),
@@ -74,41 +78,83 @@ enum DemoData {
     }
 
     private static func addPeople(to store: PeopleStore) throws {
-        func add(_ id: EntityID, _ name: String, _ number: Int, _ tags: [String], days: Int? = nil, birthday: String? = nil, more: [Identity] = [], _ extra: (EntityStore.Draft) throws -> Void = { _ in }) throws {
+        func add(_ id: EntityID, _ name: String, _ number: Int, _ tags: [String], _ circle: SocialCircle? = nil, birthday: String? = nil, more: [Identity] = [], _ extra: (EntityStore.Draft) throws -> Void = { _ in }) throws {
             try store.edit(id) {
                 $0.set(Field.name, name)
                 for tag in tags { $0.set(Field.tag(tag), true) }
-                $0.set(Field.intervalDays, days)
+                if let circle {
+                    $0.set(Field.circle, circle.rawValue)
+                    $0.set(Field.intervalDays, circle.intervalDays)
+                }
                 $0.set(Field.birthday, birthday)
                 try extra($0)
             }
             for identity in [phone(number)] + more { try store.link(identity, to: id) }
         }
-        try add(owen, "Owen Achebe", 116, ["Climbing", "Old flat"], days: 42, birthday: "--02-14",
+        try add(owen, "Owen Achebe", 116, ["Hiking group", "Old flat"], .close, birthday: "--02-14",
                 more: [Identity(.email, "owen@example.com"), Identity(.linkedin, "owen-achebe")]) {
             $0.set(Field.howMet, "Hiking group")
             $0.set(Field.metThrough, hanna)
-            $0.set(Field.address, "3 Harbour Street")
+            $0.set(Field.address, "3 Harbor Street")
             $0.set(Field.readsMessages, true)
+            $0.setText(Field.goodToKnow, "Vegetarian since the summer. Bad left knee.")
         }
-        try add(mara, "Mara Lindqvist", 101, ["Climbing"], days: 30, birthday: "1990-12-27", more: [Identity(.email, "mara@example.com")])
+        try add(mara, "Mara Lindqvist", 101, ["Hiking group"], .inner, birthday: "1990-12-27", more: [Identity(.email, "mara@example.com")])
         // Mara's is in Contacts, and the others come from accounts.
         let pictures: [(source: Photo.Source, identity: Identity)] = [
             (.contacts, Identity(person: mara)), (.linkedin, Identity(.linkedin, "owen-achebe")), (.signal, phone(105)), (.linkedin, Identity(.linkedin, "tobias-renner")),
+            (.contacts, Identity(person: elise)), (.contacts, Identity(person: priya)), (.contacts, Identity(person: jonas)), (.contacts, Identity(person: ines)),
         ]
         for (index, (source, identity)) in pictures.enumerated() {
             try store.photos.save(source, of: identity, version: "demo") { DemoPicture.data(index) }
         }
-        try store.edit(mara) { $0.set(Field.contacts(Field.hasPhoto), true) }
-        try add(tobias, "Tobias Renner", 102, ["Client project"], more: [Identity(.email, "tobias@example.com")]) { $0.set(Field.organisation, "Renner & Co") }
-        try add(ines, "Ines Cardoso", 103, ["Old flat"], days: 30, birthday: "--01-03")
-        try add(priya, "Priya Raman", 104, ["Client project"], birthday: "1991-01-30", more: [Identity(.linkedin, "priya-raman")])
-        try add(hanna, "Hanna Virtanen", 105, ["Climbing"], days: 42, birthday: "1988-11-09")
+        for person in [mara, elise, priya, jonas, ines] { try store.edit(person) { $0.set(Field.contacts(Field.hasPhoto), true) } }
+        try add(tobias, "Tobias Renner", 102, ["Client project"], .wider, more: [Identity(.email, "tobias@example.com")]) {
+            $0.set(Field.organisation, "Renner & Co")
+            $0.set(Field.isWork, true)
+        }
+        try add(ines, "Ines Cardoso", 103, ["Old flat"], .inner, birthday: "--01-03")
+        try add(priya, "Priya Raman", 104, ["Client project"], .close, birthday: "1991-01-30", more: [Identity(.linkedin, "priya-raman")]) {
+            $0.set(Field.organisation, "Kestrel Studio")
+            $0.set(Field.jobTitle, "Design lead")
+            $0.set(Field.isWork, true)
+        }
+        try add(hanna, "Hanna Virtanen", 105, ["Hiking group"], .close, birthday: "1988-11-09")
         try add(otherHanna, "Hanna Keller", 109, ["Client project"])
-        try add(samir, "Samir Haddad", 106, ["Client project"])
-        try add(elise, "Elise Fontaine", 107, [], days: 182, birthday: "--01-19")
-        try add(jonas, "Jonas Meier", 108, ["Old flat"], birthday: "1986-12-23")
-        try store.addNote("Coffee at the harbour. Looking for a new flat.", about: owen, on: date(2026, 11, 28, 15), channel: .inPerson)
+        try add(samir, "Samir Haddad", 106, ["Client project"]) { $0.set(Field.organisation, "Haddad Legal") }
+        try add(elise, "Elise Fontaine", 107, [], .close, birthday: "--01-19") {
+            $0.set(Field.howMet, "Friend, from the agency")
+            $0.setText(Field.goodToKnow, "Left the agency to open a bakery. Her sister Camille lives two streets away.")
+        }
+        try add(jonas, "Jonas Meier", 108, ["Old flat"], .inner, birthday: "1986-12-23")
+        let more: [(name: String, tags: [String], circle: SocialCircle?, from: String?, note: String?, ago: Int)] = [
+            ("Lena Vogt", [], .inner, "Sister", "Mom’s 70th is on March 13. Lena books the place, I do the music.", 7),
+            ("David Okoro", ["Hiking group"], .close, nil, "Half marathon in April. Said yes to training together on Thursdays.", 5),
+            ("Nadia Rahimi", [], .close, "City library", "Curating the map exhibition. It opens in March, and she can get us in early.", 28),
+            ("Yuki Tanabe", ["Neighbors"], .close, nil, "In Kyoto until March. I water the plants, the fern on Wednesdays.", 35),
+            ("Aisha Bello", ["Hiking group"], .close, nil, "Second child due in May.", 49),
+            ("Ingrid Solberg", [], .wider, "First boss", "Retires in June.", 243),
+            ("Felix Arnault", ["Old flat"], .wider, nil, "Learning the cello. Threatens us with a concert in summer.", 36),
+            ("Sofia Marin", [], .wider, "Friend of Ines", "Lisbon until summer.", 64),
+            ("Clara Nyman", ["Neighbors"], .wider, nil, nil, 71),
+            ("Marcus Weil", ["Client project"], nil, "Freelance", "Free from February.", 41),
+            ("Greta Lindholm", ["Neighbors"], nil, nil, nil, 13),
+        ]
+        for (index, one) in more.enumerated() {
+            let id = EntityID(.person, one.name.lowercased().replacingOccurrences(of: " ", with: "-"))
+            try add(id, one.name, 120 + index, one.tags, one.circle) { $0.set(Field.howMet, one.from) }
+            if let note = one.note { try store.addNote(note, about: id, on: now.addingTimeInterval(Double(-one.ago) * 86400), channel: one.ago < 20 ? .inPerson : nil) }
+        }
+        try store.addNote("Looking for a new flat, ideally by the canal. Two viewings this week.", about: owen, on: date(2026, 11, 28, 15), channel: .inPerson)
+        try store.addNote("Slipped on the way down and hurt his left knee. Cooked for all of us in the evening: no meat any more. Hanna and Mara were there too.", about: owen, also: [hanna: true, mara: true], on: date(2026, 9, 6, 18), channel: .inPerson)
+        try store.addNote("Opens her bakery in September. Nervous about the early mornings.", about: elise, on: date(2026, 5, 12, 21))
+        try store.addNote("Starts the new job in February. Wants a second opinion on the contract.", about: ines, on: date(2026, 11, 20, 19))
+        try store.addNote("Booked Café Linde for Tuesday. Bringing the contract.", about: ines, on: date(2026, 12, 18, 18, 20))
+        try store.addNote("Would like the big lighthouse book, the one with the maps.", about: mara, on: date(2026, 12, 14, 12))
+        try store.addNote("Wants to go freelance next year. Would like to keep working with us.", about: priya, on: date(2026, 12, 13, 17))
+        try store.addNote("Prefers a call to an email.", about: samir, on: date(2026, 9, 18, 13))
+        try store.addNote("Collects old sea charts. Found one for him at the market with Ines.", about: jonas, also: [ines: false], on: date(2026, 11, 7, 12))
+        try store.addReminder("Send Samir’s number", about: priya, on: date(2026, 12, 22, 0))
         try store.addNote("Wants to try the via ferrata in May. Ask about his knee first.", about: owen, on: date(2026, 12, 21, 20, 15))
         try store.edit(note) {
             $0.set(Field.person, hanna)
@@ -126,7 +172,7 @@ enum DemoData {
         add(phone(101), .message, .incoming, date(2026, 12, 22, 9), "See you at the station at 6")
         add(phone(101), .message, .outgoing, date(2026, 12, 21, 20), "The train gets in at 17:52")
         add(phone(102), .meeting, .none, date(2026, 12, 21, 14), title: "Budget review", minutes: 45)
-        add(phone(142), .message, .incoming, date(2026, 12, 20, 11), "Parcel is with your neighbour")
+        add(phone(142), .message, .incoming, date(2026, 12, 20, 11), "Parcel is with your neighbor")
         add(phone(103), .phone, .incoming, date(2026, 12, 18, 18), minutes: 9)
         add(phone(104), .message, .incoming, date(2026, 12, 13, 16), "Thanks, the intro worked!")
         add(phone(108), .message, .outgoing, date(2026, 12, 5, 19), "Are you around over the holidays?")
@@ -137,6 +183,13 @@ enum DemoData {
         add(phone(187), .message, .incoming, date(2026, 11, 15, 22), "It was lovely meeting you both")
         add(phone(105), .message, .outgoing, date(2026, 11, 9, 9), "Happy birthday!")
         add(phone(106), .meeting, .none, date(2026, 9, 18, 11), title: "Contract handover", minutes: 60)
+        add(phone(106), .phone, .outgoing, date(2026, 4, 22, 10), minutes: 12)
+        add(phone(106), .email, .incoming, date(2026, 1, 9, 10), title: "Draft of the contract")
+        // The others, whom nobody edited here, wrote now and then.
+        for (index, days) in [7, 5, 28, 35, 49, 243, 36, 64, 71, 41, 13].enumerated() {
+            for time in 0..<3 { add(phone(120 + index), index.isMultiple(of: 3) ? .phone : .message, time == 1 ? .outgoing : .incoming, now.addingTimeInterval(Double(-days - time * (days / 2 + 20)) * 86400), index.isMultiple(of: 3) ? nil : "See you soon", minutes: index.isMultiple(of: 3) ? 12 : nil) }
+        }
+        for (month, day) in [(1, 25), (3, 3), (4, 28)] { add(phone(107), .message, .incoming, date(2026, month, day, 18), "A name for the bakery") }
         add(phone(107), .facetime, .incoming, date(2026, 5, 12, 20), minutes: 31)
         add(phone(101), .signal, .incoming, date(2026, 12, 10, 19), "Found two seats by the window")
         /// Who is there isn't in the calendar.
@@ -149,7 +202,7 @@ enum DemoData {
         event("choir-16", "Choir", date(2026, 12, 16, 17), "Town hall", minutes: 90, .weekday)
         event("interview", "Interview", date(2026, 12, 17, 11), minutes: 45, with: [Identity(.email, "k.brandt@example.org")])
         // Still to come.
-        event("coffee", "Coffee with Hanna", date(2026, 12, 22, 15, 30), "Harbour café", minutes: 45)
+        event("coffee", "Coffee with Hanna", date(2026, 12, 22, 15, 30), "Harbor café", minutes: 45)
         event("choir-23", "Choir", date(2026, 12, 23, 17), "Town hall", minutes: 90, .weekday)
         event("walk", "Walk with Elise", date(2026, 12, 26, 11), "City park", minutes: 90)
         add(phone(103), .meeting, .none, date(2026, 12, 22, 12, 30), "Café Linde", title: "Lunch with Ines", minutes: 60)
@@ -196,7 +249,8 @@ enum DemoData {
 private nonisolated enum DemoPicture {
     static func data(_ index: Int) -> Data? {
         let looks: [(back: Int, skin: Int, hair: Int, shirt: Int)] = [(0xBFD9E8, 0xF2CDB0, 0x8A4B2A, 0x2F6F62), (0xF3D9A4, 0x8D5B3E, 0x2B211D, 0x3B4F8C), (0xD8E5C4, 0xF6D7C0, 0xE2B65C, 0xA2423D),
-                                                                      (0xD9D2E9, 0xEBC2A2, 0x5B5450, 0x33373F)]
+                                                                      (0xD9D2E9, 0xEBC2A2, 0x5B5450, 0x33373F),
+                                                                      (0xFBDF90, 0xF2CDB0, 0x7A3F24, 0x2F6F62), (0xB1E0EF, 0x9A6440, 0x1E1715, 0x6E2F63), (0xB5E6CF, 0xF0C6A4, 0x7D4A2C, 0x33373F), (0xD5E699, 0xEDBE9C, 0x2F2220, 0xD37A2C)]
         let look = looks[index % looks.count], side = 400
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }

@@ -3,9 +3,7 @@ import SwiftUI
 
 enum PersonSheet: Identifiable, Hashable {
     case message, call
-    /// A new note, or an existing one to edit.
-    case note(EntityID?)
-    case log, details, merge
+    case details, merge
     /// Asks before deleting the person.
     case delete
     /// Picks a day for a plan someone suggested.
@@ -33,8 +31,6 @@ struct PersonSheets: ViewModifier {
             switch sheet {
             case .message: ReachList(person: person, kind: .message, sheet: $sheet).presentationDetents([.medium, .large])
             case .call: ReachList(person: person, kind: .call, sheet: $sheet).presentationDetents([.medium, .large])
-            case let .note(id): NoteEditor(person: person, note: id.flatMap { id in model.graph.notes[person.id]?.first { $0.id == id } })
-            case .log: NoteEditor(person: person, channel: .inPerson)
             case .details: DetailsEditor(person: person)
             case .merge: PersonPicker(title: "Merge with", excluding: person.id) { other in
                 model.perform { try model.store.merge(other, into: person.id) }
@@ -63,7 +59,7 @@ struct PersonSheets: ViewModifier {
     /// Apple's sheets say whether Send was pressed, so the nudge can clear.
     private func finish(_ sent: Bool, _ channel: Channel) {
         sheet = nil
-        if sent { model.perform { try model.store.recordOutreach(to: person.id, by: channel) } }
+        if sent { model.perform { try model.store.recordOutreach(to: person.id, by: channel, at: model.now) } }
     }
 }
 

@@ -2,17 +2,33 @@ import Foundation
 
 extension PeopleStore {
     /// Deletes someone, everyone merged into them, and the notes and reminders
-    /// about them. Their messages stay, because the next import would only
+    /// about them. A note that is about others too stays with them. Their messages stay, because the next import would only
     /// bring them back.
     ///
     /// The links stay too and still say whose they were. An import from
     /// Contacts then doesn't add the same person again. Nobody is asked whose
     /// numbers and accounts these are.
     public func deletePerson(_ id: EntityID) throws {
-        guard let person = try graph().person(id) else { return }
+        let graph = try graph()
+        guard let person = graph.person(id) else { return }
         let members = Set(person.members)
         try change {
-            for record in try entities.records(.note, .reminder, .relationship, .outreach, .distinct)
+            for record in try entities.records(.note) {
+                let others = record.others { $0.flatMap(graph.resolve) }.filter { $0.key != person.id }
+                let isFirst = record[entity: Field.person].map(members.contains) ?? false
+                guard isFirst || record.fields.keys.contains(where: { Field.person(ofAlso: $0).map(members.contains) ?? false }) else { continue }
+                // A note about others too stays with them.
+                guard let first = isFirst ? others.min(by: { ($0.value ? 0 : 1, $0.key) < ($1.value ? 0 : 1, $1.key) })?.key : graph.resolve(record[entity: Field.person]) else {
+                    try entities.delete(record.id)
+                    continue
+                }
+                try entities.edit(record.id) {
+                    // Whoever it only mentions wasn't there.
+                    if isFirst, others[first] == false { $0.set(Field.channel, to: nil) }
+                    PeopleStore.setPeople(first, others.filter { $0.key != first }, in: $0, graph)
+                }
+            }
+            for record in try entities.records(.reminder, .relationship, .outreach, .distinct)
             where [Field.person, Field.other].contains(where: { record[entity: $0].map(members.contains) ?? false }) {
                 try entities.delete(record.id)
             }

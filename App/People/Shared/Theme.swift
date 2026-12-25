@@ -95,6 +95,8 @@ enum Theme {
     static func row(_ iPhone: CGFloat) -> CGFloat { fit(iPhone, iPad: iPhone - 2, mac: iPhone - 4) }
 
     static func hue(_ person: EntityID) -> Hue { people[PersonSummary.colour(of: person)] }
+    /// Groups next to each other never have the same one.
+    static func hue(ofGroup group: String, in groups: [String]) -> Hue { people[(groups.firstIndex(of: group) ?? 0) % people.count] }
     static func hue(_ summary: PersonSummary) -> Hue { summary.colour.map { people[$0] } ?? .grey }
 }
 
@@ -167,6 +169,8 @@ struct PillStyle: ButtonStyle {
         case filled(Hue), raised(Hue), marked(Hue)
         /// On a column, beside a main button in this hue.
         case tinted(Hue)
+        /// Without a background, for something that is on already.
+        case clear
     }
     var weight: Weight = .primary
     var fills = false
@@ -189,6 +193,7 @@ struct PillStyle: ButtonStyle {
         case let .raised(hue): (Theme.raised, hue.ink)
         case let .marked(hue): (hue.mid, hue.ink)
         case let .tinted(hue): (hue.tint, hue.ink)
+        case .clear: (.clear, Theme.accent)
         }
         configuration.label
             .font(.system(size: Theme.text, weight: .semibold))
@@ -315,6 +320,8 @@ struct FactRow: View {
     let label: String
     let value: String
     var url: URL?
+    /// For an address or a number, which can't be broken.
+    var isOneLine = false
     @Environment(\.isInColumn) private var isInColumn
 
     /// Where the values start in a column.
@@ -329,7 +336,7 @@ struct FactRow: View {
             Text(label).font(.system(size: Theme.fit(14, iPad: 14, mac: 13))).foregroundStyle(Theme.muted).padding(.trailing, 12).frame(width: Self.labelWidth, alignment: .leading)
             Group {
                 if let url { Link(value, destination: url).foregroundStyle(Theme.accent) } else { Text(value).foregroundStyle(Theme.ink).textSelection(.enabled) }
-            }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+            }.lineLimit(isOneLine ? 1 : nil).truncationMode(.middle).minimumScaleFactor(0.75).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.system(size: Theme.text))
         .padding(.horizontal, 16).padding(.vertical, Theme.row(11))

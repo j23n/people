@@ -1,484 +1,517 @@
 import PeopleKit
 import SwiftUI
 
-/// What is on today, who has a birthday, and what to do about people.
+/// Whom to get in touch with today, one after the other, and whom you see.
 struct TodayPage: View {
     @Environment(AppModel.self) private var model
-    @Environment(Navigator.self) private var navigator
-    @State private var acting: EntityID?
-    @State private var sheet: PersonSheet?
-    @State private var settled: [Settled] = []
-    /// Whether the week and the reminders fit beside each other. They always do
-    /// on the Mac.
+    /// Whether someone's page fits beside the list.
     @State private var isWide = AppModel.isMac
-    @State private var pageWidth: CGFloat = 0
 
-    /// A reminder that was just ticked off or put off.
-    private struct Settled: Identifiable {
-        let id: String
-        let text: String
-        let undo: () throws -> Void
+    var body: some View {
+        Group { if isWide { TodayColumns() } else { TodayCards() } }
+            .background(Theme.page)
+            .onGeometryChange(for: Bool.self) { AppModel.isMac || $0.size.width >= 900 } action: { isWide = $0 }
     }
+}
+
+extension AppModel {
+    /// "Lunch" for "Lunch with Ines", because the name is beside it.
+    func shortTitle(of event: Event) -> String {
+        let names = event.people.compactMap { graph.person($0) }
+        guard let with = event.title.range(of: " with ", options: .caseInsensitive), !names.isEmpty else { return event.title }
+        let who = event.title[with.upperBound...].split { !$0.isLetter }.map(String.init)
+        let known = names.flatMap { $0.name.split(separator: " ").map(String.init) } + ["and"]
+        return who.allSatisfy { word in known.contains { $0.localizedCaseInsensitiveCompare(word) == .orderedSame } } ? String(event.title[..<with.lowerBound]) : event.title
+    }
+
+    /// "Lunch, 12:30 PM"
+    func detail(of event: Event) -> String { shortTitle(of: event) + (event.isAllDay ? "" : ", \(phrases.time(event.date))") }
+
+    /// "Ines", "Mara and Jonas"
+    func firstNames(of event: Event) -> String { event.people.compactMap { graph.person($0)?.firstName }.formatted(.list(type: .and, width: .narrow)) }
+
+    func dismiss(_ nudge: Nudge) { perform { try store.dismiss(nudge, at: now) } }
+}
+
+// MARK: One at a time
+
+/// On the iPhone, one person fills the screen.
+private struct TodayCards: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+    /// Whoever was picked from the faces, and not who is next.
+    @State private var shown: EntityID?
+
+    var body: some View {
+        let daily = model.daily
+        let pick = daily.picks.first { $0.id == shown } ?? daily.current
+        GeometryReader { space in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    header(daily, pick)
+                    SyncOfferView(model: model.syncModel)
+                    SyncProgressView(model: model.syncModel)
+                    if !daily.seeing.isEmpty { SeeingPills(events: daily.seeing) }
+                    Group {
+                        if let pick, let person = model.graph.person(pick.id) {
+                            TodayCard(pick: pick, person: person).id(pick.id).transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)).combined(with: .opacity))
+                        } else { TodayDone(daily: daily) }
+                    }.frame(maxHeight: .infinity)
+                    if pick != nil { more(daily) }
+                }
+                .padding(.horizontal, Theme.margin).padding(.top, Theme.fit(8, iPad: 8, mac: 16)).padding(.bottom, 12)
+                .frame(maxWidth: 640).frame(maxWidth: .infinity)
+                // The card takes what is left of the screen.
+                .frame(minHeight: pick == nil || !hasMore(daily) ? space.size.height : nil)
+                .animation(.snappy, value: pick?.id)
+            }
+            .environment(\.cardHeight, max(420, space.size.height - (daily.seeing.isEmpty ? 90 : 150)))
+            .refreshable { await model.sync() }
+        }
+        .onChange(of: daily.picks.first { $0.id == shown }?.state) { _, state in if state != .open { shown = nil } }
+        #if DEBUG
+        // For Scripts/screenshots.sh.
+        .onAppear { if let name = UserDefaults.standard.string(forKey: "pick") { shown = EntityID(.person, name) } }
+        #endif
+    }
+
+    private func header(_ daily: Daily, _ pick: Daily.Pick?) -> some View {
+        HStack(spacing: 8) {
+            PageTitle(title: "Today", subtitle: model.phrases.full(model.now))
+            ForEach(daily.picks) { one in
+                if let person = model.graph.person(one.id) {
+                    Button { shown = one.id } label: {
+                        Avatar(person, size: 32).padding(3)
+                            .overlay { if one.id == pick?.id { Circle().stroke(Theme.accent, lineWidth: 2) } }
+                            .opacity(one.state == .open || one.id == pick?.id ? 1 : 0.4)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(person.name + (one.state == .open ? "" : ", done"))
+                }
+            }
+            // The iPad has a tab for them, and room for the pen here.
+            if Theme.isDense { PenButton() } else {
+                Button { model.showsSettings = true } label: {
+                    Image(systemName: "gearshape").font(.system(size: 18, weight: .medium)).foregroundStyle(Hue.plum.ink).frame(width: 40, height: 44).contentShape(.rect)
+                        .overlay(alignment: .topTrailing) { if model.syncDecisions > 0 { Circle().fill(Theme.danger).frame(width: 9, height: 9).padding(.top, 8).padding(.trailing, 5) } }
+                }.buttonStyle(.plain).accessibilityLabel("Settings").accessibilityValue(model.syncDecisions > 0 ? "\(model.syncDecisions) to review" : "")
+            }
+        }
+    }
+
+    private func hasMore(_ daily: Daily) -> Bool { !daily.waiting.isEmpty || !model.missingNotes.isEmpty || !daily.next.isEmpty }
+
+    /// Below the card, for whoever scrolls.
+    @ViewBuilder private func more(_ daily: Daily) -> some View {
+        if hasMore(daily) {
+            VStack(alignment: .leading, spacing: 0) { DayLists(daily: daily) }.padding(18).onCard()
+        }
+    }
+}
+
+private extension EnvironmentValues {
+    /// How high someone's card is, to fill the screen.
+    @Entry var cardHeight: CGFloat = 520
+}
+
+/// The people you see today, above the card.
+private struct SeeingPills: View {
+    let events: [Event]
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        if events.count <= 2 { HStack(spacing: 8) { pills(fills: true) } } else {
+            ScrollView(.horizontal) { HStack(spacing: 8) { pills(fills: false) } }.scrollIndicators(.never).scrollClipDisabled()
+        }
+    }
+
+    private func pills(fills: Bool) -> some View {
+        ForEach(events) { event in
+            let person = model.graph.person(event.people.first)
+            Button {
+                if let person { navigator.open(.person(person.id)) } else { navigator.event = OpenedEvent(id: event.id) }
+            } label: {
+                HStack(spacing: 9) {
+                    if let person { Avatar(person, size: 34) } else { NobodyYet(size: 34) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(person == nil ? model.shortTitle(of: event) : model.firstNames(of: event)).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+                        Text(person == nil ? (event.isAllDay ? "All day" : model.phrases.time(event.date)) : model.detail(of: event)).font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    }.lineLimit(1)
+                }
+                .padding(.leading, 7).padding(.trailing, 14).padding(.vertical, 7)
+                .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
+                .background { Capsule().fill(Theme.card).shadow(color: Theme.shadow, radius: 8, y: 4) }.contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .contextMenu { Button("Who is there", systemImage: "person.2") { navigator.event = OpenedEvent(id: event.id) } }
+        }
+    }
+}
+
+/// Someone to get in touch with: why, what was last, and how.
+private struct TodayCard: View {
+    let pick: Daily.Pick
+    let person: Person
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+    @Environment(\.cardHeight) private var height
+    @State private var sheet: PersonSheet?
+
+    private var nudge: Nudge { pick.nudge }
+    private var hue: Hue { Theme.hue(person.id) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { navigator.open(.page(person.id)) } label: {
+                HStack(spacing: 14) {
+                    RingAvatar(person, in: model, size: 94, track: Theme.raised)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(person.name).font(.system(size: 27, weight: .bold)).tracking(-0.3).lineLimit(2).minimumScaleFactor(0.7)
+                        if let about = person.about { Text(about).font(.system(size: 15)).lineLimit(2) }
+                    }.multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }.contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityHint("Opens their page")
+            Text(model.phrases.reason(nudge, person)).font(.system(size: 20, weight: .semibold)).tracking(-0.2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 4)
+            if let last = model.summary(person.id)?.lastContact { lastTime(last) }
+            if let known = person.goodToKnow { box("Good to know", known) }
+            if let note = model.graph.notes[person.id]?.filter({ !$0.text.isEmpty }).max(by: { $0.date < $1.date }) { box("Your note, \(model.phrases.long(note.date))", note.text) }
+            Spacer(minLength: 8)
+            if model.opened.flatMap({ model.graph.resolve($0.person) }) == person.id { ReachOutcome(person: person) }
+            if pick.state == .open { actions } else { settled }
+        }
+        .foregroundStyle(hue.ink)
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
+        .onCard(hue.tint, radius: 32, hasShadow: false)
+        .modifier(PersonSheets(sheet: $sheet, person: person))
+    }
+
+    /// "Last call, May 12", and what it was, unless that says no more.
+    @ViewBuilder private func lastTime(_ last: LastContact) -> some View {
+        let kind = TimelineEntry.Kind(last.channel), day = model.phrases.long(last.date)
+        switch kind {
+        case .call: box(nil, "Last call, \(day)")
+        case .met, .note: box("You met, \(day)", last.headline)
+        case .messages: box("Last message, \(day)", last.headline)
+        case .email: box("Last email, \(day)", last.headline)
+        }
+    }
+
+    private func box(_ title: String?, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let title { Text(title).font(.system(size: 13, weight: .semibold)) }
+            Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 16, weight: title == nil ? .semibold : .regular)).lineLimit(3).multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15).padding(.vertical, 12)
+        .background(Theme.raised.opacity(0.75), in: .rect(cornerRadius: 18))
+    }
+
+    @ViewBuilder private var actions: some View {
+        HStack(spacing: 8) {
+            switch nudge.kind {
+            case .promise:
+                button("Done", "checkmark", isFirst: true) { model.perform { if let reminder = nudge.reminder { try model.store.finish(reminder, at: model.now) } } }
+                button("Message", "bubble.left") { sheet = .message }
+            case .plan:
+                button("Pick a day", "calendar", isFirst: true) { sheet = .plan(nudge) }
+                button("Message", "bubble.left") { sheet = .message }
+            case .keepInTouch, .afterMeeting:
+                button("Call", "phone", isFirst: true) { sheet = .call }
+                button("Message", "bubble.left") { sheet = .message }
+            case .birthday, .replyOwed:
+                button("Message", "bubble.left", isFirst: true) { sheet = .message }
+                button("Call", "phone") { sheet = .call }
+            }
+        }
+        Button { model.perform { try model.store.dismiss(nudge, until: model.tomorrow, at: model.now) } } label: {
+            Text("Not today").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain).padding(.vertical, -4)
+        .contextMenu { Button("Dismiss", systemImage: "bell.slash") { model.dismiss(nudge) } }
+    }
+
+    private func button(_ title: String, _ symbol: String, isFirst: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: symbol, action: action).buttonStyle(PillStyle(weight: isFirst ? .filled(hue) : .raised(hue), fills: true, padding: 10, height: 54))
+    }
+
+    /// For someone who was picked from the faces again.
+    private var settled: some View {
+        HStack {
+            Label(pick.state == .done ? "Done today" : "Another day", systemImage: pick.state == .done ? "checkmark" : "clock").font(.system(size: 17, weight: .semibold))
+            Spacer()
+            if model.graph.dismissals[nudge.id] != nil {
+                Button("Undo") { model.perform { try model.store.undismiss(nudge) } }.buttonStyle(.pill(.raised(hue)))
+            } else if let reminder = nudge.reminder {
+                Button("Undo") { model.perform { try model.store.finish(reminder, at: nil) } }.buttonStyle(.pill(.raised(hue)))
+            }
+        }.padding(.horizontal, 6).frame(minHeight: 54)
+    }
+}
+
+/// Once everyone is done, what comes next.
+private struct TodayDone: View {
+    let daily: Daily
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 18) {
+            if model.people.isEmpty { nobodyYet } else {
+                if !daily.picks.isEmpty {
+                    HStack(spacing: -10) {
+                        ForEach(daily.picks) { pick in
+                            if let person = model.graph.person(pick.id) { Avatar(person, size: 62).padding(3).background(Theme.card, in: .circle) }
+                        }
+                    }.padding(.top, 16)
+                }
+                Text(daily.picks.isEmpty ? "Nobody to get\nin touch with today" : "That’s everyone\nfor today").font(.system(size: 25, weight: .bold)).tracking(-0.3).multilineTextAlignment(.center).foregroundStyle(Theme.ink)
+                    .padding(.top, daily.picks.isEmpty ? 20 : 0).accessibilityAddTraits(.isHeader)
+                if model.toPlace > 0, !model.graph.people.values.contains(where: { $0.intervalDays != nil }) {
+                    Text("Say how close people are, and the app reminds you").foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                    Button("Start with \(model.toPlace) people") { model.isPlacing = true }.buttonStyle(.pill())
+                }
+                VStack(alignment: .leading, spacing: 0) { DayLists(daily: daily) }.frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onCard(radius: 32)
+    }
+
+    private var nobodyYet: some View {
+        VStack(spacing: 8) {
+            Text("No people yet").font(.system(size: 25, weight: .bold)).foregroundStyle(Theme.ink)
+            if !AppModel.isMac { Text("Turn on sync on your Mac, then add this \(AppModel.device).").foregroundStyle(Theme.muted).multilineTextAlignment(.center) }
+        }.padding(.vertical, 40)
+    }
+}
+
+/// What else there is: today, meetings without a note, and the next days.
+private struct DayLists: View {
+    let daily: Daily
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+
+    private static let most = 8
+
+    var body: some View {
+        if !daily.waiting.isEmpty {
+            title("Also today")
+            ForEach(daily.waiting) { nudge in WaitingRow(nudge: nudge) { navigator.open(.person(nudge.person)) } }
+        }
+        if !model.missingNotes.isEmpty {
+            title("Missing a note")
+            ForEach(model.missingNotes) { nudge in
+                DayRow(person: nudge.person, detail: nudge.detail) { model.write(about: nudge) }
+                    .contextMenu { Button("Nothing to write", systemImage: "xmark") { model.dismiss(meeting: nudge) } }
+            }
+        }
+        if !daily.next.isEmpty {
+            title("Next days")
+            ForEach(daily.next.prefix(Self.most)) { next in
+                DayRow(person: next.person, detail: next.text, day: model.phrases.ahead(next.date)) {
+                    if let event = next.event { navigator.event = OpenedEvent(id: event) } else { navigator.open(.person(next.person)) }
+                }
+            }
+        }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(.system(size: Theme.sectionTitle, weight: .bold)).foregroundStyle(Theme.ink).padding(.top, 8).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Someone in today's lists, with one line about why.
+private struct DayRow: View {
+    let person: EntityID
+    let detail: String
+    var day: String?
+    var isSelected = false
+    var isDone = false
+    let open: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let person = model.graph.person(person) {
+            Button(action: open) {
+                HStack(spacing: Theme.fit(12, iPad: 11, mac: 9)) {
+                    RingAvatar(person, in: model, size: Theme.fit(46, iPad: 44, mac: 36))
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(person.name).fontWeight(.semibold).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
+                            if let day { Text(day).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).fixedSize() }
+                            if isDone { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.accent).accessibilityLabel("Done") }
+                        }
+                        Text(detail).font(.system(size: Theme.small)).foregroundStyle(Theme.muted)
+                    }.lineLimit(1).font(.system(size: Theme.text))
+                }
+                .opacity(isDone ? 0.55 : 1)
+                .modifier(DayRowShape(hue: isSelected ? Theme.hue(person.id) : nil))
+            }.buttonStyle(.plain).accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+}
+
+private struct DayRowShape: ViewModifier {
+    let hue: Hue?
+
+    func body(content: Content) -> some View {
+        let inset = Theme.fit(0, iPad: 10, mac: 8) as CGFloat
+        content.padding(.horizontal, inset).padding(.vertical, Theme.fit(6, iPad: 6, mac: 4))
+            .background(hue?.tint ?? .clear, in: .rect(cornerRadius: Theme.innerRadius)).contentShape(.rect)
+            .padding(.horizontal, -inset)
+    }
+}
+
+/// A reminder that didn't fit into the three, to tick off.
+private struct WaitingRow: View {
+    let nudge: Nudge
+    var isSelected = false
+    let open: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 4) {
+            DayRow(person: nudge.person, detail: nudge.title, isSelected: isSelected, open: open)
+            Button("Done", systemImage: "circle") {
+                if let reminder = nudge.reminder { model.perform { try model.store.finish(reminder, at: model.now) } } else { model.dismiss(nudge) }
+            }
+            .labelStyle(.iconOnly).font(.system(size: Theme.fit(24, iPad: 21, mac: 16), weight: .light)).buttonStyle(.plain).foregroundStyle(Theme.accent)
+            .frame(width: Theme.fit(44, iPad: 40, mac: 26), height: Theme.fit(44, iPad: 40, mac: 26)).contentShape(.rect)
+        }
+        .contextMenu { Button("Tomorrow", systemImage: "clock") { model.perform { try model.store.dismiss(nudge, until: model.tomorrow, at: model.now) } } }
+    }
+}
+
+// MARK: A list with someone beside it
+
+/// On the Mac and a wide iPad, the whole day is in a list.
+private struct TodayColumns: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+    /// Whoever was picked, and not who is next.
+    @State private var picked: EntityID?
+
+    var body: some View {
+        let daily = model.daily, shown = shown(daily)
+        HStack(spacing: 0) {
+            ListColumn {
+                header
+                if daily.picks.isEmpty, daily.seeing.isEmpty, daily.waiting.isEmpty, daily.next.isEmpty, model.missingNotes.isEmpty {
+                    Text(model.people.isEmpty ? "No people yet" : "Nothing planned").foregroundStyle(Theme.muted).padding(.top, 18)
+                }
+                if !daily.picks.isEmpty {
+                    title("Get in touch", daily.doneCount == 0 ? "\(daily.picks.count) \(daily.picks.count == 1 ? "person" : "people")" : "\(daily.doneCount) of \(daily.picks.count) done")
+                    ForEach(daily.picks) { pick in
+                        row(pick.id, pick.nudge.kind == .keepInTouch ? pick.nudge.detail : pick.nudge.title, isDone: pick.state != .open, shown)
+                            .contextMenu { if pick.state != .open, model.graph.dismissals[pick.nudge.id] != nil { Button("Undo") { model.perform { try model.store.undismiss(pick.nudge) } } } }
+                    }
+                }
+                if !daily.waiting.isEmpty {
+                    title("Also today")
+                    ForEach(daily.waiting) { nudge in WaitingRow(nudge: nudge, isSelected: nudge.person == shown) { picked = nudge.person } }
+                }
+                if !daily.seeing.isEmpty {
+                    title("Seeing")
+                    ForEach(daily.seeing) { seeing($0, shown) }
+                }
+                if !model.missingNotes.isEmpty {
+                    title("Missing a note")
+                    ForEach(model.missingNotes) { nudge in
+                        DayRow(person: nudge.person, detail: nudge.detail, isSelected: nudge.person == shown) {
+                            picked = nudge.person
+                            if model.drafts[nudge.person] == nil { model.drafts[nudge.person] = model.draft(about: nudge) }
+                        }.contextMenu { Button("Nothing to write", systemImage: "xmark") { model.dismiss(meeting: nudge) } }
+                    }
+                }
+                if !daily.next.isEmpty {
+                    title("Next days")
+                    ForEach(daily.next.prefix(14)) { next in
+                        DayRow(person: next.person, detail: next.text, day: model.phrases.days(from: model.now, to: next.date) < 7 ? model.phrases.weekday(next.date) : model.phrases.short(next.date),
+                               isSelected: false) { picked = next.person }
+                    }
+                }
+            }
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    SyncOfferView(model: model.syncModel)
+                    SyncProgressView(model: model.syncModel)
+                }.frame(maxWidth: 640).padding(.horizontal, Theme.margin)
+                if let shown { PersonPage(id: shown, pick: daily.picks.first { $0.id == shown }).id(shown) } else { nobody }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onChange(of: daily.picks.first { $0.id == picked }?.state) { old, state in if old == .open, state != .open { picked = nil } }
+        #if DEBUG
+        // For Scripts/screenshots.sh.
+        .onAppear { if let name = UserDefaults.standard.string(forKey: "pick") { picked = EntityID(.person, name) } }
+        #endif
+    }
+
+    /// Whoever was picked, or else the next one to get in touch with.
+    private func shown(_ daily: Daily) -> EntityID? {
+        if let person = model.graph.resolve(picked) ?? daily.current?.id { return person }
+        if let person = daily.seeing.compactMap(\.people.first).first ?? daily.next.first?.person ?? daily.picks.first?.id { return person }
+        return model.people.lazy.compactMap { if case let .person(id) = $0.id { id } else { nil } }.first
+    }
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            PageTitle(title: "Today", subtitle: model.phrases.full(model.now)).padding(.leading, -4)
+            PenButton()
+        }
+    }
+
+    private func title(_ text: String, _ detail: String = "") -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(text).font(.system(size: Theme.sectionTitle, weight: .bold)).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Text(detail).font(.system(size: Theme.small)).foregroundStyle(Theme.muted)
+        }.padding(.top, Theme.fit(18, iPad: 18, mac: 14)).padding(.bottom, Theme.fit(4, iPad: 4, mac: 3))
+    }
+
+    private func row(_ person: EntityID, _ detail: String, isDone: Bool = false, _ shown: EntityID?) -> some View {
+        DayRow(person: person, detail: detail, isSelected: person == shown, isDone: isDone) { picked = person }
+    }
+
+    @ViewBuilder private func seeing(_ event: Event, _ shown: EntityID?) -> some View {
+        let others = event.people.dropFirst().compactMap { model.graph.person($0)?.firstName }
+        if let first = event.people.first {
+            DayRow(person: first, detail: model.detail(of: event) + (others.isEmpty ? "" : ", with \(others.formatted(.list(type: .and)))"), isSelected: first == shown) { picked = first }
+                .contextMenu { Button("Who is there", systemImage: "person.2") { navigator.event = OpenedEvent(id: event.id) } }
+        } else {
+            Button { navigator.event = OpenedEvent(id: event.id) } label: {
+                HStack(spacing: Theme.fit(12, iPad: 11, mac: 9)) {
+                    NobodyYet(size: Theme.fit(44, iPad: 42, mac: 34))
+                    TwoLines(title: event.title, detail: (event.isAllDay ? "All day" : model.phrases.time(event.date)) + ", " + (event.suggestions.isEmpty ? "add people" : "with whom?")).font(.system(size: Theme.text)).lineLimit(1)
+                    Spacer(minLength: 0)
+                }.modifier(DayRowShape(hue: nil))
+            }.buttonStyle(.plain)
+        }
+    }
+
+    private var nobody: some View {
+        ContentUnavailableView {
+            Label(model.importedSoFar == nil ? "No people yet" : "Loading…", systemImage: "person.2")
+        } description: {
+            Text(AppModel.isMac ? "Allow Contacts, messages and the calendar under Accounts." : "Turn on sync on your Mac, then add this \(AppModel.device).")
+        }.frame(maxHeight: .infinity)
+    }
+}
+
+/// A white list with someone's page beside it.
+struct ListColumn<Content: View>: View {
+    @ViewBuilder let content: Content
+    static var width: CGFloat { Theme.fit(320, iPad: 330, mac: 290) }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                PageTitle(title: "Today", subtitle: model.phrases.full(model.now), isOnOneLine: Theme.isDense)
-                Group {
-                    SyncOfferView(model: model.syncModel).padding(.top, model.syncModel.offersSync ? 14 : 0)
-                    SyncProgressView(model: model.syncModel).padding(.top, 14)
-                }.frame(maxWidth: 640)
-                if isWide {
-                    HStack(alignment: .top, spacing: Self.columnGap) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            todaysEvents
-                            week
-                            catchUp
-                            recent
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 0) {
-                            reminderList
-                            birthdayList
-                        }.frame(width: Self.sideWidth)
-                    }
-                } else {
-                    nextEvents
-                    birthdayTiles
-                    reminderList
-                }
-            }
-            .pagePadding()
+            LazyVStack(alignment: .leading, spacing: 0) { content }
+                .padding(.horizontal, Theme.fit(20, iPad: 20, mac: 18)).padding(.top, Theme.fit(16, iPad: 8, mac: 16)).padding(.bottom, 24)
         }
-        .background(Theme.page)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { (pageWidth, isWide) = ($0, AppModel.isMac || $0 >= 800) }
-        #if os(iOS)
-        .refreshable { await model.sync() }
-        #endif
-        .background { if let person = model.graph.person(acting) { Color.clear.modifier(PersonSheets(sheet: $sheet, person: person)) } }
-    }
-
-    private func open(_ event: Event) { navigator.event = OpenedEvent(id: event.id) }
-    private func hue(_ event: Event) -> Hue? { event.people.first.map(Theme.hue) }
-    private func firstName(_ birthday: UpcomingBirthday) -> String { model.graph.person(birthday.person)?.firstName ?? birthday.name }
-    private func names(_ event: Event) -> String { event.people.compactMap { model.graph.person($0)?.firstName }.formatted(.list(type: .and, width: .narrow)) }
-
-    // MARK: In a wide window
-
-    private static let sideWidth: CGFloat = Theme.fit(340, iPad: 320, mac: 290)
-    private static let columnGap: CGFloat = Theme.fit(24, iPad: 18, mac: 16)
-    /// Between tiles.
-    private static let gap: CGFloat = Theme.fit(10, iPad: 8, mac: 8)
-
-    /// The width of the column with the week.
-    private var mainWidth: CGFloat { pageWidth - 2 * Theme.margin - Self.sideWidth - Self.columnGap }
-
-    /// Columns for tiles that together are as wide as the week. One tile alone
-    /// takes half of it.
-    private func columns(_ count: Int, minimum: CGFloat) -> [GridItem] {
-        let fitting = max(1, Int((mainWidth + Self.gap) / (minimum + Self.gap)))
-        return Array(repeating: GridItem(.flexible(), spacing: Self.gap, alignment: .top), count: min(fitting, max(2, count)))
-    }
-
-    private var todayEvents: [Event] {
-        model.agenda.events.filter { model.phrases.days(from: model.now, to: $0.date) == 0 && ($0.isAllDay || $0.end ?? $0.date > model.now) }
-    }
-
-    @ViewBuilder private var todaysEvents: some View {
-        let events = todayEvents
-        if !events.isEmpty {
-            SectionTitle("Events")
-            LazyVGrid(columns: columns(events.count, minimum: Theme.fit(200, iPad: 180, mac: 160)), spacing: Self.gap) {
-                ForEach(events) { event in
-                    VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 8, mac: 8)) {
-                        Button { open(event) } label: { card(event) }.buttonStyle(.plain)
-                        EventQuestion(event: event)
-                    }
-                    .foregroundStyle(hue(event)?.ink ?? Theme.ink)
-                    .padding(Theme.fit(18, iPad: 13, mac: 11))
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .onCard(hue(event)?.tint ?? Theme.card, radius: Self.tileRadius, hasShadow: hue(event) == nil)
-                    .overlay { if event.isOpen { outline(Self.tileRadius) } }
-                }
-            }
-        }
-    }
-
-    private static let tileRadius: CGFloat = Theme.fit(22, iPad: 16, mac: 12)
-
-    private func card(_ event: Event) -> some View {
-        let person = model.graph.person(event.people.first)
-        let circle: CGFloat = Theme.fit(36, iPad: 30, mac: 26)
-        return VStack(alignment: .leading, spacing: Theme.fit(6, iPad: 3, mac: 2)) {
-            HStack {
-                Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).font(.system(size: Theme.fit(24, iPad: 19, mac: 17), weight: .bold)).tracking(-0.2).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 4)
-                if let person { Avatar(person, size: circle) } else if event.isOpen { NobodyYet(size: circle) }
-            }.frame(minHeight: circle)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.title).font(.system(size: Theme.fit(17, iPad: 15, mac: 13), weight: .bold)).lineLimit(2)
-                if let place = event.place { Text(place).font(.system(size: Theme.small)).lineLimit(1) }
-            }
-            if let first = person {
-                if event.people.count > 1 || !event.title.localizedCaseInsensitiveContains(first.firstName) { Text(names(event)).font(.system(size: Theme.small, weight: .medium)) }
-                if event.lastContact != nil || event.note != nil {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let last = event.lastContact { Text(model.phrases.contact(last)).fontWeight(.semibold) }
-                        if let note = event.note ?? event.lastContact?.headline { Text(note).lineLimit(2) }
-                    }
-                    .font(.system(size: Theme.small))
-                    .padding(.top, 4)
-                }
-            } else if event.isOpen, event.suggestions.isEmpty {
-                Text("Add people").font(.system(size: Theme.small, weight: .semibold))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
-    }
-
-    /// Around events that nobody has been linked to.
-    private func outline(_ radius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.muted, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).allowsHitTesting(false)
-    }
-
-    /// "Mara and Jonas", "Elise?" or "Add people"
-    private func who(_ event: Event) -> String {
-        guard event.isOpen else { return names(event) }
-        return event.suggestions.first.flatMap { model.graph.person($0.first) }.map { "\($0.firstName)?" } ?? "Add people"
-    }
-
-    @ViewBuilder private var week: some View {
-        let start = Calendar.current.startOfDay(for: model.now)
-        let days = (0..<PeopleStore.agendaDays).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: start) }
-        let planned = days.filter { !birthdays(on: $0).isEmpty || !events(on: $0).isEmpty }
-        SectionTitle("Next 7 days")
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(days, id: \.self) { day in
-                    VStack(alignment: .leading, spacing: 5) {
-                        weekday(day, isOnOneLine: Theme.isDense).padding(.horizontal, 6).padding(.bottom, Theme.fit(4, iPad: 2, mac: 1))
-                        chips(on: day)
-                    }
-                    .padding(Theme.fit(5, iPad: 4, mac: 3)).padding(.vertical, Theme.fit(6, iPad: 5, mac: 5))
-                    // A time such as "12:30 PM" needs this much.
-                    .frame(minWidth: 82, idealWidth: 82, maxWidth: .infinity, minHeight: Theme.fit(130, iPad: 96, mac: 84), alignment: .topLeading)
-                }
-            }
-            // One day below the other, without the days that have nothing.
-            VStack(alignment: .leading, spacing: Theme.fit(10, iPad: 8, mac: 6)) {
-                ForEach(planned, id: \.self) { day in
-                    HStack(alignment: .top, spacing: 6) {
-                        weekday(day, isOnOneLine: Theme.isDense).frame(width: Theme.fit(44, iPad: 56, mac: 52), alignment: .leading)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 6, alignment: .top)], spacing: 6) { chips(on: day) }
-                    }
-                }
-                if planned.isEmpty { Text("Nothing planned").foregroundStyle(Theme.muted) }
-            }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .foregroundStyle(Theme.ink)
-        .fixedSize(horizontal: false, vertical: true)
-        .onCard()
-    }
-
-    private func birthdays(on day: Date) -> [UpcomingBirthday] { model.agenda.birthdays.filter { Calendar.current.isDate($0.date, inSameDayAs: day) } }
-    private func events(on day: Date) -> [Event] { model.agenda.events.filter { Calendar.current.isDate($0.date, inSameDayAs: day) } }
-
-    private func weekday(_ day: Date, isOnOneLine: Bool) -> some View {
-        let layout = isOnOneLine ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 4)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-        return layout {
-            Text(model.phrases.weekday(day)).font(.system(size: Theme.fit(13, iPad: 13, mac: 12))).foregroundStyle(Theme.muted)
-            Text("\(Calendar.current.component(.day, from: day))").font(.system(size: Theme.fit(19, iPad: 16, mac: 14), weight: .bold))
-        }.lineLimit(1).accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private func chips(on day: Date) -> some View {
-        ForEach(birthdays(on: day)) { birthday in
-            chip("Birthday", firstName(birthday) + (birthday.age.map { " \($0)" } ?? ""), Theme.hue(birthday.person)) { navigator.open(.person(birthday.person)) }
-        }
-        ForEach(events(on: day)) { event in
-            chip((event.isAllDay ? "" : model.phrases.time(event.date) + " ") + event.title, who(event), hue(event), isOpen: event.isOpen) { open(event) }
-        }
-    }
-
-    private static let chipRadius: CGFloat = Theme.fit(11, iPad: 9, mac: 8)
-
-    private func chip(_ title: String, _ detail: String, _ hue: Hue?, isOpen: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).fontWeight(.semibold).lineLimit(4)
-                if !detail.isEmpty { Text(detail).lineLimit(2) }
-            }
-            .font(.system(size: 12)).foregroundStyle(hue?.ink ?? Theme.ink)
-            .padding(.horizontal, 7).padding(.vertical, Theme.fit(5, iPad: 4, mac: 3))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(hue?.tint ?? (isOpen ? Theme.card : Theme.quiet), in: .rect(cornerRadius: Self.chipRadius))
-            .overlay { if isOpen { outline(Self.chipRadius) } }
-            .contentShape(.rect)
-        }.buttonStyle(.plain).help(title)
-    }
-
-    @ViewBuilder private var catchUp: some View {
-        let nudges = model.digest.nudges.filter { $0.kind == .keepInTouch }
-        if !nudges.isEmpty {
-            SectionTitle("Time to catch up")
-            // Below the events, in the same columns if there is room.
-            LazyVGrid(columns: columns(max(todayEvents.count, nudges.count), minimum: Theme.fit(170, iPad: 210, mac: 200)), spacing: Self.gap) {
-                ForEach(nudges.prefix(Theme.fit(9, iPad: 12, mac: 12))) { nudge in
-                    if let person = model.graph.person(nudge.person) {
-                        Button { navigator.open(.person(person.id)) } label: {
-                            HStack(spacing: Theme.fit(12, iPad: 8, mac: 8)) {
-                                Avatar(person, size: Theme.fit(40, iPad: 30, mac: 24))
-                                if Theme.isDense {
-                                    Text(person.firstName).fontWeight(.semibold).foregroundStyle(Theme.ink)
-                                    Spacer(minLength: 0)
-                                    Text(ago(person.id) ?? "Never").font(.system(size: Theme.small)).foregroundStyle(Theme.muted).layoutPriority(1)
-                                } else {
-                                    TwoLines(title: person.firstName, detail: ago(person.id) ?? "Never")
-                                    Spacer(minLength: 0)
-                                }
-                            }
-                            .lineLimit(1).padding(Theme.fit(12, iPad: 8, mac: 7)).onCard(radius: Self.tileRadius)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("Tomorrow", systemImage: "clock") { putOff(nudge) }
-                            Button("Dismiss", systemImage: "bell.slash") { model.perform { try model.store.dismiss(nudge) } }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func ago(_ person: EntityID) -> String? { model.people.first { $0.id == .person(person) }?.lastContact.map { model.phrases.ago($0.date) } }
-
-    @ViewBuilder private var recent: some View {
-        if !model.agenda.recent.isEmpty {
-            SectionTitle("Since yesterday")
-            Card { ForEach(model.agenda.recent.prefix(Theme.fit(8, iPad: 14, mac: 14))) { LogRow(entry: $0, isOnOneLine: Theme.isDense && mainWidth >= 560) } }
-        }
-    }
-
-    @ViewBuilder private var birthdayList: some View {
-        let birthdays = model.agenda.birthdays.prefix(Theme.fit(7, iPad: 10, mac: 10))
-        if !birthdays.isEmpty {
-            SectionTitle("Birthdays")
-            Card {
-                ForEach(birthdays) { birthday in
-                    let isSoon = model.phrases.days(from: model.now, to: birthday.date) <= 1
-                    let hue = Theme.hue(birthday.person)
-                    Button { navigator.open(.person(birthday.person)) } label: {
-                        HStack(spacing: 10) {
-                            Avatar(initials: model.graph.person(birthday.person)?.initials ?? "", hue: hue, size: Theme.fit(30, iPad: 28, mac: 22), photo: model.graph.person(birthday.person)?.photo)
-                            Text(birthday.name + (birthday.age.map { ", \($0)" } ?? "")).fontWeight(.semibold).lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(model.phrases.ahead(birthday.date)).fontWeight(isSoon ? .bold : .regular).foregroundStyle(isSoon ? hue.ink : Theme.muted)
-                        }
-                        .foregroundStyle(isSoon ? hue.ink : Theme.ink)
-                        .padding(.horizontal, 8).padding(.vertical, Theme.fit(6, iPad: 5, mac: 3))
-                        .background(isSoon ? hue.tint : .clear, in: .rect(cornerRadius: Theme.fit(18, iPad: 12, mac: 9)))
-                        .padding(.horizontal, 6)
-                        .contentShape(.rect)
-                    }.buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    // MARK: On the iPhone
-
-    @ViewBuilder private var nextEvents: some View {
-        let events = model.agenda.events.filter { $0.isAllDay || $0.end ?? $0.date > model.now }.prefix(5)
-        if !events.isEmpty {
-            SectionTitle("Events")
-            Card {
-                ForEach(events) { event in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Button { open(event) } label: { row(event) }.buttonStyle(.plain)
-                        if !event.suggestions.isEmpty { EventQuestion(event: event).foregroundStyle(Theme.ink).padding(.horizontal, 14).padding(.bottom, 10) }
-                    }
-                }
-            }
-        }
-    }
-
-    private func row(_ event: Event) -> some View {
-        HStack(spacing: 12) {
-            if let person = model.graph.person(event.people.first) { Avatar(person) } else if event.isOpen { NobodyYet() } else {
-                Image(systemName: "calendar").frame(width: 44, height: 44).background(Hue.grey.tint, in: .circle).foregroundStyle(Hue.grey.ink).accessibilityHidden(true)
-            }
-            TwoLines(title: event.title, detail: event.place ?? (event.isOpen && event.suggestions.isEmpty ? "Add people" : names(event))).lineLimit(1)
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(event.isAllDay ? "All day" : model.phrases.time(event.date)).fontWeight(.semibold).foregroundStyle(Theme.ink)
-                Text(model.phrases.ahead(event.date)).font(.system(size: Theme.small)).foregroundStyle(Theme.muted)
-            }.fixedSize()
-        }.padding(.horizontal, 14).padding(.vertical, 9).contentShape(.rect)
-    }
-
-    @ViewBuilder private var birthdayTiles: some View {
-        let birthdays = model.agenda.birthdays.prefix(3)
-        if !birthdays.isEmpty {
-            SectionTitle("Birthdays")
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(birthdays) { birthday in
-                    Button { navigator.open(.person(birthday.person)) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(firstName(birthday)).font(.system(size: 18, weight: .bold))
-                            Text(model.phrases.ahead(birthday.date))
-                            Text(birthday.age.map { "turns \($0)" } ?? " ")
-                        }
-                        .font(.system(size: 14, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(Theme.hue(birthday.person).ink)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                        .onCard(Theme.hue(birthday.person).tint, radius: 22, hasShadow: false)
-                    }.buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    // MARK: Reminders
-
-    private struct Item: Identifiable {
-        let id: String
-        let person: EntityID
-        let title: String
-        let detail: String
-        /// Nil for a reminder whose day is still to come.
-        let nudge: Nudge?
-        let reminder: EntityID?
-    }
-
-    private var items: [Item] {
-        model.digest.nudges.filter { $0.kind != .birthday && !(isWide && $0.kind == .keepInTouch) }.map {
-            Item(id: $0.id, person: $0.person, title: $0.title, detail: $0.detail, nudge: $0, reminder: $0.reminder)
-        } + model.digest.upcoming.filter { $0.reminder != nil && model.phrases.days(from: model.now, to: $0.date) < PeopleStore.agendaDays }.map {
-            Item(id: $0.id, person: $0.person, title: $0.text, detail: "Due \(relative($0.date))", nudge: nil, reminder: $0.reminder)
-        }
-    }
-
-    private func relative(_ date: Date) -> String {
-        let text = model.phrases.ahead(date)
-        return text == "Tomorrow" ? "tomorrow" : text
-    }
-
-    @ViewBuilder private var reminderList: some View {
-        SectionTitle("Reminders")
-        VStack(spacing: Self.gap) {
-            if let opened = model.opened, let person = model.graph.person(opened.person) { ReachOutcome(person: person) }
-            let first = items.first.flatMap { $0.nudge == nil ? nil : $0 }
-            if let first, let nudge = first.nudge, let person = model.graph.person(first.person) { main(first, nudge, person) }
-            let rest = items.filter { $0.id != first?.id }
-            if !rest.isEmpty { Card { ForEach(rest) { row($0) } } }
-            if !settled.isEmpty {
-                Card {
-                    ForEach(settled) { item in
-                        HStack {
-                            Text(item.text).font(.system(size: Theme.text)).foregroundStyle(Theme.muted).lineLimit(1)
-                            Spacer()
-                            Button("Undo") {
-                                model.perform(item.undo)
-                                settled.removeAll { $0.id == item.id }
-                            }.buttonStyle(.pill(.quiet))
-                        }.padding(.horizontal, 16).padding(.vertical, Theme.row(6))
-                    }
-                }
-            }
-            if items.isEmpty && settled.isEmpty { empty }
-        }
-    }
-
-    private var empty: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(model.people.isEmpty ? "No people yet" : "You’re all done!").fontWeight(.semibold).foregroundStyle(Theme.ink)
-                if model.people.isEmpty, !AppModel.isMac { Text("Turn on sync on your Mac, then add this \(AppModel.device).").foregroundStyle(Theme.muted) }
-            }.padding(.horizontal, 16).padding(.vertical, Theme.row(10))
-        }
-    }
-
-    private func main(_ item: Item, _ nudge: Nudge, _ person: Person) -> some View {
-        let hue = Theme.hue(person.id)
-        return VStack(alignment: .leading, spacing: Theme.fit(14, iPad: 11, mac: 9)) {
-            HStack(spacing: 14) {
-                Button { navigator.open(.person(person.id)) } label: {
-                    VStack(alignment: .leading, spacing: Theme.fit(3, iPad: 2, mac: 1)) {
-                        Text(item.title).font(.system(size: Theme.fit(20, iPad: 17, mac: 15), weight: .bold)).tracking(-0.2)
-                        Text(item.detail).font(.system(size: Theme.text))
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-                }.buttonStyle(.plain)
-                tick(item, hue.ink)
-            }
-            HStack(spacing: 8) {
-                let choice = choice(nudge.action)
-                Button(choice.title) { open(choice.sheet, for: person.id) }.buttonStyle(.pill(.filled(hue), fills: true))
-                    .reachPopover(choice.sheet == .call ? .call : .message, person: person, sheet: choosing(for: person.id))
-                Button("Tomorrow") { putOff(nudge) }.buttonStyle(.pill(.raised(hue), fills: true))
-            }
-        }
-        .foregroundStyle(hue.ink)
-        .padding(Theme.fit(18, iPad: 14, mac: 12))
-        .onCard(hue.tint, hasShadow: false)
-        .contextMenu { if nudge.action == .pickDate { Button("Pick a date", systemImage: "calendar") { open(.plan(nudge), for: person.id) } } }
-    }
-
-    private func choice(_ action: Nudge.Action) -> (title: String, sheet: PersonSheet) {
-        switch action {
-        case .call: ("Call", .call)
-        case .addNote: ("Add note", .note(nil))
-        case .pickDate, .write, .markDone: ("Message", .message)
-        }
-    }
-
-    @ViewBuilder private func row(_ item: Item) -> some View {
-        if let person = model.graph.person(item.person) {
-            HStack(spacing: 12) {
-                Button {
-                    if item.nudge?.action == .addNote { open(.note(nil), for: person.id) } else { navigator.open(.person(person.id)) }
-                } label: {
-                    HStack(spacing: 12) {
-                        Avatar(person, size: Theme.fit(38, iPad: 32, mac: 26))
-                        TwoLines(title: item.title, detail: item.detail).lineLimit(2)
-                        Spacer(minLength: 0)
-                    }.contentShape(.rect)
-                }.buttonStyle(.plain)
-                tick(item)
-            }
-            .padding(.horizontal, 12).padding(.vertical, Theme.fit(9, iPad: 4, mac: 5))
-            .contextMenu { if let nudge = item.nudge { Button("Tomorrow", systemImage: "clock") { putOff(nudge) } } }
-        }
-    }
-
-    private func tick(_ item: Item, _ ink: Color = Theme.accent) -> some View {
-        Button { finish(item) } label: {
-            Image(systemName: "circle").font(.system(size: Theme.fit(26, iPad: 24, mac: 19), weight: .light)).frame(width: Theme.fit(44, iPad: 44, mac: 24), height: Theme.fit(44, iPad: 38, mac: 24)).contentShape(.rect)
-        }.buttonStyle(.plain).foregroundStyle(ink).accessibilityLabel("Done")
-    }
-
-    private func open(_ sheet: PersonSheet, for person: EntityID) { (acting, self.sheet) = (person, sheet) }
-
-    private func choosing(for person: EntityID) -> Binding<PersonSheet?> {
-        .init(get: { acting == person ? sheet : nil }, set: { (acting, sheet) = (person, $0) })
-    }
-
-    private func finish(_ item: Item) {
-        let store = model.store
-        if let reminder = item.reminder {
-            settle(item.id, "\(item.title): done") { try store.finish(reminder) } undo: { try store.finish(reminder, at: nil) }
-        } else if let nudge = item.nudge {
-            settle(item.id, "\(item.title): done") { try store.dismiss(nudge) } undo: { try store.undismiss(nudge) }
-        }
-    }
-
-    private func putOff(_ nudge: Nudge) {
-        let store = model.store, tomorrow = model.tomorrow
-        settle(nudge.id, "\(nudge.title): tomorrow") { try store.dismiss(nudge, until: tomorrow) } undo: { try store.undismiss(nudge) }
-    }
-
-    private func settle(_ id: String, _ text: String, _ action: () throws -> Void, undo: @escaping () throws -> Void) {
-        model.perform {
-            try action()
-            settled.append(Settled(id: id, text: text, undo: undo))
-        }
+        .frame(width: Self.width)
+        .background(Theme.card)
+        .overlay(alignment: .trailing) { Theme.line.frame(width: 1).ignoresSafeArea() }
     }
 }

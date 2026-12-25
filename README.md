@@ -2,19 +2,29 @@
 
 A local-first app for Mac, iPhone and iPad that keeps track of the people in your life: who they are, when you were last in touch, and when to be again.
 
-The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal and LinkedIn messages. The iPhone and the iPad get everything through encrypted sync, because Apple doesn't let apps read messages there. All have the same three tabs:
+The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal and LinkedIn messages. The iPhone and the iPad get everything through encrypted sync, because Apple doesn't let apps read messages there. All have the same three pages:
 
-- **Today**: events, birthdays and reminders for the days ahead. Reminders clear themselves once you have been in touch. Click an event to say who is there.
-- **People**: everyone from A to Z, with when you were last in contact and an icon for every app that reaches them. Each person has a page with your notes, how to reach them and a searchable history, and you can put people in groups.
-- **Log**: every message, call, meeting, email and note, day by day. Add what the app can't see with Log interaction.
+- **Today**: up to three people to get in touch with, each with something to talk about, and then the events, birthdays and reminders of the day and the days ahead. Someone clears once you have been in touch. Later brings them back another day.
+- **People**: everyone by circle. A ring around each face runs down as time passes since you were last in touch, and is dashed when it's time again. Search finds people, notes, events and messages.
+- **Notes**: what you wrote about people, day by day. Everything shows every message, call, meeting and email as well.
 
-A note has a date, and is part of the history like a call or a message. It counts as being in touch only if you say that you met, called or wrote.
+### Circles
+
+A circle says how often you want to be in touch with someone: the inner circle every two weeks, close people every two months, and wider ones twice a year. People without a circle never come up on their own. Place people goes through everyone you have been in touch with, once, and suggests a circle for each. Someone's page can set another rhythm.
+
+### Notes
+
+A note is one text field. Write what you want to remember, and the app finds the people and the days in it: "Lunch with Ines. Pick up the chart tomorrow at noon." It shows them below the text, with a reminder to add for each day. Two people with the same name are a question, never a guess. A note can be about several people, and is on all of their pages.
+
+A note is part of the history like a call or a message. It counts as being in touch only if you say that you met, called or wrote. The app suggests that when the note says so.
+
+When you come back from a call that you started in the app, it opens a note about that person. After a meeting with people you know, the iPhone asks what you want to remember. Settings can turn that off. A note you didn't finish is still there when you open the app again.
 
 Numbers and addresses without a name wait under To review.
 
 If a number, an address, or a LinkedIn or Signal account is linked to the wrong person, open the menu beside it on their page. You can unlink it or say whose it is. Its messages go with it, nothing is deleted, and the app doesn't link it to them again by itself. Apple Contacts stays as it is.
 
-Edit details adds a phone number or an email address by hand. To delete someone, open the menu at the top of their page, or More at its end. Their notes, reminders and details go on all your devices. Messages and calls stay in the log, the next import doesn't bring them back, and Apple Contacts stays as it is.
+Edit details adds a phone number or an email address by hand. To delete someone, open the menu at the top of their page, or More at its end. Their notes, reminders and details go on all your devices. Messages and calls stay under Everything, the next import doesn't bring them back, and Apple Contacts stays as it is.
 
 Events are linked to the people invited. For the others, the app suggests people whose names are in the title, and To review asks who was there once an event is over. An answer can count for every repeat of an event. All of this is kept in the app, and the calendar never changes.
 
@@ -139,7 +149,7 @@ LinkedIn can take a few hours to hand out anything the first time. After that th
 - The API can only read. Nothing is ever sent or changed on LinkedIn.
 - Your connections aren't added as people. If one has the same name as someone in the app, To review asks whether they are the same person. One whose email address is known here is linked without asking.
 - Where someone works is filled in from LinkedIn if you and Contacts say nothing about it. LinkedIn removed employers and job titles from its downloads on 20 December 2026, and may do the same here.
-- People you never wrote back to, such as recruiters, stay out of the Log and To review. Spam, drafts and advertisements aren't read.
+- People you never wrote back to, such as recruiters, stay out of Notes and To review. Spam, drafts and advertisements aren't read.
 - LinkedIn doesn't hand out photos of your connections. A message can come with its sender's photo, so only some people you write with have one from there.
 - LinkedIn ends a token after a year at most. The app then asks for a new one.
 - The token stays in the Keychain on that Mac. To revoke it, remove your app on LinkedIn under Settings › Data privacy › Permitted services.

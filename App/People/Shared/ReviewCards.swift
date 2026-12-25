@@ -345,12 +345,12 @@ struct UnnamedPage: View {
                     Text(model.phrases.lastContacted(last)).font(.system(size: Theme.fit(16, iPad: 15, mac: 13), weight: .medium))
                 }
                 .padding(.horizontal, 20)
-                .pageHeader(.grey)
-                VStack(spacing: 0) {
+                .pageHeader(.grey, width: 640)
+                VStack(alignment: .leading, spacing: 0) {
                     SectionTitle("Who is this?")
                     NamingForm(identity: identity) { navigator.replace(with: $0) } onIgnored: { navigator.leave() }
                         .padding(16).onCard()
-                    BetweenYou(subject: .unnamed(identity), last: last)
+                    BetweenYou(subject: .unnamed(identity)).padding(.top, 14)
                 }.padding(.horizontal, 16).padding(.bottom, 32).frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
         }

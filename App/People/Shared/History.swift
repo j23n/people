@@ -12,7 +12,6 @@ struct HistoryPage: View {
     @State private var limit = Self.page
     @State private var hasLoaded = false
     @State private var opened: Set<String> = []
-    @State private var sheet: PersonSheet?
     /// Whether a row fits on one line.
     @State private var isWide = false
 
@@ -23,7 +22,7 @@ struct HistoryPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 #if os(macOS)
-                BackButton(navigator.place == .review ? "To review" : "People") { navigator.history = nil }
+                BackButton("Back") { navigator.back() }
                 // The search goes below a name that doesn't fit beside it.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
@@ -45,7 +44,7 @@ struct HistoryPage: View {
                     SectionTitle(day.title)
                     Card {
                         ForEach(day.entries) { entry in
-                            HistoryRow(entry: entry, query: query, isOnOneLine: isWide, isOpen: isOpen(entry), sheet: $sheet)
+                            HistoryRow(entry: entry, query: query, isOnOneLine: isWide, isOpen: isOpen(entry))
                         }
                     }
                 }
@@ -58,7 +57,6 @@ struct HistoryPage: View {
         }
         .background(Theme.page)
         .onGeometryChange(for: Bool.self) { $0.size.width >= 500 } action: { isWide = Theme.isDense && $0 }
-        .background { if case let .person(id) = subject, let person = model.graph.person(id) { Color.clear.modifier(PersonSheets(sheet: $sheet, person: person)) } }
         #if os(iOS)
         .scrollDismissesKeyboard(.immediately)
         #endif
@@ -95,7 +93,6 @@ private struct HistoryRow: View {
     let query: String
     let isOnOneLine: Bool
     @Binding var isOpen: Bool
-    @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @State private var topics: String?
@@ -107,8 +104,8 @@ private struct HistoryRow: View {
         VStack(alignment: .leading, spacing: 0) {
             if entry.conversation != nil {
                 Button { isOpen.toggle() } label: { row }.buttonStyle(.plain).accessibilityValue(isOpen ? "Open" : "Closed")
-            } else if let entity = entry.entity, entity.kind == .note {
-                Button { sheet = .note(entity) } label: { row }.buttonStyle(.plain)
+            } else if let note {
+                Button { model.edit(note) } label: { row }.buttonStyle(.plain)
             } else if let event = entry.event {
                 Button { navigator.event = OpenedEvent(id: event) } label: { row }.buttonStyle(.plain)
             } else { row }
@@ -116,7 +113,7 @@ private struct HistoryRow: View {
         }
         .contextMenu {
             if let entity = entry.entity {
-                if entity.kind == .note { Button("Edit note", systemImage: "pencil") { sheet = .note(entity) } }
+                if let note { Button("Edit note", systemImage: "pencil") { model.edit(note) } }
                 Button("Delete", systemImage: "trash", role: .destructive) { model.perform { try model.store.delete(entity) } }
             }
             Button("Copy", systemImage: "doc.on.doc") { copyText(entry.detail) }
@@ -128,6 +125,8 @@ private struct HistoryRow: View {
             if !Task.isCancelled { messages = found }
         }
     }
+
+    private var note: Note? { entry.entity.flatMap(model.note) }
 
     private var row: some View {
         HStack(spacing: 12) {
