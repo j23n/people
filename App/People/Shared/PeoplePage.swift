@@ -101,14 +101,21 @@ struct PeoplePage: View {
 
     @ViewBuilder private var header: some View {
         if isTable {
-            HStack(spacing: 10) {
-                PageTitle(title: title).lineLimit(1)
-                segments.frame(width: Theme.fit(300, iPad: 300, mac: 250))
-                SearchField(prompt: "Search", text: $query).frame(minWidth: 110, maxWidth: 200)
-                #if os(iOS)
-                groupMenu
-                #endif
-                addMenu
+            let wide = Theme.fit(300, iPad: 300, mac: 250)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    PageTitle(title: title).lineLimit(1)
+                    segments.frame(width: wide)
+                    tools
+                }
+                // Beside a person, there may not be enough room.
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        PageTitle(title: title).lineLimit(1)
+                        tools
+                    }
+                    segments.frame(maxWidth: wide)
+                }
             }.padding(.bottom, Theme.fit(12, iPad: 12, mac: 10))
             #if os(macOS)
             ImportProblems()
@@ -126,6 +133,15 @@ struct PeoplePage: View {
             if isSearching { SearchField(prompt: "Search people, notes and messages", text: $query).focused($isSearchFocused).padding(.top, 10) }
             if query.isEmpty { segments.padding(.top, 12) }
         }
+    }
+
+    /// On the right of a table's title.
+    @ViewBuilder private var tools: some View {
+        SearchField(prompt: "Search", text: $query).frame(minWidth: 110, idealWidth: 150, maxWidth: 200)
+        #if os(iOS)
+        groupMenu
+        #endif
+        addMenu
     }
 
     private var addMenu: some View {
@@ -401,7 +417,7 @@ private struct PeopleTableRow: View {
         if let id, let step = model.nextSteps[id] {
             HStack(spacing: 8) {
                 Text(step.text).fontWeight(.semibold).foregroundStyle(Theme.ink)
-                Text(step.isDue ? "Today" : model.phrases.days(from: model.now, to: step.date) < 7 ? model.phrases.ahead(step.date) : model.phrases.short(step.date)).foregroundStyle(Theme.muted).fixedSize()
+                if let date = step.date { Text(model.phrases.days(from: model.now, to: date) < 7 ? model.phrases.ahead(date) : model.phrases.short(date)).foregroundStyle(Theme.muted).fixedSize() }
             }.padding(.trailing, 10)
         } else { Text("") }
     }

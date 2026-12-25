@@ -233,10 +233,10 @@ private struct PersonHeader: View {
     @ViewBuilder private var buttons: some View {
         let callsFirst = open?.kind == .keepInTouch
         if callsFirst { call(.filled(hue)) }
-        Button("Message", systemImage: "bubble.left") { sheet = .message }.buttonStyle(.pill(callsFirst ? .raised(hue) : .filled(hue), fills: !isWide, padding: Self.padding)).reachPopover(.message, person: person, sheet: $sheet)
+        Button("Message", systemImage: "bubble.left") { sheet = .message }.buttonStyle(.pill(callsFirst ? .raised(hue) : .filled(hue), fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false).reachPopover(.message, person: person, sheet: $sheet)
         if !callsFirst { call(.raised(hue)) }
         if let open {
-            Button("Not today") { model.perform { try model.store.dismiss(open, until: model.tomorrow, at: model.now) } }.buttonStyle(.pill(.raised(hue), fills: !isWide, padding: Self.padding))
+            Button("Not today") { model.perform { try model.store.dismiss(open, until: model.tomorrow, at: model.now) } }.buttonStyle(.pill(.raised(hue), fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false)
         } else if !isWide {
             Button("Note", systemImage: "pencil") { model.write(about: person.id) }.buttonStyle(.pill(.raised(hue), fills: true, padding: Self.padding))
         }
@@ -245,7 +245,7 @@ private struct PersonHeader: View {
     private static let padding: CGFloat = Theme.fit(8, iPad: 14, mac: 12)
 
     private func call(_ weight: PillStyle.Weight) -> some View {
-        Button("Call", systemImage: "phone") { sheet = .call }.buttonStyle(.pill(weight, fills: !isWide, padding: Self.padding)).reachPopover(.call, person: person, sheet: $sheet)
+        Button("Call", systemImage: "phone") { sheet = .call }.buttonStyle(.pill(weight, fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false).reachPopover(.call, person: person, sheet: $sheet)
     }
 }
 
@@ -324,12 +324,17 @@ struct PersonSection<Content: View>: View {
     }
 
     var body: some View {
-        if isInColumn { parts(isInColumn: true) } else { parts(isInColumn: false).padding(Theme.fit(16, iPad: 14, mac: 12)).onCard().environment(\.isInColumn, true) }
+        if isInColumn { parts(isInColumn: true) } else {
+            // What is on the card looks as on a column, but not the card itself.
+            parts(isInColumn: false).environment(\.isInColumn, true).padding(Theme.fit(16, iPad: 14, mac: 12)).onCard()
+        }
     }
 
     private func parts(isInColumn: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title, isFirst: true).padding(.top, isInColumn ? Theme.fit(20, iPad: 16, mac: 14) : 0)
+            Text(title).font(.system(size: Theme.sectionTitle, weight: .bold)).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, isInColumn ? Theme.fit(20, iPad: 16, mac: 14) : 0).padding(.bottom, SectionTitle.bottom)
                 .overlay(alignment: .bottomTrailing) {
                     if let action {
                         Button(action: action.perform) {

@@ -104,12 +104,13 @@ struct PersonDetails: View {
             VStack(spacing: 0) {
                 FactRow(label: label, value: text(shown))
                 ForEach(versions.dropFirst(), id: \.self) { other in
-                    HStack {
+                    // A column is too narrow for both.
+                    let layout = isInColumn ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout())
+                    layout {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("On \(model.deviceName(other.device))").font(.system(size: Theme.small))
                             Text(text(other)).font(.system(size: Theme.small, weight: .bold))
-                        }
-                        Spacer()
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                         Button("Use this") { model.perform { try model.store.use(other, for: key, of: person.id) } }.buttonStyle(.pill(isInColumn ? .tinted(hue) : .filled(hue)))
                     }
                     .foregroundStyle(hue.ink)

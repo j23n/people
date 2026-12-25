@@ -28,10 +28,10 @@ struct PlacingPage: View {
         }
         .font(.system(size: Theme.text))
         .padding(20).foregroundStyle(Theme.ink)
-        .frame(maxWidth: 520).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: 520, maxHeight: Theme.isDense ? 640 : .infinity).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.page)
         #if os(macOS)
-        .frame(width: 440, height: 620)
+        .frame(width: 440, height: 530)
         #endif
         .animation(.snappy, value: index)
         .task {

@@ -334,7 +334,7 @@ struct FactRow: View {
             Text(label).font(.system(size: Theme.fit(14, iPad: 14, mac: 13))).foregroundStyle(Theme.muted).padding(.trailing, 12).frame(width: Self.labelWidth, alignment: .leading)
             Group {
                 if let url { Link(value, destination: url).foregroundStyle(Theme.accent) } else { Text(value).foregroundStyle(Theme.ink).textSelection(.enabled) }
-            }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+            }.minimumScaleFactor(0.85).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.system(size: Theme.text))
         .padding(.horizontal, 16).padding(.vertical, Theme.row(11))
