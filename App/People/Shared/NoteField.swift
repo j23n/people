@@ -55,8 +55,9 @@ extension NoteDraft {
     /// The text and what is selected in it, which is its end before anything was.
     private var edit: MarkdownEdit {
         let end = text.endIndex..<text.endIndex
-        guard case let .selection(range) = selection?.indices, range.upperBound <= text.endIndex, let range = Range(NSRange(range, in: text), in: text) else { return MarkdownEdit(text, end) }
-        return MarkdownEdit(text, range)
+        guard case let .selection(range)? = selection?.indices, range.upperBound <= text.endIndex else { return MarkdownEdit(text, end) }
+        // The editor's own text may count in other units.
+        return MarkdownEdit(text, Range(NSRange(range, in: text), in: text) ?? end)
     }
 
     private func apply(_ edit: MarkdownEdit) {
