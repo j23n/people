@@ -30,9 +30,7 @@ struct PersonDetails: View {
                 }.padding(.horizontal, 16).padding(.vertical, Theme.row(8))
             }
             field("Address", Field.address, person.address)
-            field("Birthday", Field.birthday, person.birthday.map { birthday in
-                model.phrases.long(birthday.next(onOrAfter: model.now, calendar: .current)) + (birthday.year.map { " \($0)" } ?? "")
-            })
+            field("Birthday", Field.birthday, person.birthday.map(model.phrases.date))
             field("Died", Field.deathday, person.deathday.map(model.phrases.date))
             field("How you met", Field.howMet, person.howMet)
             if let through = model.graph.person(person.metThrough) { FactRow(label: "Met through", value: through.name) }
