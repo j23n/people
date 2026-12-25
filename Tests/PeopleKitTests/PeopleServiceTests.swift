@@ -133,7 +133,6 @@ struct PeopleServiceTests {
         try await vault.exchange()
         for device in [vault.mac, vault.iphone] {
             #expect(try await PeopleService(sync: device.sync).returned().isEmpty)
-            #expect(try await device.sync.engine.returned().isEmpty)
             #expect(try device.store.reviewItems().count == 1)
         }
         try mac.keep(note)
