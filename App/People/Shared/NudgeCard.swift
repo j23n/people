@@ -32,7 +32,10 @@ struct NudgeCard: View {
                     OthersToWriteTo(nudge: nudge)
                 }.padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12).onCard()
             }
-        }.contextMenu { Button("Dismiss", systemImage: "bell.slash") { model.perform { try model.store.dismiss(nudge, at: model.now) } } }
+        }.contextMenu {
+            if let reminder = model.reminders(of: nudge.person).first(where: { $0.id == nudge.reminder }) { Button("Change", systemImage: "pencil") { sheet = .reminder(reminder) } }
+            Button("Dismiss", systemImage: "bell.slash") { model.perform { try model.store.dismiss(nudge, at: model.now) } }
+        }
     }
 
     private var text: some View {

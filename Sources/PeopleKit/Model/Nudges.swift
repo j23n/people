@@ -79,6 +79,8 @@ struct NudgeEngine {
         return digest
     }
 
+    static func id(of reminder: Reminder) -> String { "reminder:\(reminder.id.name)" }
+
     private func isDismissed(_ id: String) -> Bool {
         guard let until = graph.dismissals[id], until > now else { return false }
         return !wasToday(graph.dismissedAt[id])
@@ -86,13 +88,10 @@ struct NudgeEngine {
 
     private func wasToday(_ date: Date?) -> Bool { morning.map { morning in date.map { $0 >= morning } ?? false } ?? false }
 
-    /// Whether a reminder is still to be done. One to talk again has done its
-    /// job once you talked, unless that was closer to when it was made.
+    /// Whether a reminder is still to be done.
     private func isOpen(_ reminder: Reminder, _ person: Person) -> Bool {
         guard reminder.doneAt == nil || wasToday(reminder.doneAt), !wasToday(reminder.createdAt) || calendar.startOfDay(for: reminder.date) > today else { return false }
-        if person.hasDied, reminder.source == Reminder.talk { return false }
-        guard reminder.source == Reminder.talk, let made = reminder.createdAt, let last = lastContact[person.id]?.date else { return true }
-        return last < made.addingTimeInterval(reminder.date.timeIntervalSince(made) / 2)
+        return !reminder.isSettled(for: person, by: lastContact[person.id]?.date)
     }
 
     func nudges(for person: Person) -> [Nudge] {
@@ -101,7 +100,7 @@ struct NudgeEngine {
         let last = lastContact[person.id]
 
         for reminder in graph.reminders[person.id] ?? [] where isOpen(reminder, person) && calendar.startOfDay(for: reminder.date) <= today {
-            result.append(Nudge(id: "reminder:\(reminder.id.name)", kind: .promise, person: person.id, title: reminder.title,
+            result.append(Nudge(id: Self.id(of: reminder), kind: .promise, person: person.id, title: reminder.title,
                                 detail: "Reminder for \(phrases.days(from: reminder.date, to: now) < 2 ? relative(reminder.date) : phrases.long(reminder.date))", action: .markDone, date: reminder.date, reminder: reminder.id))
         }
 

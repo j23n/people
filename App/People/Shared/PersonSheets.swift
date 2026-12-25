@@ -8,6 +8,8 @@ enum PersonSheet: Identifiable, Hashable {
     case delete
     /// Picks a day for a plan someone suggested.
     case plan(Nudge)
+    /// Sets a reminder, or changes one.
+    case remind, reminder(Reminder)
     #if os(iOS)
     case writeMessage(Identity), writeEmail(Identity), event(Date)
     #endif
@@ -36,6 +38,11 @@ struct PersonSheets: ViewModifier {
                 model.perform { try model.store.merge(other, into: person.id) }
             }
             case let .plan(nudge): PlanEditor(person: person, nudge: nudge, sheet: $sheet)
+            case .remind: ReminderEditor(about: [person.id]) { model.remind($0, of: person.id) }
+            case let .reminder(reminder):
+                ReminderEditor(changing: NewReminder(title: reminder.title, date: reminder.date), about: [person.id]) { new in
+                    model.perform { try model.store.setReminder(reminder, new.title, on: new.date) }
+                } delete: { model.perform { try model.store.delete(reminder.id) } }
             #if os(iOS)
             case let .writeMessage(identity): MessageComposer(to: identity) { sent in finish(sent, .message) }.ignoresSafeArea()
             case let .writeEmail(identity): MailComposer(to: identity) { sent in finish(sent, .email) }.ignoresSafeArea()

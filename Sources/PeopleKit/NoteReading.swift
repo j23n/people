@@ -97,8 +97,9 @@ public struct NoteReader: Sendable {
             }
         }
         days.sort { $0.range.lowerBound < $1.range.lowerBound }
+        let note = Markdown(days.isEmpty ? "" : text)
         reading.days = days.map { day in
-            .init(title: title(of: day, in: text, words), date: day.date, range: day.range, person: reading.mentions.last { $0.range.lowerBound < day.range.upperBound }?.people.first)
+            .init(title: title(of: day, in: note, words), date: day.date, range: day.range, person: reading.mentions.last { $0.range.lowerBound < day.range.upperBound }?.people.first)
         }
         return reading
     }
@@ -188,12 +189,13 @@ public struct NoteReader: Sendable {
     }
 
     /// The sentence without the day.
-    private func title(of day: FoundDay, in text: String, _ words: [Word]) -> String {
+    private func title(of day: FoundDay, in note: Markdown, _ words: [Word]) -> String {
+        let text = note.text
         let own = words.filter { $0.sentence == day.sentence }
         guard let first = own.first, let last = own.last else { return "" }
-        let whole = String(text[first.range.lowerBound..<last.range.upperBound])
+        let whole = note.plain(in: first.range.lowerBound..<last.range.upperBound)
         var parts = [text[first.range.lowerBound..<max(first.range.lowerBound, day.range.lowerBound)], text[min(day.range.upperBound, last.range.upperBound)..<last.range.upperBound]]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)) }.filter { !$0.isEmpty }
+            .map { note.plain(in: $0.startIndex..<$0.endIndex).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)) }.filter { !$0.isEmpty }
         // "Starts, and moves" reads better than "Starts and moves" without it.
         if parts.count == 2, text[..<day.range.lowerBound].last == "," || text[day.range.upperBound...].first == "," { parts = [parts.joined(separator: ", ")] }
         let rest = parts.joined(separator: " ")
@@ -237,6 +239,8 @@ public struct NoteReader: Sendable {
     private static let seasons: [String: (Int, Int)] = [
         "spring": (3, 20), "summer": (6, 21), "autumn": (9, 22), "winter": (12, 21), "fruhling": (3, 20), "fruhjahr": (3, 20), "sommer": (6, 21), "herbst": (9, 22),
     ]
+
+    static func isMonth(_ word: Substring) -> Bool { months[TitleReader.key(String(word))] != nil }
 
     private static func number(_ word: String) -> Int? {
         let names = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "einem": 1, "einer": 1, "zwei": 2, "drei": 3, "vier": 4, "funf": 5, "sechs": 6]

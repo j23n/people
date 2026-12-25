@@ -115,7 +115,10 @@ public struct Note: Identifiable, Sendable, Hashable {
     public let person: EntityID
     /// Everyone else it is about, and whether they were there too.
     public let others: [EntityID: Bool]
+    /// As it was typed, with ``Markdown``.
     public let text: String
+    /// Without what is only there to format it, for where a line has to do.
+    public let plain: String
     public let date: Date
     /// Set when the note records something no source sees, such as a coffee.
     public let channel: Channel?
@@ -138,6 +141,21 @@ public struct Reminder: Identifiable, Sendable, Hashable {
 
     /// The source of one that says when to talk again.
     public static let talk = "talk"
+
+    /// What one is about if the person didn't say, and its source.
+    public static func untitled(about person: Person?) -> (title: String, source: String?) {
+        guard let person else { return ("Talk again", talk) }
+        return person.hasDied ? ("Think of \(person.firstName)", nil) : ("Talk to \(person.firstName)", talk)
+    }
+
+    /// One to talk again has done its job once you talked, unless that was
+    /// closer to when it was made. There is none with someone who died.
+    public func isSettled(for person: Person, by lastContact: Date?) -> Bool {
+        guard source == Self.talk else { return false }
+        guard !person.hasDied else { return true }
+        guard let createdAt, let lastContact else { return false }
+        return lastContact >= createdAt.addingTimeInterval(date.timeIntervalSince(createdAt) / 2)
+    }
 }
 
 /// A message sent or a call made from the app, kept until the Mac imports it.
@@ -216,7 +234,8 @@ public struct PeopleGraph: Sendable {
             // Whoever it is about first may be deleted since.
             guard let person = resolve(record[entity: Field.person]) ?? others.keys.min() else { continue }
             others[person] = nil
-            let note = Note(id: record.id, person: person, others: others, text: record[string: Field.text] ?? "",
+            let text = record[string: Field.text] ?? ""
+            let note = Note(id: record.id, person: person, others: others, text: text, plain: Markdown.plain(text),
                             date: record[date: Field.date] ?? record[date: Field.createdAt] ?? .distantPast,
                             channel: record[string: Field.channel].flatMap(Channel.init(rawValue:)))
             allNotes.append(note)

@@ -3,9 +3,9 @@ import Foundation
 import PeopleKit
 import UserNotifications
 
-/// One quiet notification a morning, only on days with someone new, and one
-/// after a meeting to write something down. They are planned a week ahead on
-/// this iPhone, so nothing has to reach a server.
+/// One quiet notification a morning, only on days with someone new or with a
+/// reminder, and one after a meeting to write something down. They are planned
+/// a week ahead on this iPhone, so nothing has to reach a server.
 enum DailyReminder {
     nonisolated static let hour = 9
     nonisolated static let days = 7
@@ -56,22 +56,27 @@ enum DailyReminder {
         var event: String?
     }
 
-    /// Whom to get in touch with, on days with someone who wasn't up the day before.
+    /// Whom to get in touch with, on days with someone who wasn't up the day
+    /// before. A reminder is new on its day whoever it is about, comes first,
+    /// and is there as well when Today has no room for it.
     nonisolated static func mornings(store: PeopleStore, from now: Date, calendar: Calendar = .current) throws -> [Plan] {
         let graph = try store.graph()
-        var known: Set<EntityID> = []
+        var known: Set<String> = []
+        func key(_ nudge: Nudge) -> String { nudge.reminder?.rawValue ?? nudge.person.rawValue }
         var plans: [Plan] = []
         for day in 0...days {
             guard let start = calendar.date(byAdding: .day, value: day, to: calendar.startOfDay(for: now)),
                   let morning = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: start) else { continue }
-            let nudges = try store.daily(now: max(now, morning)).picks.filter { $0.state == .open }.map(\.nudge)
-            let isNew = nudges.contains { !known.contains($0.person) }
-            known = Set(nudges.map(\.person))
+            let daily = try store.daily(now: max(now, morning))
+            let all = daily.picks.filter { $0.state == .open }.map(\.nudge) + daily.waiting.filter { $0.reminder != nil }
+            let nudges = all.filter { $0.reminder != nil } + all.filter { $0.reminder == nil }
+            let isNew = nudges.contains { !known.contains(key($0)) }
+            known = Set(nudges.map(key))
             // Early in the day, this morning's haven't been shown yet.
             guard morning > now, isNew, let first = nudges.first else { continue }
             let names = nudges.compactMap { graph.person($0.person)?.firstName }
             let why = first.kind == .keepInTouch ? first.detail.prefix(1).lowercased() + first.detail.dropFirst() : first.title
-            plans.append(Plan(id: "morning-\(day)", date: morning, title: names.formatted(.list(type: .and)), body: names.count > 1 ? "\(names[0]) first: \(why)" : sentence(why)))
+            plans.append(Plan(id: "morning-\(day)", date: morning, title: names.formatted(.list(type: .and)), body: first.reminder != nil ? first.title : names.count > 1 ? "\(names[0]) first: \(why)" : sentence(why)))
         }
         return plans
     }

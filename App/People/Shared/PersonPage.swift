@@ -29,6 +29,7 @@ struct PersonPage: View {
                 #if DEBUG
                 // For Scripts/screenshots.sh.
                 .onAppear {
+                    if UserDefaults.standard.bool(forKey: "remind") { sheet = .remind }
                     guard UserDefaults.standard.bool(forKey: "answer") else { return }
                     for item in model.matches { if case let .knownName(identity, _, match) = item, match.id == id { model.link(identity, to: match, answering: item) } }
                 }
@@ -86,7 +87,7 @@ struct PersonPage: View {
         MonthsInTouch(person: person)
         WrittenTogether(person: person)
         PersonSection("Groups") { GroupPills(person: person) }
-        PersonSection("Reminders") { ReminderOptions(person: person) }
+        PersonSection("Reminders", action: ("Add", { sheet = .remind })) { ReminderOptions(person: person) }
     }
 
     private struct Reload: Equatable { var id: EntityID; var revision: Int }
@@ -118,6 +119,12 @@ struct PersonPanel: View {
                     ForEach(nudges.filter { $0.kind != .keepInTouch }) { NudgeCard(nudge: $0, isTinted: true, sheet: $sheet) }
                     VStack(alignment: .leading, spacing: 0) {
                         PanelNotes(person: person)
+                        let coming = model.coming(for: person.id)
+                        if !coming.isEmpty {
+                            PersonSection("Reminders", action: ("Add", { sheet = .remind })) {
+                                VStack(alignment: .leading, spacing: Theme.fit(10, iPad: 9, mac: 7)) { ForEach(coming) { ReminderText(reminder: $0, sheet: $sheet) } }
+                            }
+                        }
                         BetweenYou(subject: .person(person.id), limit: Self.entries)
                         PersonSection("Contact", action: ("Edit", { sheet = .details })) { PersonDetails(person: person) }
                     }
@@ -295,6 +302,7 @@ private struct PersonMenu: View {
     var body: some View {
         let menu = Menu {
             Button("Write a note", systemImage: "pencil") { model.write(about: person.id) }
+            Button("Remind me…", systemImage: "bell") { sheet = .remind }
             Button("Edit details", systemImage: "person.text.rectangle") { sheet = .details }
             Button("Merge with…", systemImage: "arrow.triangle.merge") { sheet = .merge }
             ForEach(person.members.filter { $0 != person.id }, id: \.self) { member in
@@ -377,19 +385,30 @@ private struct NextCards: View {
     var body: some View {
         // How long it has been is at the top already.
         ForEach(nudges.filter { $0.kind != .keepInTouch }) { NudgeCard(nudge: $0, sheet: $sheet) }
-        ForEach(coming) { reminder in
+        ForEach(model.coming(for: person.id)) { reminder in
             HStack(spacing: 12) {
-                TwoLines(title: reminder.title, detail: model.phrases.ahead(reminder.date))
-                Spacer(minLength: 0)
+                ReminderText(reminder: reminder, sheet: $sheet)
                 Button("Done") { model.perform { try model.store.finish(reminder.id, at: model.now) } }.buttonStyle(.pill(.tinted(Theme.hue(person.id))))
             }
             .font(.system(size: Theme.text)).padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12).onCard()
-            .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { model.perform { try model.store.delete(reminder.id) } } }
+            .contextMenu {
+                Button("Change", systemImage: "pencil") { sheet = .reminder(reminder) }
+                Button("Delete", systemImage: "trash", role: .destructive) { model.perform { try model.store.delete(reminder.id) } }
+            }
         }
     }
+}
 
-    private var coming: [Reminder] {
-        (model.graph.reminders[person.id] ?? []).filter { $0.doneAt == nil && model.phrases.days(from: model.now, to: $0.date) > 0 }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+/// What a reminder is about, and when. It opens to be changed.
+private struct ReminderText: View {
+    let reminder: Reminder
+    @Binding var sheet: PersonSheet?
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button { sheet = .reminder(reminder) } label: {
+            TwoLines(title: reminder.title, detail: model.phrases.ahead(reminder.date)).font(.system(size: Theme.text)).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityHint("Changes the reminder")
     }
 }
 
@@ -458,13 +477,14 @@ private struct StoryRow: View {
 
     var body: some View {
         if let note {
-            Button { model.edit(note) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    if !note.text.isEmpty { Text(model.coloured(note, without: person.id)).foregroundStyle(Theme.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
-                    if note.isContact(with: person.id) { line(entry.kind.symbol, entry.kind == .met ? "Met" + with(note) : entry.kind.name) } else if note.people.count > 1 { line("person.2", "Also about " + others(note)) }
-                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            // Not a button, which would take the taps on links.
+            VStack(alignment: .leading, spacing: 4) {
+                if !note.text.isEmpty { NoteBody(note: note, person: person.id).foregroundStyle(Theme.ink) }
+                if note.isContact(with: person.id) { line(entry.kind.symbol, entry.kind == .met ? "Met" + with(note) : entry.kind.name) } else if note.people.count > 1 { line("person.2", "Also about " + others(note)) }
             }
-            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            .onTapGesture { model.edit(note) }
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityAction { model.edit(note) }
             .noteMenu(note)
         } else {
             Button {

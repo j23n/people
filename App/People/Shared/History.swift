@@ -116,7 +116,7 @@ private struct HistoryRow: View {
                 if let note { Button("Edit note", systemImage: "pencil") { model.edit(note) } }
                 Button("Delete", systemImage: "trash", role: .destructive) { model.perform { try model.store.delete(entity) } }
             }
-            Button("Copy", systemImage: "doc.on.doc") { copyText(entry.detail) }
+            Button("Copy", systemImage: "doc.on.doc") { copyText(note?.text ?? entry.detail) }
         }
         .task(id: entry.conversation) { if let conversation = entry.conversation, query.isEmpty { topics = await model.topics(of: conversation) } }
         .task(id: Key(isOpen: isOpen, query: query, conversation: entry.conversation, revision: model.revision)) {
@@ -127,6 +127,7 @@ private struct HistoryRow: View {
     }
 
     private var note: Note? { entry.entity.flatMap(model.note) }
+    private var person: EntityID? { if case let .person(id) = entry.subject { model.graph.resolve(id) } else { nil } }
 
     private var row: some View {
         HStack(spacing: 12) {
@@ -136,7 +137,7 @@ private struct HistoryRow: View {
                     // The texts start below each other.
                     .frame(width: isOnOneLine ? Theme.fit(150, iPad: 150, mac: 130) : nil, alignment: .leading)
                 let detail = topics.map(sentence) ?? entry.detail
-                if !detail.isEmpty { Text(detail).foregroundStyle(Theme.muted).lineLimit(entry.conversation == nil ? nil : 2) }
+                if let note, query.isEmpty, !note.text.isEmpty { NoteBody(note: note, person: person).foregroundStyle(Theme.muted) } else if !detail.isEmpty { Text(detail).foregroundStyle(Theme.muted).lineLimit(entry.conversation == nil ? nil : 2) }
             }
             Spacer(minLength: 0)
             if entry.conversation != nil {

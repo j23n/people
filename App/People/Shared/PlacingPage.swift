@@ -68,7 +68,7 @@ struct PlacingPage: View {
         VStack(alignment: .leading, spacing: Theme.fit(10, iPad: 9, mac: 7)) {
             if let days = placing.everyDays { fact("clock", "In touch about \(model.phrases.about(every: days))") }
             if let meeting = placing.meeting { fact("person.2", "\(model.phrases.headline(meeting)), \(model.phrases.short(meeting.date))") }
-            if let note = placing.note { fact("note.text", "“\(note.text)”") }
+            if let note = placing.note { fact("note.text", "“\(note.plain)”") }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(Theme.fit(16, iPad: 14, mac: 12)).onCard()
     }
 

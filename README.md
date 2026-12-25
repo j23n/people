@@ -20,11 +20,15 @@ When someone has died, turn on Died under Edit details and choose the day. The a
 
 ### Notes
 
-A note is one text field. Write what you want to remember, and the app finds the people and the days in it: "Lunch with Ines. Pick up the chart tomorrow at noon." It shows them below the text, with a reminder to add for each day. Two people with the same name are a question, never a guess. A note can be about several people, and is on all of their pages.
+A note is one text field. Write what you want to remember, and the app finds the people and the days in it: "Lunch with Ines. Pick up the chart tomorrow at noon." It shows them below the text, with a reminder to add for each day. The bell sets one for any other day. Two people with the same name are a question, never a guess. A note can be about several people, and is on all of their pages.
+
+Notes can have formats, written in Markdown: `**bold**`, `*italic*`, `~~struck~~`, `# heading`, `- list`, `1. list`, `- [ ] to do`, `> quote` and `[link](https://example.com)`. The buttons below the text add the most common ones. A note is saved as you typed it.
 
 A note is part of the history like a call or a message. It counts as being in touch only if you say that you met, called or wrote. The app suggests that when the note says so.
 
 When you come back from a call that you started in the app, it opens a note about that person. After a meeting with people you know, the iPhone asks what you want to remember. Settings can turn that off. A note you didn't finish is still there when you open the app again.
+
+To be reminded of someone on a day you pick, choose the bell while you write a note, Remind me in the menu at the top of their page, or Add beside Reminders on it. Say what it is about, and it stays until you tick it off. Leave that empty, and it's done once you have been in touch. On its day the reminder is on Today, and in the iPhone's notification in the morning. Tap one on someone's page to change it.
 
 Numbers and addresses without a name wait under To review.
 
