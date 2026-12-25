@@ -2,7 +2,7 @@
 
 A local-first app for Mac, iPhone and iPad that keeps track of the people in your life: who they are, when you were last in touch, and when to be again.
 
-The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote to whom from your mailboxes, and your Signal and LinkedIn messages. The iPhone and the iPad get everything through encrypted sync, because Apple doesn't let apps read messages there. All have the same three pages:
+The Mac app reads Contacts, Messages, calls and calendar on that Mac, the emails in your mailboxes, and your Signal and LinkedIn messages. The iPhone and the iPad get everything through encrypted sync, because Apple doesn't let apps read messages there. All have the same three pages:
 
 - **Today**: up to three people to get in touch with, each with something to talk about, and then the events, birthdays and reminders of the day and the days ahead. Someone clears once you have been in touch. Later brings them back another day.
 - **People**: everyone by circle. A ring around each face runs down as time passes since you were last in touch, and is dashed when it's time again. Search finds people, notes, events and messages.
