@@ -54,6 +54,8 @@ struct PeopleService: SyncService {
     func start(savedCode code: RecoveryCode, besidesOthers: Bool) async throws { try await sync.start(savedCode: code, besidesOthers: besidesOthers) }
     func startOver(savedCode code: RecoveryCode) async throws { try await sync.startOver(savedCode: code) }
 
+    func turnOff() async throws { try await sync.turnOff() }
+
     func requestToJoin(with code: PairingCode, keepingEdits: Bool) async throws { try await sync.requestToJoin(with: code, keepingWhatIsHere: keepingEdits) }
     func continueJoining(with code: PairingCode) async throws -> JoinProgress { try await sync.continueJoining(with: code) }
 
