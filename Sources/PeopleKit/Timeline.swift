@@ -159,9 +159,9 @@ extension PeopleStore {
         for id in people {
             guard let person = graph.people[id] else { continue }
             // With everyone, a note about several people is there once.
-            for note in graph.notes[id] ?? [] where (people.count == 1 || note.person == id) && isWanted(note.date, note.channel, note.text) {
+            for note in graph.notes[id] ?? [] where (people.count == 1 || note.person == id) && isWanted(note.date, note.channel, note.plain) {
                 entries.append(TimelineEntry(id: note.id.rawValue, subject: .person(id), name: people.count == 1 ? person.name : graph.names(of: note), kind: note.kind,
-                                             amount: note.kind.name, detail: note.text, date: note.date, entity: note.id))
+                                             amount: note.kind.name, detail: note.plain, date: note.date, entity: note.id))
             }
             for outreach in graph.outreach[id] ?? [] where isWanted(outreach.date, outreach.channel, "") {
                 // Once the Mac has imported the real thing, this has done its job.

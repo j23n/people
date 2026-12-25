@@ -221,7 +221,7 @@ public final class PeopleStore: Sendable {
     private func summary(_ person: Person, contact: LastContact?, _ graph: PeopleGraph) -> PersonSummary {
         PersonSummary(id: .person(person.id), name: person.name, initials: person.initials, groups: person.tags, lastContact: contact, photo: person.photo,
                       circle: person.circle, intervalDays: person.intervalDays, isWork: person.isWork, from: person.from,
-                      note: graph.notes[person.id]?.filter { !$0.text.isEmpty }.max { ($0.date, $0.id) < ($1.date, $1.id) }?.text)
+                      note: graph.notes[person.id]?.filter { !$0.text.isEmpty }.max { ($0.date, $0.id) < ($1.date, $1.id) }?.plain)
     }
 
     func lastContacts(_ graph: PeopleGraph, latest: [Identity: HistoryItem], phrases: Phrases) -> [EntityID: LastContact] {
@@ -230,7 +230,7 @@ public final class PeopleStore: Sendable {
                 LastContact(date: $0.date, headline: phrases.headline($0), channel: $0.channel)
             }
             options += (graph.notes[person.id] ?? []).compactMap { note in
-                note.isContact(with: person.id) ? note.channel.map { LastContact(date: note.date, headline: note.text.isEmpty ? $0.name : note.text, channel: $0) } : nil
+                note.isContact(with: person.id) ? note.channel.map { LastContact(date: note.date, headline: note.text.isEmpty ? $0.name : note.plain, channel: $0) } : nil
             }
             options += (graph.outreach[person.id] ?? []).map { LastContact(date: $0.date, headline: Self.headline($0), channel: $0.channel) }
             return options.filter { $0.date <= phrases.now }.max { $0.date < $1.date }
@@ -372,8 +372,8 @@ public final class PeopleStore: Sendable {
                 || person.tags.contains(where: matches)
                 || person.identities.contains { matches($0.value) || (digits.count >= 4 && $0.value.contains(digits)) }
         }
-        results.notes = graph.allNotes.filter { matches($0.text) }.map {
-            .init(id: $0.id.rawValue, person: .person($0.person), name: graph.names(of: $0), detail: "Note, \(phrases.short($0.date))", text: $0.text, date: $0.date)
+        results.notes = graph.allNotes.filter { matches($0.plain) }.map {
+            .init(id: $0.id.rawValue, person: .person($0.person), name: graph.names(of: $0), detail: "Note, \(phrases.short($0.date))", text: $0.plain, date: $0.date)
         }
         let hits = try history.search(query)
         results.events = hits.filter { $0.item.channel == .meeting }.map { hit in
@@ -546,6 +546,39 @@ public final class PeopleStore: Sendable {
                 $0.set(Field.createdAt, Date())
             }
             return id
+        }
+    }
+
+    /// Reminds of someone on a day. Without a title, it is about talking to
+    /// them, and done as soon as you did.
+    @discardableResult
+    public func remind(of person: EntityID, _ title: String = "", on day: Date, calendar: Calendar = .current) throws -> EntityID {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines), day = calendar.startOfDay(for: day)
+        guard title.isEmpty else { return try addReminder(title, about: person, on: day) }
+        return try addReminder(Reminder.toTalk(to: try graph().person(person)), about: person, on: day, source: Reminder.talk)
+    }
+
+    /// Changes what differs from `reminder`, which is how it was when editing
+    /// started. What another device changed since then stays.
+    public func setReminder(_ reminder: Reminder, _ title: String, on day: Date, calendar: Calendar = .current) throws {
+        let graph = try graph(), title = title.trimmingCharacters(in: .whitespacesAndNewlines), day = calendar.startOfDay(for: day)
+        try change {
+            _ = try entities.edit(reminder.id) {
+                if title.isEmpty {
+                    if reminder.source == nil {
+                        $0.set(Field.title, Reminder.toTalk(to: graph.person(reminder.person)))
+                        $0.set(Field.source, Reminder.talk)
+                    }
+                } else if title != reminder.title {
+                    $0.set(Field.title, title)
+                    // Having talked may not settle this any more.
+                    if reminder.source == Reminder.talk { $0.set(Field.source, nil as String?) }
+                }
+                if day != calendar.startOfDay(for: reminder.date) { $0.set(Field.date, day) }
+            }
+            // It was put off from the old day.
+            let nudge = NudgeEngine.id(of: reminder)
+            if day != calendar.startOfDay(for: reminder.date), graph.dismissals[nudge] != nil { try entities.delete(EntityID(.dismissal, nudge)) }
         }
     }
 
