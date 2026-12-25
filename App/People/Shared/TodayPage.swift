@@ -177,6 +177,7 @@ private struct TodayCard: View {
             if let last = model.summary(person.id)?.lastContact { lastTime(last) }
             if let known = person.goodToKnow { box("Good to know", known) }
             if let note = model.graph.notes[person.id]?.filter({ !$0.text.isEmpty }).max(by: { $0.date < $1.date }) { box("Your note, \(model.phrases.long(note.date))", note.text) }
+            OthersToWriteTo(nudge: nudge)
             Spacer(minLength: 8)
             if model.opened.flatMap({ model.graph.resolve($0.person) }) == person.id { ReachOutcome(person: person) }
             if pick.state == .open { actions } else { settled }
@@ -220,6 +221,7 @@ private struct TodayCard: View {
             case .keepInTouch, .afterMeeting:
                 button("Call", "phone", isFirst: true) { sheet = .call }
                 button("Message", "bubble.left") { sheet = .message }
+            case .remembrance: button("Done", "checkmark", isFirst: true) { model.dismiss(nudge) }
             case .birthday, .replyOwed:
                 button("Message", "bubble.left", isFirst: true) { sheet = .message }
                 button("Call", "phone") { sheet = .call }

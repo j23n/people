@@ -33,6 +33,7 @@ struct PersonDetails: View {
             field("Birthday", Field.birthday, person.birthday.map { birthday in
                 model.phrases.long(birthday.next(onOrAfter: model.now, calendar: .current)) + (birthday.year.map { " \($0)" } ?? "")
             })
+            field("Died", Field.deathday, person.deathday.map(model.phrases.date))
             field("How you met", Field.howMet, person.howMet)
             if let through = model.graph.person(person.metThrough) { FactRow(label: "Met through", value: through.name) }
             ForEach(model.graph.relationships[person.id] ?? []) { relationship in

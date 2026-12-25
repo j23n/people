@@ -3,7 +3,10 @@ import Foundation
 /// A reason to get in touch with someone, stated as a fact.
 public struct Nudge: Identifiable, Sendable, Hashable {
     public enum Kind: Int, Sendable, Comparable {
-        case plan, promise, replyOwed, birthday, keepInTouch, afterMeeting
+        case plan, promise, replyOwed, birthday
+        /// The birthday or the death day of someone who died.
+        case remembrance
+        case keepInTouch, afterMeeting
         public static func < (a: Kind, b: Kind) -> Bool { a.rawValue < b.rawValue }
     }
 
@@ -19,6 +22,8 @@ public struct Nudge: Identifiable, Sendable, Hashable {
     public let action: Action
     public let date: Date
     public var reminder: EntityID?
+    /// Whom to write to instead of someone who died.
+    public var others: [EntityID] = []
 }
 
 /// Something that will become a nudge on a later day.
@@ -85,6 +90,7 @@ struct NudgeEngine {
     /// job once you talked, unless that was closer to when it was made.
     private func isOpen(_ reminder: Reminder, _ person: Person) -> Bool {
         guard reminder.doneAt == nil || wasToday(reminder.doneAt), !wasToday(reminder.createdAt) || calendar.startOfDay(for: reminder.date) > today else { return false }
+        if person.hasDied, reminder.source == Reminder.talk { return false }
         guard reminder.source == Reminder.talk, let made = reminder.createdAt, let last = lastContact[person.id]?.date else { return true }
         return last < made.addingTimeInterval(reminder.date.timeIntervalSince(made) / 2)
     }
@@ -99,11 +105,13 @@ struct NudgeEngine {
                                 detail: "Reminder for \(phrases.days(from: reminder.date, to: now) < 2 ? relative(reminder.date) : phrases.long(reminder.date))", action: .markDone, date: reminder.date, reminder: reminder.id))
         }
 
+        guard !person.hasDied else { return result + remembrances(of: person) }
+
         if let birthday = person.birthday {
             let date = birthday.next(onOrAfter: now, calendar: calendar)
             let away = phrases.days(from: now, to: date)
             if away <= person.birthdayLeadDays {
-                let when = switch away { case 0: "today"; case 1: "tomorrow"; default: "on \(phrases.long(date))" }
+                let when = when(date)
                 let age = birthday.year.map { calendar.component(.year, from: date) - $0 }
                 let title = age.map { "\(name) turns \($0) \(when)" } ?? "\(possessive(name)) birthday is \(when)"
                 let detail = last.map { phrases.since($0.date) } ?? "No contact yet"
@@ -144,6 +152,37 @@ struct NudgeEngine {
         return result
     }
 
+    /// The days on which to think of someone who died, and of the people who
+    /// were close to them.
+    private func remembrances(of person: Person) -> [Nudge] {
+        let days = days(of: person).filter { phrases.days(from: now, to: $0.date) <= person.birthdayLeadDays }
+        guard !days.isEmpty else { return [] }
+        let others = graph.whoKnew(person)
+        let names = others.prefix(3).map(\.firstName).formatted(.list(type: .or, width: .standard).locale(phrases.locale))
+        return days.map { day in
+            let when = when(day.date), name = person.firstName
+            let title = switch (day.isBirthday, day.years) {
+            case let (true, years?): "\(name) would have turned \(years) \(when)"
+            case (true, nil): "\(possessive(name)) birthday is \(when)"
+            case let (false, years?): "\(name) died \(phrases.years(years)) ago \(when)"
+            case (false, nil): "The day \(name) died is \(when)"
+            }
+            return Nudge(id: "\(day.isBirthday ? "birthday" : "deathday"):\(person.id.name):\(calendar.component(.year, from: day.date))", kind: .remembrance, person: person.id,
+                         title: title, detail: "A good day to write to \(others.isEmpty ? "those close to them" : names)", action: .markDone, date: day.date, others: others.map(\.id))
+        }
+    }
+
+    /// The next birthday and death day of someone who died, and how many years
+    /// it will have been, when that is known.
+    private func days(of person: Person) -> [(isBirthday: Bool, date: Date, years: Int?)] {
+        [(true, person.birthday), (false, person.deathday)].compactMap { isBirthday, day in
+            guard let day else { return nil }
+            let date = day.next(onOrAfter: now, calendar: calendar), years = day.year.map { calendar.component(.year, from: date) - $0 }
+            // The day itself isn't one to remember yet.
+            return years.map { $0 > 0 } ?? true ? (isBirthday, date, years) : nil
+        }
+    }
+
     /// When a keep-in-touch interval runs out. Nil without an interval, or when
     /// there has never been any contact to count from. A day you picked to talk
     /// again counts instead.
@@ -159,7 +198,11 @@ struct NudgeEngine {
             result.append(.init(id: "touch:\(person.id.name)", person: person.id, date: due,
                                 text: "\(phrases.span(days: phrases.days(from: lastContact[person.id]?.date ?? now, to: due))) since you talked"))
         }
-        if let date = person.birthday?.next(onOrAfter: now, calendar: calendar), phrases.days(from: now, to: date) > person.birthdayLeadDays, date <= limit {
+        for day in person.hasDied ? days(of: person) : [] where phrases.days(from: now, to: day.date) > person.birthdayLeadDays && day.date <= limit {
+            let text = day.isBirthday ? day.years.map { "Would have turned \($0)" } ?? "Birthday" : day.years.map { "Died \(phrases.years($0)) ago" } ?? "Death day"
+            result.append(.init(id: "\(day.isBirthday ? "birthday" : "deathday"):\(person.id.name)", person: person.id, date: day.date, text: text))
+        }
+        if !person.hasDied, let date = person.birthday?.next(onOrAfter: now, calendar: calendar), phrases.days(from: now, to: date) > person.birthdayLeadDays, date <= limit {
             result.append(.init(id: "birthday:\(person.id.name)", person: person.id, date: date,
                                 text: person.birthday?.year.map { "Turns \(calendar.component(.year, from: date) - $0)" } ?? "Birthday"))
         }
@@ -177,6 +220,10 @@ struct NudgeEngine {
     private func end(of item: HistoryItem) -> Date { item.date.addingTimeInterval(item.duration ?? 0) }
     private func possessive(_ name: String) -> String { name + "’s" }
     private func lowercasedFirst(_ text: String) -> String { text.prefix(1).lowercased() + text.dropFirst() }
+
+    private func when(_ date: Date) -> String {
+        switch phrases.days(from: now, to: date) { case 0: "today"; case 1: "tomorrow"; default: "on \(phrases.long(date))" }
+    }
 
     private func relative(_ date: Date) -> String {
         switch phrases.days(from: date, to: now) {

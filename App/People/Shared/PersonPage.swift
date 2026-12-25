@@ -79,7 +79,7 @@ struct PersonPage: View {
 
     /// What the app would like to know.
     @ViewBuilder private func questions(_ person: Person) -> some View { PersonQuestions(person: person) }
-    private func next(_ person: Person) -> some View { NextCards(person: person, nudges: nudges.filter { $0.id != pick?.nudge.id || $0.kind == .plan || $0.kind == .promise }, sheet: $sheet) }
+    private func next(_ person: Person) -> some View { NextCards(person: person, nudges: nudges.filter { $0.id != pick?.nudge.id || [.plan, .promise, .remembrance].contains($0.kind) }, sheet: $sheet) }
 
     @ViewBuilder private func rest(_ person: Person) -> some View {
         PersonSection("Contact", action: ("Edit", { sheet = .details })) { PersonDetails(person: person) }
@@ -145,13 +145,15 @@ struct PersonPanel: View {
             RingAvatar(person, in: model, size: Theme.fit(76, iPad: 68, mac: 60))
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.name).font(.system(size: Theme.fit(21, iPad: 20, mac: 17), weight: .bold)).tracking(-0.2).foregroundStyle(Theme.ink).lineLimit(2).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
-                Text(person.about ?? model.phrases.inTouch(model.summary(person.id)?.lastContact)).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).lineLimit(2)
+                Text(person.deathday.map(model.phrases.died) ?? person.about ?? model.phrases.inTouch(model.summary(person.id)?.lastContact)).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).lineLimit(2)
             }.frame(maxWidth: .infinity, alignment: .leading)
             PersonMenu(person: person, sheet: $sheet)
         }
-        HStack(spacing: 8) {
-            Button("Message", systemImage: "bubble.left") { sheet = .message }.buttonStyle(.pill(.filled(hue), fills: true)).reachPopover(.message, person: person, sheet: $sheet)
-            Button("Call", systemImage: "phone") { sheet = .call }.buttonStyle(.pill(.tinted(hue), fills: true)).reachPopover(.call, person: person, sheet: $sheet)
+        if !person.hasDied {
+            HStack(spacing: 8) {
+                Button("Message", systemImage: "bubble.left") { sheet = .message }.buttonStyle(.pill(.filled(hue), fills: true)).reachPopover(.message, person: person, sheet: $sheet)
+                Button("Call", systemImage: "phone") { sheet = .call }.buttonStyle(.pill(.tinted(hue), fills: true)).reachPopover(.call, person: person, sheet: $sheet)
+            }
         }
         CirclePill(person: person, weight: .plain, fills: true)
     }
@@ -224,7 +226,7 @@ private struct PersonHeader: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(person.name).font(.system(size: Theme.fit(27, iPad: 25, mac: 23), weight: .bold)).tracking(-0.3).lineLimit(3).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                 if let about = person.about { Text(about).font(.system(size: Theme.text)).lineLimit(2) }
-                Text(open.map { model.phrases.reason($0, person) } ?? model.phrases.inTouch(model.summary(person.id)?.lastContact))
+                Text(open.map { model.phrases.reason($0, person) } ?? person.deathday.map(model.phrases.died) ?? model.phrases.inTouch(model.summary(person.id)?.lastContact))
                     .font(.system(size: Theme.text, weight: isWide || open != nil ? .semibold : .regular)).fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -232,12 +234,14 @@ private struct PersonHeader: View {
 
     @ViewBuilder private var buttons: some View {
         let callsFirst = open?.kind == .keepInTouch
-        if callsFirst { call(.filled(hue)) }
-        Button("Message", systemImage: "bubble.left") { sheet = .message }.buttonStyle(.pill(callsFirst ? .raised(hue) : .filled(hue), fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false).reachPopover(.message, person: person, sheet: $sheet)
-        if !callsFirst { call(.raised(hue)) }
+        if !person.hasDied {
+            if callsFirst { call(.filled(hue)) }
+            Button("Message", systemImage: "bubble.left") { sheet = .message }.buttonStyle(.pill(callsFirst ? .raised(hue) : .filled(hue), fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false).reachPopover(.message, person: person, sheet: $sheet)
+            if !callsFirst { call(.raised(hue)) }
+        }
         if let open {
             Button("Not today") { model.perform { try model.store.dismiss(open, until: model.tomorrow, at: model.now) } }.buttonStyle(.pill(.raised(hue), fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false)
-        } else if !isWide {
+        } else if !isWide || person.hasDied {
             Button("Note", systemImage: "pencil") { model.write(about: person.id) }.buttonStyle(.pill(.raised(hue), fills: true, padding: Self.padding))
         }
     }
@@ -752,12 +756,13 @@ private struct ReminderOptions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 10, mac: 8)) {
-            if person.birthday != nil {
+            if person.birthday != nil || person.hasDied {
+                let days = !person.hasDied ? "Birthday" : person.birthday == nil ? "Death day" : "Birthday and death day"
                 HStack(spacing: 12) {
-                    Text("Birthday").accessibilityHidden(true)
+                    Text(days).accessibilityHidden(true)
                     Spacer(minLength: 0)
                     // The iPhone shows a picker's label only inside a form.
-                    Picker("Before their birthday", selection: lead) {
+                    Picker("When to remind you: \(days)", selection: lead) {
                         Text("On the day").tag(0)
                         Text("1 day before").tag(1)
                         Text("3 days before").tag(3)
@@ -766,12 +771,14 @@ private struct ReminderOptions: View {
                     }.labelsHidden().fixedSize().padding(.trailing, AppModel.isMac ? 0 : -12)
                 }
             }
-            Toggle(isOn: reads) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Spot questions and plans")
-                    Text(readingStatus).font(.system(size: Theme.fit(13, iPad: 13, mac: 12))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }.disabled(OnDeviceModel.problem != nil && !person.readsMessages)
+            if !person.hasDied {
+                Toggle(isOn: reads) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Spot questions and plans")
+                        Text(readingStatus).font(.system(size: Theme.fit(13, iPad: 13, mac: 12))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.disabled(OnDeviceModel.problem != nil && !person.readsMessages)
+            }
         }
         .font(.system(size: Theme.text)).foregroundStyle(Theme.ink).tint(Theme.accent)
         #if os(macOS)

@@ -16,16 +16,20 @@ struct NudgeCard: View {
             if isTinted {
                 VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 10, mac: 8)) {
                     text
+                    OthersToWriteTo(nudge: nudge)
                     HStack(spacing: 8) {
                         Button(title, action: act).buttonStyle(.pill(.filled(hue), fills: true))
                         Button("Later", action: putOff).buttonStyle(.pill(.raised(hue), fills: true))
                     }
                 }.foregroundStyle(hue.ink).padding(Theme.fit(16, iPad: 14, mac: 12)).onCard(hue.tint, radius: Theme.innerRadius + 4)
             } else {
-                HStack(spacing: 8) {
-                    text.foregroundStyle(Theme.ink)
-                    Button(title, action: act).buttonStyle(.pill(.tinted(hue)))
-                    Button("Later", systemImage: "clock", action: putOff).labelStyle(.iconOnly).buttonStyle(.pill(.quiet, padding: Theme.fit(13, iPad: 11, mac: 7))).help("Later")
+                VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 10, mac: 8)) {
+                    HStack(spacing: 8) {
+                        text.foregroundStyle(Theme.ink)
+                        Button(title, action: act).buttonStyle(.pill(.tinted(hue)))
+                        Button("Later", systemImage: "clock", action: putOff).labelStyle(.iconOnly).buttonStyle(.pill(.quiet, padding: Theme.fit(13, iPad: 11, mac: 7))).help("Later")
+                    }
+                    OthersToWriteTo(nudge: nudge)
                 }.padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12).onCard()
             }
         }.contextMenu { Button("Dismiss", systemImage: "bell.slash") { model.perform { try model.store.dismiss(nudge, at: model.now) } } }
@@ -41,6 +45,31 @@ struct NudgeCard: View {
     private var title: String { nudge.action.title }
     private func putOff() { model.perform { try model.store.dismiss(nudge, until: model.tomorrow, at: model.now) } }
     private func act() { if let next = model.act(on: nudge) { sheet = next } }
+}
+
+/// The people who knew someone who died. Each opens their own page.
+struct OthersToWriteTo: View {
+    let nudge: Nudge
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        if !nudge.others.isEmpty {
+            Flow(spacing: 6) {
+                ForEach(nudge.others, id: \.self) { id in
+                    if let person = model.graph.person(id) {
+                        Button { navigator.open(.page(person.id)) } label: {
+                            HStack(spacing: 6) {
+                                Avatar(person, size: Theme.fit(26, iPad: 24, mac: 18))
+                                Text(person.firstName)
+                            }
+                        }
+                        .buttonStyle(.pill(.raised(Theme.hue(person.id)))).accessibilityLabel(person.name).accessibilityHint("Opens their page")
+                    }
+                }
+            }
+        }
+    }
 }
 
 extension Nudge.Action {
@@ -65,7 +94,7 @@ extension AppModel {
         case .write: return .message
         case .call: return .call
         case .addNote: write(about: nudge)
-        case .markDone: if let reminder = nudge.reminder { perform { try store.finish(reminder, at: now) } }
+        case .markDone: if let reminder = nudge.reminder { perform { try store.finish(reminder, at: now) } } else { dismiss(nudge) }
         }
         return nil
     }

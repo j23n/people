@@ -6,18 +6,21 @@ public struct ImportedContact: Sendable, Equatable {
     public var organisation: String?
     public var jobTitle: String?
     public var birthday: Birthday?
+    /// A date with a label such as ``deathLabel``. Contacts has no field for it.
+    public var deathday: Birthday?
     public var address: String?
     public var identities: [(identity: Identity, label: String?)]
     public var hasPhoto: Bool
     /// Only read for an import.
     public var photo: Data?
 
-    public init(name: String, organisation: String? = nil, jobTitle: String? = nil, birthday: Birthday? = nil, address: String? = nil, identities: [(identity: Identity, label: String?)],
+    public init(name: String, organisation: String? = nil, jobTitle: String? = nil, birthday: Birthday? = nil, deathday: Birthday? = nil, address: String? = nil, identities: [(identity: Identity, label: String?)],
                 hasPhoto: Bool = false, photo: Data? = nil) {
         self.name = name
         self.organisation = organisation
         self.jobTitle = jobTitle
         self.birthday = birthday
+        self.deathday = deathday
         self.address = address
         self.identities = identities
         self.hasPhoto = hasPhoto || photo != nil
@@ -25,8 +28,23 @@ public struct ImportedContact: Sendable, Equatable {
     }
 
     public static func == (a: Self, b: Self) -> Bool {
-        a.name == b.name && a.organisation == b.organisation && a.jobTitle == b.jobTitle && a.birthday == b.birthday && a.address == b.address && a.hasPhoto == b.hasPhoto && a.photo == b.photo
+        a.name == b.name && a.organisation == b.organisation && a.jobTitle == b.jobTitle && a.birthday == b.birthday && a.deathday == b.deathday && a.address == b.address && a.hasPhoto == b.hasPhoto && a.photo == b.photo
             && a.identities.elementsEqual(b.identities) { $0.identity == $1.identity && $0.label == $1.label }
+    }
+}
+
+extension ImportedContact {
+    /// What the app calls the date it puts on a contact.
+    public static let deathLabel = "Died"
+    private static let deathLabels: Set<String> = [
+        "died", "death", "death day", "deathday", "date of death", "day of death", "deceased", "passed away", "†",
+        "gestorben", "verstorben", "todestag", "todesdatum", "sterbetag", "sterbedatum",
+    ]
+
+    /// Whether a date with this label is the day someone died. People write
+    /// their own, in English or German.
+    public static func isDeath(label: String?) -> Bool {
+        label.map { deathLabels.contains($0.lowercased().trimmingCharacters(in: .whitespaces.union([":", "."]))) } ?? false
     }
 }
 
@@ -70,6 +88,7 @@ extension PeopleStore {
                     $0.set(Field.contacts(Field.organisation), contact.organisation)
                     $0.set(Field.contacts(Field.jobTitle), contact.jobTitle)
                     $0.set(Field.contacts(Field.birthday), contact.birthday?.text)
+                    $0.set(Field.contacts(Field.deathday), contact.deathday?.text)
                     $0.set(Field.contacts(Field.address), contact.address)
                     // Someone who takes it out later doesn't want another one.
                     if contact.hasPhoto { $0.set(Field.contacts(Field.hasPhoto), true) }

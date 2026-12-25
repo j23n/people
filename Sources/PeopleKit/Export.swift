@@ -19,6 +19,11 @@ public enum Export {
                 }
             }
             if let birthday = person.birthday { lines.append("BDAY:\(birthday.text)") }
+            // The way Apple Contacts writes a date with a label of its own.
+            if let day = person.deathday {
+                let noYear = 1604, date = Birthday(year: day.year ?? noYear, month: day.month, day: day.day).text
+                lines += ["item1.X-ABDATE\(day.year == nil ? ";X-APPLE-OMIT-YEAR=\(noYear)" : ""):\(date)", "item1.X-ABLabel:\(ImportedContact.deathLabel)"]
+            }
             if let address = person.address { lines.append("ADR:;;\(escape(address));;;;") }
             if !person.tags.isEmpty { lines.append("CATEGORIES:\(person.tags.map(escape).joined(separator: ","))") }
             let notes = [person.goodToKnow].compactMap { $0 } + (graph.notes[person.id] ?? []).sorted { $0.date < $1.date }.map(\.text)
@@ -49,7 +54,7 @@ public enum Export {
 
     private struct Document: Encodable {
         struct Person: Encodable {
-            var id: String, name: String, organisation: String?, jobTitle: String?, address: String?, birthday: String?, howMet: String?
+            var id: String, name: String, organisation: String?, jobTitle: String?, address: String?, birthday: String?, deathday: String?, howMet: String?
             var tags: [String], keepInTouchDays: Int?, circle: String?, goodToKnow: String?, identities: [String], notes: [Note], reminders: [Reminder]
         }
         struct Note: Encodable {
@@ -72,7 +77,7 @@ public enum Export {
         let people = graph.people.values.sorted { $0.id < $1.id }.map { person in
             Document.Person(
                 id: person.id.name, name: person.name, organisation: person.organisation, jobTitle: person.jobTitle, address: person.address,
-                birthday: person.birthday?.text, howMet: person.howMet, tags: person.tags, keepInTouchDays: person.intervalDays, circle: person.circle?.rawValue, goodToKnow: person.goodToKnow, identities: person.identities.map(\.key),
+                birthday: person.birthday?.text, deathday: person.deathday?.text, howMet: person.howMet, tags: person.tags, keepInTouchDays: person.intervalDays, circle: person.circle?.rawValue, goodToKnow: person.goodToKnow, identities: person.identities.map(\.key),
                 notes: (graph.notes[person.id] ?? []).sorted { $0.date < $1.date }.map { .init(date: $0.date, text: $0.text, channel: $0.channel?.rawValue, others: $0.others.isEmpty ? nil : $0.people.filter { $0 != person.id }.map(\.name)) },
                 reminders: (graph.reminders[person.id] ?? []).sorted { $0.date < $1.date }.map { .init(date: $0.date, title: $0.title, doneAt: $0.doneAt) }
             )
