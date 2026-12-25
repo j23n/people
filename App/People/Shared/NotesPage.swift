@@ -60,7 +60,7 @@ extension AppModel {
     func notes(matching words: String) -> [Note] {
         let words = words.split(separator: " ").map(String.init)
         return graph.allNotes.filter { note in
-            !note.text.isEmpty && words.allSatisfy { word in note.text.localizedStandardContains(word) || note.people.contains { graph.person($0)?.name.localizedStandardContains(word) == true } }
+            !note.text.isEmpty && words.allSatisfy { word in note.plain.localizedStandardContains(word) || note.people.contains { graph.person($0)?.name.localizedStandardContains(word) == true } }
         }
     }
 }
@@ -199,7 +199,7 @@ private struct NotesFeed: View {
                     Avatar(person, size: 40)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(person.name).font(.system(size: 15, weight: .bold))
-                        Text(note.text).font(.system(size: 16)).multilineTextAlignment(.leading)
+                        Text(model.coloured(note, without: person.id)).font(.system(size: 16)).multilineTextAlignment(.leading)
                         Text("Your note, \(model.phrases.long(note.date))").font(.system(size: 13))
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.foregroundStyle(hue.ink).padding(15).background(hue.tint, in: .rect(cornerRadius: 22)).contentShape(.rect)
@@ -213,7 +213,9 @@ private struct NotesFeed: View {
                 NoteFaces(note: note, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(NoteNames.text(note, model).fontWeight(.bold))\(Text(NoteNames.how(note)).foregroundStyle(Theme.muted))").font(.system(size: 15)).multilineTextAlignment(.leading)
-                    Text(filter.words.isEmpty ? model.coloured(note, without: note.people.count == 1 ? note.person : nil) : marked(note.text, filter.words)).font(.system(size: 16)).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
+                    Group {
+                        if filter.words.isEmpty { NoteBody(note: note, person: note.people.count == 1 ? note.person : nil) } else { Text(marked(note.plain, filter.words)).multilineTextAlignment(.leading) }
+                    }.font(.system(size: 16)).foregroundStyle(Theme.ink)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.contentShape(.rect)
         }.buttonStyle(.plain).noteMenu(note)
@@ -345,7 +347,7 @@ private struct NotesColumns: View {
                         Text(model.graph.names(of: note)).fontWeight(.semibold).foregroundStyle(Theme.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         Text(days <= 1 ? model.phrases.ago(note.date) : model.phrases.short(note.date)).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).fixedSize()
                     }
-                    Text(filter.words.isEmpty ? AttributedString(note.text) : marked(note.text, filter.words)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(filter.words.isEmpty ? AttributedString(note.plain) : marked(note.plain, filter.words)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
                 }.font(.system(size: Theme.text))
             }
             .padding(.horizontal, 8).padding(.vertical, Theme.fit(8, iPad: 8, mac: 6))

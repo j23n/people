@@ -34,7 +34,8 @@ struct NoteWriter: View {
                 Button("Save") { model.save(draft) }.buttonStyle(.pill()).disabled(!draft.isReady).keyboardShortcut(.return, modifiers: .command)
             }.padding(.bottom, Theme.fit(8, iPad: 8, mac: 8))
             header.padding(.bottom, Theme.fit(10, iPad: 10, mac: 8))
-            NoteText(draft: draft, prompt: prompt).focused($isWriting).frame(minHeight: 90, maxHeight: .infinity)
+            NoteField(draft: draft, prompt: prompt).focused($isWriting).frame(minHeight: 90, maxHeight: .infinity)
+            NoteBar(draft: draft).padding(.top, 6)
             ScrollView {
                 FoundInNote(draft: draft).padding(.top, 12).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foundHeight = $0 }
             }
@@ -71,7 +72,7 @@ struct NoteWriter: View {
     private var prompt: String { if case .none = draft.occasion { "Who did you see? What did they say?" } else { "What do you want to remember?" } }
 
     private func leave() {
-        let isChanged = draft.note.map { $0.text != draft.text } ?? !draft.isEmpty
+        let isChanged = !draft.added.isEmpty || draft.note.map { $0.text != draft.text } ?? !draft.isEmpty
         if isChanged { asksToDiscard = true } else { close() }
     }
 
@@ -116,61 +117,46 @@ struct NoteWriter: View {
     }
 }
 
-/// The field for a note's text. It reads along, and keeps what was written in
-/// case the app is stopped.
-struct NoteText: View {
-    @Bindable var draft: NoteDraft
-    let prompt: String
-    @Environment(AppModel.self) private var model
-
-    static let size: CGFloat = Theme.fit(19, iPad: 17, mac: 14)
-
-    var body: some View {
-        TextEditor(text: $draft.text).font(.system(size: Self.size)).lineSpacing(Theme.fit(4, iPad: 3, mac: 2)).scrollContentBackground(.hidden)
-            // Some Macs always show a scroll bar, also next to nothing.
-            .scrollIndicators(draft.text.isEmpty ? .never : .automatic)
-            .overlay(alignment: .topLeading) {
-                if draft.text.isEmpty {
-                    Text(prompt).font(.system(size: Self.size)).foregroundStyle(Theme.muted)
-                        // Where the editor starts its own text.
-                        .padding(.leading, 5).padding(.top, AppModel.isMac ? 0 : 8).allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
-            // The page's edge, not the editor's own.
-            .padding(.leading, -5)
-            .accessibilityLabel(prompt)
-            .onChange(of: draft.text, initial: true) { draft.read(with: model.noteReader) }
-            .task(id: draft.changedAt) {
-                try? await Task.sleep(for: .milliseconds(700))
-                if !Task.isCancelled { model.keepDrafts() }
-            }
-    }
-}
-
 /// What the app found in a note, and what it does with it.
 struct FoundInNote: View {
     @Bindable var draft: NoteDraft
     @Environment(AppModel.self) private var model
     @State private var isAdding = false
     @State private var isPickingDay = false
+    /// The reminder of your own that is being changed.
+    @State private var changed: NewReminder?
 
     var body: some View {
         let guests = draft.guests
         VStack(alignment: .leading, spacing: 0) {
             if case .call = draft.occasion, let person = model.graph.person(draft.pinned.first) { talkAgain(person) }
-            if guests.isEmpty { whoIsIt } else {
-                title("In this note")
+            if guests.isEmpty { whoIsIt } else { title("In this note") }
+            if !guests.isEmpty || !draft.added.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.fit(14, iPad: 11, mac: 9)) {
-                    people(guests)
-                    contact(guests)
+                    if !guests.isEmpty {
+                        people(guests)
+                        contact(guests)
+                    }
                     ForEach(draft.offers) { offer in
                         let isAdded = draft.reminders.contains(offer.id)
-                        row("calendar", offer.title, model.phrases.ahead(offer.date)) { toggle(isAdded, "Add") { draft.toggle(offer) } }
+                        row("calendar", offer.title, model.phrases.ahead(offer.date)) { toggle(isAdded, "Remind me") { draft.toggle(offer) } }
                     }
-                }.padding(.horizontal, 14).padding(.vertical, Theme.fit(14, iPad: 11, mac: 10)).background(Theme.quiet, in: .rect(cornerRadius: Theme.innerRadius + 4))
+                    ForEach(draft.added) { reminder in
+                        row("bell", words(of: reminder, guests), model.phrases.ahead(reminder.date)) { Button("Change") { changed = reminder }.buttonStyle(.pill(.quiet)) }
+                    }
+                }.padding(.top, guests.isEmpty ? Theme.fit(14, iPad: 11, mac: 9) : 0).padding(.horizontal, 14).padding(.vertical, Theme.fit(14, iPad: 11, mac: 10)).background(Theme.quiet, in: .rect(cornerRadius: Theme.innerRadius + 4))
             }
         }
         .sheet(isPresented: $isAdding) { PersonPicker(title: "Who") { draft.add($0) } }
+        .sheet(item: $changed) { reminder in
+            ReminderEditor(changing: reminder, about: guests.map(\.id)) { draft.change($0) } delete: { draft.drop(reminder) }
+        }
+    }
+
+    /// "Talk to Ines", or what it is about.
+    private func words(of reminder: NewReminder, _ guests: [NoteDraft.Guest]) -> String {
+        guard reminder.title.isEmpty else { return reminder.title }
+        return model.graph.person(reminder.person ?? guests.first?.id).map { "Talk to \($0.firstName)" } ?? "Reminder"
     }
 
     private func title(_ text: String) -> some View {
@@ -341,7 +327,8 @@ struct WriteBox: View {
                     Text(title).font(.system(size: Theme.sectionTitle, weight: .bold)).foregroundStyle(Theme.ink)
                 }
                 editor(draft)
-                if !draft.isEmpty || isCall(draft) { FoundInNote(draft: draft) }
+                NoteBar(draft: draft)
+                if !draft.isEmpty || !draft.added.isEmpty || isCall(draft) { FoundInNote(draft: draft) }
                 HStack(spacing: 8) {
                     Spacer()
                     Button(isCall(draft) ? "Skip" : "Cancel") {
@@ -354,7 +341,7 @@ struct WriteBox: View {
                     model.drafts[person.id] = NoteDraft(about: [person.id], on: model.now)
                     isWriting = true
                 } label: {
-                    Text("Write about \(person.firstName)").font(.system(size: NoteText.size)).foregroundStyle(Theme.muted)
+                    Text("Write about \(person.firstName)").font(.system(size: NoteField.size)).foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity, minHeight: Theme.fit(52, iPad: 44, mac: 40), alignment: .topLeading).contentShape(.rect)
                 }.buttonStyle(.plain)
             }
@@ -376,23 +363,8 @@ struct WriteBox: View {
 
     private func editor(_ draft: NoteDraft) -> some View {
         // The box grows with the text.
-        Text(draft.text + "\n ").font(.system(size: NoteText.size)).lineSpacing(Theme.fit(4, iPad: 3, mac: 2)).padding(.vertical, AppModel.isMac ? 0 : 8)
+        Text(NoteField.styled(draft.text) + "\n ").font(.system(size: NoteField.size)).lineSpacing(Theme.fit(4, iPad: 3, mac: 2)).padding(.vertical, AppModel.isMac ? 0 : 8)
             .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 260, alignment: .topLeading).fixedSize(horizontal: false, vertical: true).hidden()
-            .overlay { NoteText(draft: draft, prompt: "Write about \(person.firstName)").focused($isWriting) }
-    }
-}
-
-extension AppModel {
-    /// A note's text with the names of everyone it is about in their color.
-    func coloured(_ note: Note, without person: EntityID? = nil) -> AttributedString {
-        var result = AttributedString(note.text)
-        let people = Set(note.people)
-        guard people.count > 1 || person == nil, let mentions = noteReader?.read(note.text).mentions else { return result }
-        for mention in mentions {
-            guard let who = mention.people.first(where: people.contains), who != person, let range = Range(mention.range, in: result) else { continue }
-            result[range].foregroundColor = Theme.hue(who).ink
-            result[range].font = .system(size: Theme.text, weight: .semibold)
-        }
-        return result
+            .overlay { NoteField(draft: draft, prompt: "Write about \(person.firstName)").focused($isWriting) }
     }
 }

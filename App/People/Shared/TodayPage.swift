@@ -176,7 +176,7 @@ private struct TodayCard: View {
             Text(model.phrases.reason(nudge, person)).font(.system(size: 20, weight: .semibold)).tracking(-0.2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 4)
             if let last = model.summary(person.id)?.lastContact { lastTime(last) }
             if let known = person.goodToKnow { box("Good to know", known) }
-            if let note = model.graph.notes[person.id]?.filter({ !$0.text.isEmpty }).max(by: { $0.date < $1.date }) { box("Your note, \(model.phrases.long(note.date))", note.text) }
+            if let note = model.graph.notes[person.id]?.filter({ !$0.text.isEmpty }).max(by: { $0.date < $1.date }) { box("Your note, \(model.phrases.long(note.date))", note.plain) }
             Spacer(minLength: 8)
             if model.opened.flatMap({ model.graph.resolve($0.person) }) == person.id { ReachOutcome(person: person) }
             if pick.state == .open { actions } else { settled }

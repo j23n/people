@@ -31,7 +31,11 @@ final class NoteDraft: Identifiable {
 
     let id = UUID()
     private(set) var occasion: Occasion
+    /// As it is saved, with Markdown.
     var text: String { didSet { if text != oldValue { changedAt = Date() } } }
+    /// The same as the field shows it, and what is selected there.
+    var shown: AttributedString
+    var selection = AttributedTextSelection()
     var date: Date
     var talkAgain = TalkAgain.usual
     /// Whether the call counts as contact. It doesn't when nobody answered.
@@ -54,11 +58,13 @@ final class NoteDraft: Identifiable {
     private var chosenChannel: Channel??
     /// The days in the text that become reminders.
     private(set) var reminders: Set<String> = []
+    /// The reminders of your own.
+    private(set) var added: [NewReminder] = [] { didSet { changedAt = Date() } }
     /// When the text last changed.
     private(set) var changedAt = Date()
 
     init(_ occasion: Occasion = .none, about people: [EntityID] = [], on date: Date, text: String = "") {
-        (self.occasion, pinned, self.date, self.text) = (occasion, people, date, text)
+        (self.occasion, pinned, self.date, self.text, shown) = (occasion, people, date, text, NoteField.styled(text))
     }
 
     convenience init(editing note: Note) {
@@ -156,18 +162,24 @@ final class NoteDraft: Identifiable {
 
     func toggle(_ offer: Offer) { reminders.formSymmetricDifference([offer.id]) }
 
+    // MARK: Your own reminders
+
+    func add(_ reminder: NewReminder) { added.append(reminder) }
+    func change(_ reminder: NewReminder) { if let index = added.firstIndex(where: { $0.id == reminder.id }) { added[index] = reminder } }
+    func drop(_ reminder: NewReminder) { added.removeAll { $0.id == reminder.id } }
+
     // MARK: Saving
 
     /// Whether something would be lost without this note.
     var hasSomethingToKeep: Bool {
         if case .call = occasion { return true }
-        return !isEmpty
+        return !isEmpty || !added.isEmpty
     }
 
     /// After a call, there is something to save without a word.
     var isReady: Bool {
         if case .call = occasion { return true }
-        return !guests.isEmpty && (!isEmpty || channel != nil)
+        return !guests.isEmpty && (!isEmpty || channel != nil || !added.isEmpty)
     }
 }
 
@@ -234,9 +246,8 @@ extension AppModel {
                 }
                 for offer in draft.offers where draft.reminders.contains(offer.id) { try store.addReminder(offer.title, about: offer.person, on: Calendar.current.startOfDay(for: offer.date)) }
             }
-            if case .call = draft.occasion, let person = graph.person(draft.pinned.first), let day = talkAgain(draft, person) {
-                try store.addReminder("Talk to \(person.firstName)", about: person.id, on: day, source: Reminder.talk)
-            }
+            if !withoutText, let first = guests.first { for reminder in draft.added { try store.remind(of: reminder.person ?? first.id, reminder.title, on: reminder.date) } }
+            if case .call = draft.occasion, let person = graph.person(draft.pinned.first), let day = talkAgain(draft, person) { try store.remind(of: person.id, on: day) }
             forget(draft)
         }
     }
@@ -268,6 +279,8 @@ extension AppModel {
         var meeting: String?
         var date: Date
         var text: String
+        /// Nil in what earlier versions kept.
+        var reminders: [NewReminder]?
     }
 
     private static let keptDrafts = "drafts"
@@ -276,10 +289,10 @@ extension AppModel {
         let open = Array(drafts.values) + underneath + (writing.map { [$0] } ?? [])
         let kept = open.compactMap { draft -> KeptDraft? in
             switch draft.occasion {
-            case .none: draft.isEmpty ? nil : KeptDraft(people: draft.pinned, date: draft.date, text: draft.text)
-            case let .meeting(title): draft.isEmpty ? nil : KeptDraft(people: draft.pinned, meeting: title, date: draft.date, text: draft.text)
+            case .none: draft.hasSomethingToKeep ? KeptDraft(people: draft.pinned, date: draft.date, text: draft.text, reminders: draft.added) : nil
+            case let .meeting(title): draft.hasSomethingToKeep ? KeptDraft(people: draft.pinned, meeting: title, date: draft.date, text: draft.text, reminders: draft.added) : nil
             // It happened, whether something is written about it or not.
-            case let .call(channel): KeptDraft(people: draft.pinned, call: channel, date: draft.date, text: draft.text)
+            case let .call(channel): KeptDraft(people: draft.pinned, call: channel, date: draft.date, text: draft.text, reminders: draft.added)
             // The note itself is still there.
             case .editing: nil
             }
@@ -293,6 +306,7 @@ extension AppModel {
         for one in kept {
             let occasion: NoteDraft.Occasion = one.call.map { .call($0) } ?? one.meeting.map { .meeting($0) } ?? .none
             let draft = NoteDraft(occasion, about: one.people, on: one.date, text: one.text)
+            for reminder in one.reminders ?? [] { draft.add(reminder) }
             if Theme.isDense, let person = one.people.first, one.meeting == nil { drafts[person] = draft } else { open(draft) }
         }
     }

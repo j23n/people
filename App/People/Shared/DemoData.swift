@@ -66,7 +66,7 @@ enum DemoData {
 
     /// What is being written after a call.
     static let callNote = "The bakery has been open since September 4. Up at 3, and loves it.\n\nTwo people work there now. Wants us to come by in spring."
-    static let lunchNote = "Lunch with Ines. The contract is fine, except for the notice period. She asks them to change it.\n\nJonas gets the sea chart from both of us. Pick it up tomorrow at noon."
+    static let lunchNote = "Lunch with Ines. The contract is fine, **except for the notice period**. She asks them to change it.\n\nFor Jonas, from both of us:\n- the sea chart, pick it up tomorrow at noon\n- a frame"
 
     /// Most of these people, so that a few are missing in Contacts.
     private static func contacts() -> PretendContacts {
@@ -152,7 +152,7 @@ enum DemoData {
             try add(id, one.name, 120 + index, one.tags, one.circle) { $0.set(Field.howMet, one.from) }
             if let note = one.note { try store.addNote(note, about: id, on: now.addingTimeInterval(Double(-one.ago) * 86400), channel: one.ago < 20 ? .inPerson : nil) }
         }
-        try store.addNote("Looking for a new flat, ideally by the canal. Two viewings this week.", about: owen, on: date(2026, 11, 28, 15), channel: .inPerson)
+        try store.addNote("# New flat\n- ideally **by the canal**\n- a room for the bikes\n- two viewings this week", about: owen, on: date(2026, 11, 28, 15), channel: .inPerson)
         try store.addNote("Slipped on the way down and hurt his left knee. Cooked for all of us in the evening: no meat any more. Hanna and Mara were there too.", about: owen, also: [hanna: true, mara: true], on: date(2026, 9, 6, 18), channel: .inPerson)
         try store.addNote("Opens her bakery in September. Nervous about the early mornings.", about: elise, on: date(2026, 5, 12, 21))
         try store.addNote("Starts the new job in February. Wants a second opinion on the contract.", about: ines, on: date(2026, 11, 20, 19))
@@ -162,12 +162,13 @@ enum DemoData {
         try store.addNote("Prefers a call to an email.", about: samir, on: date(2026, 9, 18, 13))
         try store.addNote("Collects old sea charts. Found one for him at the market with Ines.", about: jonas, also: [ines: false], on: date(2026, 11, 7, 12))
         try store.addReminder("Send Samir’s number", about: priya, on: date(2026, 12, 22, 0))
-        try store.addNote("Wants to try the via ferrata in May. Ask about his knee first.", about: owen, on: date(2026, 12, 21, 20, 15))
+        try store.addNote("Wants to try the via ferrata in May. *Ask about his knee first.*", about: owen, on: date(2026, 12, 21, 20, 15))
         try store.edit(note) {
             $0.set(Field.person, hanna)
             $0.setText(Field.text, "Allergic to nuts.")
             $0.set(Field.date, date(2026, 10, 3))
         }
+        try store.remind(of: owen, "Ask how the viewings went", on: date(2027, 1, 8))
         try store.addReminder("Return Hanna’s book", about: hanna, on: date(2026, 12, 24, 0))
     }
 
