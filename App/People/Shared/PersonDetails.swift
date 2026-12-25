@@ -61,7 +61,7 @@ struct PersonDetails: View {
     private func account(_ identity: Identity, _ ways: [Reaching.Option]) -> some View {
         HStack(alignment: isInColumn ? .center : .firstTextBaseline, spacing: 0) {
             FactRow(label: person.labels[identity]?.capitalized ?? Self.label(identity), value: identity.kind == .linkedin ? identity.formatted : model.graph.name(of: identity),
-                    url: identity.kind == .linkedin ? Reaching.linkedInURL(identity) : nil)
+                    url: identity.kind == .linkedin ? Reaching.linkedInURL(identity) : nil, isOneLine: true)
             if !ways.isEmpty { WayIcons(name: person.name, ways: ways).padding(.leading, -16) }
             Menu {
                 Button("Belongs to someone else…", systemImage: "arrow.right") { moving = identity }

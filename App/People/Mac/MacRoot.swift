@@ -97,8 +97,8 @@ struct MacRoot: View {
     private func page(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(spacing: 0) {
             BackButton("Back") { navigator.back() }.keyboardShortcut("[").padding(.horizontal, Theme.margin).padding(.vertical, 6)
-                // The page's background reaches up to the window's edge.
-                .zIndex(1)
+                // The page reaches up to the window's edge when it's scrolled.
+                .background(Theme.page).zIndex(1)
             content()
         }.background(Theme.page)
     }

@@ -591,7 +591,7 @@ private struct MonthsInTouch: View {
                     .accessibilityElement(children: .ignore).accessibilityLabel("\(month.formatted(.dateTime.month(.wide))), \(days) day\(days == 1 ? "" : "s")")
                 }
             }.frame(minHeight: CGFloat(tallest) * (dot + 3) + 18, alignment: .bottom)
-            Text(amount).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.top, Theme.fit(8, iPad: 7, mac: 6))
+            Text(amount).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, Theme.fit(8, iPad: 7, mac: 6))
         }
         .task(id: Key(id: person.id, revision: model.revision)) {
             let store = model.store, now = model.now, id = person.id
