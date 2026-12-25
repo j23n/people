@@ -102,11 +102,11 @@ public enum Field {
     public static let metThrough = "metThrough"
     public static let intervalDays = "intervalDays"
     /// A ``SocialCircle``, or "none" once that was decided.
-    static let circle = "circle"
+    public static let circle = "circle"
     /// Whether someone is there for work, once that was said.
-    static let isWork = "isWork"
+    public static let isWork = "isWork"
     /// What to know about someone whatever happens next. Merges word by word.
-    static let goodToKnow = "goodToKnow"
+    public static let goodToKnow = "goodToKnow"
     public static let birthdayLeadDays = "birthdayLeadDays"
     public static let readsMessages = "readsMessages"
     public static let mergedInto = "mergedInto"

@@ -193,7 +193,7 @@ private struct NotesFeed: View {
             HStack(alignment: .top, spacing: 12) {
                 NoteFaces(note: note, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    (NoteNames.text(note, model).font(.system(size: 15, weight: .bold)) + Text(NoteNames.how(note)).font(.system(size: 15)).foregroundStyle(Theme.muted)).multilineTextAlignment(.leading)
+                    Text("\(NoteNames.text(note, model).fontWeight(.bold))\(Text(NoteNames.how(note)).foregroundStyle(Theme.muted))").font(.system(size: 15)).multilineTextAlignment(.leading)
                     Text(filter.words.isEmpty ? model.coloured(note, without: note.people.count == 1 ? note.person : nil) : marked(note.text, filter.words)).font(.system(size: 16)).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.contentShape(.rect)

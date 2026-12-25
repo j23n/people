@@ -53,7 +53,7 @@ struct PlacingPage: View {
             facts(placing)
             Spacer(minLength: 0)
             VStack(spacing: Theme.fit(8, iPad: 7, mac: 6)) {
-                CircleRows(selected: answers[person.id].map { .some($0) }, suggested: placing.suggestion) { circle in
+                CircleRows(selected: answers[person.id], suggested: placing.suggestion) { circle in
                     model.perform {
                         try model.store.setCircle(circle, of: person.id)
                         answers[person.id] = .some(circle)

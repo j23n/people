@@ -451,8 +451,9 @@ private struct TodayColumns: View {
 
     /// Whoever was picked, or else the next one to get in touch with.
     private func shown(_ daily: Daily) -> EntityID? {
-        model.graph.resolve(picked) ?? daily.current?.id ?? daily.seeing.lazy.compactMap(\.people.first).first ?? daily.next.first?.person
-            ?? daily.picks.first?.id ?? model.people.lazy.compactMap { if case let .person(id) = $0.id { id } else { nil } }.first
+        if let person = model.graph.resolve(picked) ?? daily.current?.id { return person }
+        if let person = daily.seeing.compactMap(\.people.first).first ?? daily.next.first?.person ?? daily.picks.first?.id { return person }
+        return model.people.lazy.compactMap { if case let .person(id) = $0.id { id } else { nil } }.first
     }
 
     private var header: some View {

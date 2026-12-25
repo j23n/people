@@ -72,7 +72,7 @@ struct PersonPage: View {
         // For Scripts/screenshots.sh.
         .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "end") ? .bottom : nil)
         #endif
-        .onGeometryChange(for: Bool.self) { $0.size.width >= Theme.fit(900, iPad: 700, mac: 640) } action: { isWide = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { isWide = $0 >= Theme.fit(900, iPad: 700, mac: 640) }
         .background(Theme.page)
         .colouredTop()
     }
