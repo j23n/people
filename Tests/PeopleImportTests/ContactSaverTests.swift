@@ -154,6 +154,20 @@ import Testing
         #expect(try store.graph().person(person)?.birthday == nil)
     }
 
+    @Test func aDeathDayGoesThereAndBack() throws {
+        let owen = entry("1", "Owen Achebe", mobile), day = Birthday(year: 2023, month: 12, day: 24)
+        let contacts = PretendContacts([owen]), saver = ContactSaver(store: store, access: contacts, folder: folder)
+        try store.importContacts([owen.contact])
+        let person = try #require(try store.graph().people.keys.first)
+        try store.setDetails([.deathday: day.text], of: person)
+        let report = try saver.save(items(contacts))
+        #expect(contacts.entries()[0].contact.deathday == day)
+        #expect(try items(contacts).isEmpty)
+        #expect(saver.undo(report.saved) == ContactSaver.Report())
+        #expect(contacts.entries() == [owen])
+        #expect(try store.graph().person(person)?.deathday == day)
+    }
+
     @Test func undoLeavesWhatChangedSince() throws {
         let owen = entry("1", "Owen Achebe", work), new = Identity(.email, "owen@new.example"), later = Identity(.email, "owen@later.example")
         let contacts = PretendContacts([owen]), saver = ContactSaver(store: store, access: contacts, folder: folder)

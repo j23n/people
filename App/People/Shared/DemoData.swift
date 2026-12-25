@@ -20,6 +20,8 @@ enum DemoData {
     static let samir = EntityID(.person, "samir-3000"), elise = EntityID(.person, "elise-9000"), jonas = EntityID(.person, "jonas-10")
     /// Only what has a random name can come back after it was deleted.
     static let note = EntityID(.note, "5d0a2c1e-7f43-4b7e-9a51-3c8e6f20b914")
+    /// Only there with `-remember YES`.
+    static let ida = EntityID(.person, "ida-30")
     static let otherHanna = EntityID(.person, "hanna-2")
 
     private static func phone(_ number: Int) -> Identity { Identity(.phone, "+12025550\(number)") }
@@ -134,6 +136,14 @@ enum DemoData {
             $0.setText(Field.goodToKnow, "Left the agency to open a bakery. Her sister Camille lives two streets away.")
         }
         try add(jonas, "Jonas Meier", 108, ["Old flat"], .inner, birthday: "1986-12-23")
+        if UserDefaults.standard.bool(forKey: "remember") {
+            try add(ida, "Ida Lindholm", 110, ["Neighbors"], .close, birthday: "1948-06-02") {
+                $0.set(Field.deathday, "2023-12-22")
+                $0.set(Field.howMet, "Lived next door")
+                $0.set(Field.metThrough, hanna)
+            }
+            try store.addNote("Taught me to bake her plum cake. The recipe is in the blue tin.", about: ida, also: [mara: true], on: date(2023, 9, 10), channel: .inPerson)
+        }
         let more: [(name: String, tags: [String], circle: SocialCircle?, from: String?, note: String?, ago: Int)] = [
             ("Lena Vogt", [], .inner, "Sister", "Mom’s 70th is on March 13. Lena books the place, I do the music.", 7),
             ("David Okoro", ["Hiking group"], .close, nil, "Half marathon in April. Said yes to training together on Thursdays.", 5),

@@ -38,13 +38,13 @@ struct ReminderEditor: View {
     var body: some View {
         FormSheet(title: heading, action: delete == nil ? "Add" : "Save", save: { save(reminder) }) {
             Section {
-                TextField("What about", text: $reminder.title, prompt: Text(person.map { "Talk to \($0.firstName)" } ?? "Talk to them"), axis: .vertical).labelsHidden()
+                TextField("What about", text: $reminder.title, prompt: Text(Reminder.untitled(about: person).title), axis: .vertical).labelsHidden()
                 if people.count > 1 {
                     Picker("About", selection: .init(get: { reminder.person ?? people.first }, set: { reminder.person = $0 })) {
                         ForEach(people.compactMap { model.graph.person($0) }) { Text($0.name).tag(EntityID?.some($0.id)) }
                     }
                 }
-            } footer: { if isEmpty { Text("Without words, it’s done once you have been in touch") } }
+            } footer: { if isEmpty, person?.hasDied != true { Text("Without words, it’s done once you have been in touch") } }
             Section {
                 Flow(spacing: 6) { ForEach(days, id: \.title) { day($0.title, $0.date) } }
                 DatePicker("Day", selection: $reminder.date, in: min(earliest ?? model.tomorrow, model.tomorrow)..., displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
@@ -82,8 +82,9 @@ extension AppModel {
 
     /// Someone's reminders that are still to be done, soonest first.
     func reminders(of person: EntityID) -> [Reminder] {
-        let last = summary(person)?.lastContact?.date
-        return (graph.reminders[person] ?? []).filter { $0.doneAt == nil && !$0.isSettled(by: last) }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+        guard let person = graph.person(person) else { return [] }
+        let last = summary(person.id)?.lastContact?.date
+        return (graph.reminders[person.id] ?? []).filter { $0.doneAt == nil && !$0.isSettled(for: person, by: last) }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 
     /// Those for a later day. The others are what to do now.

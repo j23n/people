@@ -18,33 +18,35 @@ public struct ContactDetails: Sendable, Equatable {
     /// Only phone numbers, email addresses and a LinkedIn profile.
     public var identities: [Identity]
     public var birthday: Birthday?
+    public var deathday: Birthday?
     public var address: String?
     public var photo: Photo?
     /// What replaces something, or takes it out.
     public var edits: [ContactEdit]
-    public var isEmpty: Bool { identities.isEmpty && birthday == nil && address == nil && photo == nil && edits.isEmpty }
+    public var isEmpty: Bool { identities.isEmpty && birthday == nil && deathday == nil && address == nil && photo == nil && edits.isEmpty }
     /// Whether it takes something out for good.
     public var takesOut: Bool { edits.contains(where: \.takesOut) }
     public var onlyTakesOut: Bool { !edits.isEmpty && edits.allSatisfy(\.takesOut) && self == ContactDetails(edits: edits) }
     /// Whether it has what makes a contact of its own worth having.
     public var reachesSomeone: Bool { identities.contains { [.phone, .email].contains($0.kind) } }
 
-    public init(identities: [Identity] = [], birthday: Birthday? = nil, address: String? = nil, photo: Photo? = nil, edits: [ContactEdit] = []) {
+    public init(identities: [Identity] = [], birthday: Birthday? = nil, deathday: Birthday? = nil, address: String? = nil, photo: Photo? = nil, edits: [ContactEdit] = []) {
         self.identities = identities
         self.birthday = birthday
+        self.deathday = deathday
         self.address = address
         self.photo = photo
         self.edits = edits
     }
 
-    /// What a contact lacks. A birthday, an address, a LinkedIn profile or a
-    /// photo that is already there stays, even when it is a different one,
-    /// unless it is what an edit replaces.
+    /// What a contact lacks. A birthday, a death day, an address, a
+    /// LinkedIn profile or a photo that is already there stays, even when it is
+    /// a different one, unless it is what an edit replaces.
     public func missing(from contacts: [ImportedContact]) -> ContactDetails {
         let there = Set(contacts.flatMap { $0.identities.map(\.identity) }), hasProfile = there.contains { $0.kind == .linkedin }
         let edits = edits.filter { contacts.contains(where: $0.applies) }
         return ContactDetails(
-            identities: identities.filter { new in !there.contains(new) && !edits.contains { if case .identity(_, new) = $0 { true } else { false } } && !(hasProfile && new.kind == .linkedin) }, birthday: contacts.contains { $0.birthday != nil } ? nil : birthday,
+            identities: identities.filter { new in !there.contains(new) && !edits.contains { if case .identity(_, new) = $0 { true } else { false } } && !(hasProfile && new.kind == .linkedin) }, birthday: contacts.contains { $0.birthday != nil } ? nil : birthday, deathday: contacts.contains { $0.deathday != nil } ? nil : deathday,
             address: contacts.contains { $0.address != nil } ? nil : address, photo: contacts.contains(where: \.hasPhoto) ? nil : photo, edits: edits
         )
     }
@@ -54,7 +56,7 @@ extension ContactDetails {
     /// Every detail that is different on the contact afterwards.
     var changed: [(detail: ContactEdit.Detail, old: String?, new: String?)] {
         edits.compactMap { if case let .detail(detail, old, new) = $0 { (detail, old, new) } else { nil } }
-            + [birthday.map { (.birthday, nil, $0.text) }, address.map { (.address, nil, $0) }].compactMap { $0 }
+            + [birthday.map { (.birthday, nil, $0.text) }, deathday.map { (.deathday, nil, $0.text) }, address.map { (.address, nil, $0) }].compactMap { $0 }
     }
 }
 
@@ -86,7 +88,7 @@ public struct ContactChange: Identifiable, Sendable, Equatable {
         guard case .existing = target else { return self }
         var change = self
         change.details = ContactDetails(
-            identities: details.identities.filter(added.identities.contains), birthday: added.birthday == nil ? nil : details.birthday, address: added.address == nil ? nil : details.address,
+            identities: details.identities.filter(added.identities.contains), birthday: added.birthday == nil ? nil : details.birthday, deathday: added.deathday == nil ? nil : details.deathday, address: added.address == nil ? nil : details.address,
             photo: added.photo == nil ? nil : details.photo, edits: details.edits.filter { edit in added.edits.contains(where: edit.hasSameResult) }
         )
         return change.details.isEmpty ? nil : change
@@ -181,7 +183,7 @@ public struct AddressBook: Sendable {
         let kept = person.current.filter(isWanted)
         var details = ContactDetails(
             identities: kept.filter { [.phone, .email].contains($0.kind) } + kept.filter { $0.kind == .linkedin }.prefix(1),
-            birthday: person.birthday, address: person.address, photo: person.hasContactPhoto ? nil : person.accountPhoto,
+            birthday: person.birthday, deathday: person.deathday, address: person.address, photo: person.hasContactPhoto ? nil : person.accountPhoto,
             edits: person.contactEdits.filter { if case let .identity(_, new?) = $0 { isWanted(new) } else { true } }
         )
         func change(_ details: ContactDetails, _ target: ContactChange.Target) -> ContactChange? {
@@ -260,7 +262,7 @@ extension PeopleStore {
             }
         }
         // What only was added is found without a note.
-        guard case let .some(new) = new, value != nil || ![.address, .birthday].contains(detail) else { return }
+        guard case let .some(new) = new, value != nil || !ContactEdit.Detail.additions.contains(detail) else { return }
         for member in members where detail.isSame(member[string: detail.rawValue], new) && member.fields[detail.rawValue] != nil {
             _ = try entities.edit(member.id) { $0.set(note, value ?? "") }
             return
@@ -288,7 +290,7 @@ extension PeopleStore {
             guard wasNew, try entities.record(person)?[flag: Field.fromContacts] == true else { return }
             _ = try entities.edit(person) { draft in
                 draft.set(Field.fromContacts, to: nil)
-                for field in [Field.name, Field.birthday, Field.address] { draft.set(Field.contacts(field), to: nil) }
+                for field in [Field.name, Field.birthday, Field.deathday, Field.address] { draft.set(Field.contacts(field), to: nil) }
             }
         }
     }

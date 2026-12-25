@@ -106,10 +106,11 @@ struct ReminderTests {
         #expect(try reminder().title == "Talk to Ines" && reminder().date == date(2027, 1, 12, 0))
         #expect(try due(date(2027, 1, 11)).isEmpty)
         #expect(try due(date(2027, 1, 12, 9)) == ["Talk to Ines"])
-        #expect(try !reminder().isSettled(by: now))
+        let person = try #require(try store.graph().person(ines))
+        #expect(try !reminder().isSettled(for: person, by: now))
         try store.addNote("Long call", about: ines, on: date(2027, 1, 10), channel: .phone)
         #expect(try due(date(2027, 1, 12, 9)).isEmpty)
-        #expect(try reminder().isSettled(by: date(2027, 1, 10)))
+        #expect(try reminder().isSettled(for: person, by: date(2027, 1, 10)))
     }
 
     @Test func withATitleItStaysUntilItIsDone() throws {
@@ -119,6 +120,15 @@ struct ReminderTests {
         #expect(try due(date(2027, 1, 12, 9)) == ["Ask about the contract"])
         try store.finish(id, at: date(2027, 1, 12, 9))
         #expect(try due(date(2027, 1, 12, 10)).isEmpty)
+    }
+
+    /// Nobody can talk to them, but a day to think of them still comes.
+    @Test func someoneWhoDied() throws {
+        try made(store.remind(of: ines, on: date(2027, 1, 12), calendar: berlin), now)
+        try store.edit(ines) { $0.set(Field.deathday, "2026-12-30") }
+        #expect(try due(date(2027, 1, 12, 9)).isEmpty)
+        try made(store.remind(of: ines, on: date(2027, 1, 14), calendar: berlin), now)
+        #expect(try due(date(2027, 1, 14, 9)) == ["Think of Ines"])
     }
 
     @Test func itCanChange() throws {

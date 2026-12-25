@@ -104,7 +104,7 @@ private struct ContactOffer: View {
     }
 
     private func what(_ details: ContactDetails) -> String {
-        if details.birthday == nil, details.address == nil, details.photo == nil, details.identities.count == 1 {
+        if details.birthday == nil, details.deathday == nil, details.address == nil, details.photo == nil, details.identities.count == 1 {
             return switch details.identities[0].kind { case .email: "this email"; case .linkedin: "this LinkedIn profile"; default: "this number" }
         }
         let text = model.phrases.details(details)

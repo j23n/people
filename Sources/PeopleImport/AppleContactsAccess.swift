@@ -74,7 +74,7 @@ public struct AppleContactsAccess: ContactsAccess {
             // Someone may have added to it, or Contacts may have linked it with
             // another one. Deleting it would take all of that along.
             guard Self.hasNothingElse(current, besides: saved.added), Matching.isSame(read.name, saved.name), Set(read.identities.map(\.identity)) == Set(saved.added.identities),
-                  read.birthday == saved.added.birthday, read.address == address else { throw SaveProblem.changed }
+                  read.birthday == saved.added.birthday, read.deathday == saved.added.deathday, read.address == address else { throw SaveProblem.changed }
             try save { $0.delete(current) }
             return
         }
@@ -83,6 +83,7 @@ public struct AppleContactsAccess: ContactsAccess {
         current.phoneNumbers.removeAll { Identity($0.value.stringValue, region: region).map(added.contains) ?? false }
         current.emailAddresses.removeAll { Identity($0.value as String, region: region).map(added.contains) ?? false }
         if let birthday = saved.added.birthday, read.birthday == birthday { current.birthday = nil }
+        if let deathday = saved.added.deathday, read.deathday == deathday { Self.setDeathday(nil, of: current) }
         for edit in saved.added.edits.reversed() { undo(edit, saved.originals[edit] ?? [], on: current) }
         if address != nil, read.address == address, current.postalAddresses.count == 1 { current.postalAddresses = [] }
         current.socialProfiles.removeAll { Reaching.linkedInProfile($0.value.urlString).map { added.contains(Identity(.linkedin, $0)) } ?? false }
@@ -106,7 +107,8 @@ public struct AppleContactsAccess: ContactsAccess {
             }
         }
         if details.photo != nil { contact.imageData = photo }
-        if let birthday = details.birthday { contact.birthday = DateComponents(year: birthday.year, month: birthday.month, day: birthday.day) }
+        if let birthday = details.birthday { contact.birthday = date(birthday) }
+        if let deathday = details.deathday { setDeathday(deathday, of: contact) }
         if let address = details.address {
             // The app keeps an address as one text, and taking it apart could lose some of it.
             let postal = CNMutablePostalAddress()
@@ -140,6 +142,10 @@ public struct AppleContactsAccess: ContactsAccess {
             guard let first = contact.postalAddresses.first else { return [] }
             contact.postalAddresses[0...0] = new.map { [CNLabeledValue(label: first.label, value: Self.address($0, insteadOf: first.value))] } ?? []
             return [.init(label: first.label, Self.parts(of: first.value))]
+        case let .detail(.deathday, _, new):
+            let place = contact.dates.firstIndex(where: Self.isDeath) ?? 0, label = contact.dates.first(where: Self.isDeath)?.label
+            Self.setDeathday(new.flatMap(Birthday.init), of: contact)
+            return [.init(label: label, place: place)]
         case let .detail(detail, _, new):
             Self.set(detail, new, of: contact)
             return []
@@ -179,6 +185,7 @@ public struct AppleContactsAccess: ContactsAccess {
             case .address:
                 guard let original = originals.first else { return }
                 contact.postalAddresses[0] = CNLabeledValue(label: original.label, value: Self.address(original.parts))
+            case .deathday: Self.setDeathday(old.flatMap(Birthday.init), of: contact, label: originals.first?.label, at: originals.first?.place)
             default: Self.set(detail, old, of: contact)
             }
         }
@@ -188,9 +195,20 @@ public struct AppleContactsAccess: ContactsAccess {
         switch detail {
         case .organisation: contact.organizationName = value ?? ""
         case .jobTitle: contact.jobTitle = value ?? ""
-        case .birthday: contact.birthday = value.flatMap(Birthday.init).map { DateComponents(year: $0.year, month: $0.month, day: $0.day) }
-        case .name, .address: break
+        case .birthday: contact.birthday = value.flatMap(Birthday.init).map(date)
+        case .name, .address, .deathday: break
         }
+    }
+
+    private static func date(_ day: Birthday) -> DateComponents { DateComponents(year: day.year, month: day.month, day: day.day) }
+    private static func isDeath(_ date: CNLabeledValue<NSDateComponents>) -> Bool { ImportedContact.isDeath(label: date.label) }
+
+    /// Changes the date that says when someone died, and leaves the others. It
+    /// keeps its label, and a new one gets `label` or the app's own.
+    private static func setDeathday(_ day: Birthday?, of contact: CNMutableContact, label: String? = nil, at place: Int? = nil) {
+        let old = contact.dates.firstIndex(where: isDeath), label = old.flatMap { contact.dates[$0].label } ?? label ?? ImportedContact.deathLabel
+        let new = day.map { CNLabeledValue(label: label, value: date($0) as NSDateComponents) }
+        if let old { contact.dates.replaceSubrange(old...old, with: new.map { [$0] } ?? []) } else if let new { contact.dates.insert(new, at: min(place ?? .max, contact.dates.count)) }
     }
 
     private func isSame(_ identity: Identity) -> (CNLabeledValue<CNPhoneNumber>) -> Bool { { Identity($0.value.stringValue, region: region) == identity } }
@@ -273,14 +291,14 @@ public struct AppleContactsAccess: ContactsAccess {
     }
 
     private static let otherKeys = [
-        CNContactImageDataKey, CNContactInstantMessageAddressesKey, CNContactRelationsKey, CNContactDatesKey, CNContactDepartmentNameKey,
+        CNContactImageDataKey, CNContactInstantMessageAddressesKey, CNContactRelationsKey, CNContactDepartmentNameKey,
     ]
 
     private static func hasPhoto(_ photo: Photo, _ contact: CNContact) -> Bool { contact.imageData.flatMap(PreparedPhoto.init).map { photo.looksLike($0) } ?? false }
 
     /// Whether there is nothing the app wouldn't have written.
     private static func hasNothingElse(_ contact: CNContact, besides added: ContactDetails) -> Bool {
-        (added.photo.map { hasPhoto($0, contact) } ?? !contact.imageDataAvailable) && contact.instantMessageAddresses.isEmpty && contact.contactRelations.isEmpty && contact.dates.isEmpty && contact.departmentName.isEmpty
+        (added.photo.map { hasPhoto($0, contact) } ?? !contact.imageDataAvailable) && contact.instantMessageAddresses.isEmpty && contact.contactRelations.isEmpty && contact.dates.count == (added.deathday == nil ? 0 : 1) && contact.departmentName.isEmpty
             && contact.organizationName.isEmpty && contact.jobTitle.isEmpty && contact.socialProfiles.count == added.identities.count { $0.kind == .linkedin } && contact.urlAddresses.isEmpty && contact.postalAddresses.count <= 1
     }
 

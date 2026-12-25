@@ -12,6 +12,12 @@ The Mac app reads Contacts, Messages, calls and calendar on that Mac, who wrote 
 
 A circle says how often you want to be in touch with someone: the inner circle every two weeks, close people every two months, and wider ones twice a year. People without a circle never come up on their own. Place people goes through everyone you have been in touch with, once, and suggests a circle for each. Someone's page can set another rhythm.
 
+### Birthdays and death days
+
+A birthday comes up on Today the day before, or as early as you choose under Reminders on someone's page.
+
+When someone has died, turn on Died under Edit details and choose the day. The app no longer reminds you to be in touch with them, and their page has no buttons to write or call. Instead, Today shows their birthday and their death day every year, with the people who knew them, so you can write to those. The app picks them from who you met through whom, your notes and your groups.
+
 ### Notes
 
 A note is one text field. Write what you want to remember, and the app finds the people and the days in it: "Lunch with Ines. Pick up the chart tomorrow at noon." It shows them below the text, with a reminder to add for each day. The bell sets one for any other day. Two people with the same name are a question, never a guess. A note can be about several people, and is on all of their pages.
@@ -96,8 +102,9 @@ Settings can turn photos off on a device. Then it shows none, and a Mac reads no
 
 When you say whose number or LinkedIn profile something is under To review, or add or change something about someone, the app asks whether to save it to Contacts too. Settings can make it always or never do that. Not in Contacts, on the same page, lists everything Contacts lacks, so you can save it in one go.
 
-- It adds new contacts, phone numbers, email addresses, home addresses, birthdays, LinkedIn profiles, and photos from Signal or LinkedIn. If a contact has another birthday, address, LinkedIn profile or photo, that one stays, unless you changed it here.
-- It changes a phone number, an email address, a name, a company, a job title, an address or a birthday that you changed here, and keeps its label. If the contact has something else by now, that stays.
+- It adds new contacts, phone numbers, email addresses, home addresses, birthdays, death days, LinkedIn profiles, and photos from Signal or LinkedIn. If a contact has another birthday, death day, address, LinkedIn profile or photo, that one stays, unless you changed it here.
+- It changes a phone number, an email address, a name, a company, a job title, an address, a birthday or a death day that you changed here, and keeps its label. If the contact has something else by now, that stays.
+- Contacts has no field for a death day, so it's a date with the label "Died". The app also reads one that you added there yourself, with a label such as "Died", "Death day" or "Todestag".
 - It takes out a detail you removed here, or a number or email address you unlinked, only after asking, also when Settings says Always. Not in Contacts never lists these.
 - What you changed here before the app could change Contacts isn't listed either, because the app can't tell which one is newer.
 - Undo takes back only what the app did, with the labels as they were. It won't delete a contact that has changed since.

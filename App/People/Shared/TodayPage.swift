@@ -174,9 +174,11 @@ private struct TodayCard: View {
                 }.contentShape(.rect)
             }.buttonStyle(.plain).accessibilityHint("Opens their page")
             Text(model.phrases.reason(nudge, person)).font(.system(size: 20, weight: .semibold)).tracking(-0.2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 4)
-            if let last = model.summary(person.id)?.lastContact { lastTime(last) }
+            let last = model.summary(person.id)?.lastContact
+            if let last { lastTime(last) }
             if let known = person.goodToKnow { box("Good to know", known) }
-            if let note = model.graph.notes[person.id]?.filter({ !$0.text.isEmpty }).max(by: { $0.date < $1.date }) { box("Your note, \(model.phrases.long(note.date))", note.plain) }
+            if let note = model.graph.notes[person.id]?.filter({ !$0.text.isEmpty }).max(by: { $0.date < $1.date }), note.plain != last?.headline { box("Your note, \(model.phrases.longDated(note.date))", note.plain) }
+            OthersToWriteTo(nudge: nudge, isOnColor: true)
             Spacer(minLength: 8)
             if model.opened.flatMap({ model.graph.resolve($0.person) }) == person.id { ReachOutcome(person: person) }
             if pick.state == .open { actions } else { settled }
@@ -190,7 +192,7 @@ private struct TodayCard: View {
 
     /// "Last call, May 12", and what it was, unless that says no more.
     @ViewBuilder private func lastTime(_ last: LastContact) -> some View {
-        let kind = TimelineEntry.Kind(last.channel), day = model.phrases.long(last.date)
+        let kind = TimelineEntry.Kind(last.channel), day = model.phrases.longDated(last.date)
         switch kind {
         case .call: box(nil, "Last call, \(day)")
         case .met, .note: box("You met, \(day)", last.headline)
@@ -220,6 +222,7 @@ private struct TodayCard: View {
             case .keepInTouch, .afterMeeting:
                 button("Call", "phone", isFirst: true) { sheet = .call }
                 button("Message", "bubble.left") { sheet = .message }
+            case .remembrance: button("Done", "checkmark", isFirst: true) { model.dismiss(nudge) }
             case .birthday, .replyOwed:
                 button("Message", "bubble.left", isFirst: true) { sheet = .message }
                 button("Call", "phone") { sheet = .call }

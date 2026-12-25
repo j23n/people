@@ -555,7 +555,8 @@ public final class PeopleStore: Sendable {
     public func remind(of person: EntityID, _ title: String = "", on day: Date, calendar: Calendar = .current) throws -> EntityID {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines), day = calendar.startOfDay(for: day)
         guard title.isEmpty else { return try addReminder(title, about: person, on: day) }
-        return try addReminder(Reminder.toTalk(to: try graph().person(person)), about: person, on: day, source: Reminder.talk)
+        let untitled = Reminder.untitled(about: try graph().person(person))
+        return try addReminder(untitled.title, about: person, on: day, source: untitled.source)
     }
 
     /// Changes what differs from `reminder`, which is how it was when editing
@@ -566,8 +567,9 @@ public final class PeopleStore: Sendable {
             _ = try entities.edit(reminder.id) {
                 if title.isEmpty {
                     if reminder.source == nil {
-                        $0.set(Field.title, Reminder.toTalk(to: graph.person(reminder.person)))
-                        $0.set(Field.source, Reminder.talk)
+                        let untitled = Reminder.untitled(about: graph.person(reminder.person))
+                        $0.set(Field.title, untitled.title)
+                        $0.set(Field.source, untitled.source)
                     }
                 } else if title != reminder.title {
                     $0.set(Field.title, title)

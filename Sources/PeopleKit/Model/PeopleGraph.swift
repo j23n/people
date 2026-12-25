@@ -1,6 +1,6 @@
 import Foundation
 
-/// A birthday, with or without the year.
+/// A birthday or a death day, with or without the year.
 public struct Birthday: Hashable, Sendable, Codable {
     public var year: Int?
     public var month: Int
@@ -45,13 +45,15 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var jobTitle: String?
     public var address: String?
     public var birthday: Birthday?
+    /// The day they died. Nobody is reminded to be in touch with them any more.
+    public var deathday: Birthday?
     public var howMet: String?
     public var metThrough: EntityID?
     /// The groups this person is in.
     public var tags: [String]
     /// How many days may pass without contact. Nil means no reminders.
     public var intervalDays: Int?
-    /// Nil without reminders.
+    /// Nil without reminders, but someone who died stays in theirs.
     public var circle: SocialCircle?
     /// Whether someone said which circle they are in, or that they are in none.
     public var isPlaced: Bool
@@ -87,6 +89,7 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var photo: Photo? { photos.first }
     /// The one to put on a contact that has none.
     public var accountPhoto: Photo? { photos.first { $0.source != .contacts } }
+    public var hasDied: Bool { deathday != nil }
     public var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
 
     public var initials: String {
@@ -139,13 +142,18 @@ public struct Reminder: Identifiable, Sendable, Hashable {
     /// The source of one that says when to talk again.
     public static let talk = "talk"
 
-    /// What such a one is called.
-    static func toTalk(to person: Person?) -> String { person.map { "Talk to \($0.firstName)" } ?? "Talk again" }
+    /// What one is about if the person didn't say, and its source.
+    public static func untitled(about person: Person?) -> (title: String, source: String?) {
+        guard let person else { return ("Talk again", talk) }
+        return person.hasDied ? ("Think of \(person.firstName)", nil) : ("Talk to \(person.firstName)", talk)
+    }
 
     /// One to talk again has done its job once you talked, unless that was
-    /// closer to when it was made.
-    public func isSettled(by lastContact: Date?) -> Bool {
-        guard source == Self.talk, let createdAt, let lastContact else { return false }
+    /// closer to when it was made. There is none with someone who died.
+    public func isSettled(for person: Person, by lastContact: Date?) -> Bool {
+        guard source == Self.talk else { return false }
+        guard !person.hasDied else { return true }
+        guard let createdAt, let lastContact else { return false }
         return lastContact >= createdAt.addingTimeInterval(date.timeIntervalSince(createdAt) / 2)
     }
 }
@@ -354,14 +362,15 @@ public struct PeopleGraph: Sendable {
         // The circle goes with the days, so both come from the same one.
         let placed = ordered.first { $0[int: Field.intervalDays] != nil }
         let days = placed?[int: Field.intervalDays].flatMap { $0 > 0 ? $0 : nil }
+        let deathday = first(Field.deathday).flatMap(Birthday.init)
         let good = ordered.compactMap { $0[string: Field.goodToKnow] }.joined(separator: "\n")
         return Person(
             id: id, members: ordered.map(\.id),
             name: first(Field.name) ?? organisation ?? sorted.first?.0.formatted ?? "No name",
             organisation: organisation, jobTitle: jobTitle, address: first(Field.address),
-            birthday: first(Field.birthday).flatMap(Birthday.init), howMet: first(Field.howMet),
+            birthday: first(Field.birthday).flatMap(Birthday.init), deathday: deathday, howMet: first(Field.howMet),
             metThrough: ordered.lazy.compactMap { $0[entity: Field.metThrough] }.first,
-            tags: tags, intervalDays: days,
+            tags: tags, intervalDays: deathday == nil ? days : nil,
             circle: days.map { placed?[string: Field.circle].flatMap(SocialCircle.init(rawValue:)) ?? .fitting(days: $0) },
             isPlaced: placed != nil || ordered.contains { $0[string: Field.circle] != nil },
             // Early versions had a group for each. Otherwise a company that

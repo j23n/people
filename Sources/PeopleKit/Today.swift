@@ -13,7 +13,7 @@ public struct UpcomingBirthday: Identifiable, Sendable, Hashable {
 public struct Agenda: Sendable, Equatable {
     /// From today on, for a week.
     public var events: [Event] = []
-    /// Everyone's, soonest first.
+    /// Everyone's who is alive, soonest first.
     public var birthdays: [UpcomingBirthday] = []
     /// Since yesterday morning.
     public var recent: [TimelineEntry] = []
@@ -30,7 +30,7 @@ extension PeopleStore {
         let contacts = lastContacts(graph, latest: try history.latestDirect(until: now), phrases: Phrases(now: now, calendar: calendar))
         var agenda = Agenda()
         agenda.events = events(try history.meetings(from: today, before: end), graph, contacts: contacts)
-        agenda.birthdays = graph.people.values.compactMap { person in
+        agenda.birthdays = graph.people.values.filter { !$0.hasDied }.compactMap { person in
             person.birthday.map { birthday in
                 let date = birthday.next(onOrAfter: now, calendar: calendar)
                 return UpcomingBirthday(person: person.id, name: person.name, date: date, age: birthday.year.map { calendar.component(.year, from: date) - $0 })

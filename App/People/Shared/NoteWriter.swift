@@ -155,8 +155,8 @@ struct FoundInNote: View {
 
     /// "Talk to Ines", or what it is about.
     private func words(of reminder: NewReminder, _ guests: [NoteDraft.Guest]) -> String {
-        guard reminder.title.isEmpty else { return reminder.title }
-        return model.graph.person(reminder.person ?? guests.first?.id).map { "Talk to \($0.firstName)" } ?? "Reminder"
+        let title = reminder.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? Reminder.untitled(about: model.graph.person(reminder.person ?? guests.first?.id)).title : title
     }
 
     private func title(_ text: String) -> some View {

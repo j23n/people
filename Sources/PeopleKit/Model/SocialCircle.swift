@@ -161,7 +161,7 @@ extension PeopleStore {
     /// The people you are in touch with most who nobody has put in a circle.
     public func toPlace(now: Date = Date(), calendar: Calendar = .current) throws -> [Placing] {
         let graph = try graph()
-        let open = graph.people.values.filter { !$0.isPlaced }
+        let open = graph.people.values.filter { !$0.isPlaced && !$0.hasDied }
         guard !open.isEmpty else { return [] }
         let days = try contactDays(graph, since: now.addingTimeInterval(-365 * 86400), now: now, calendar: calendar)
         let most = open.compactMap { person in days[person.id].map { (person: person, days: $0) } }.filter { $0.days.count >= Self.placingDays }

@@ -20,7 +20,7 @@ public struct Daily: Sendable, Equatable {
 
     /// At most ``limit``.
     public var picks: [Pick] = []
-    /// Reminders and birthdays that didn't fit and can't wait for a free day.
+    /// Reminders, birthdays and death days that didn't fit and can't wait for a free day.
     public var waiting: [Nudge] = []
     /// Today's events with people, without those that are over.
     public var seeing: [Event] = []
@@ -78,7 +78,7 @@ extension PeopleStore {
         daily.picks = picks.map { Daily.Pick(nudge: $0, state: state($0)) }
 
         let picked = Set(picks.map(\.person))
-        daily.waiting = timed.filter { !picked.contains($0.person) && ($0.reminder != nil || $0.kind == .birthday) && state($0) == .open }
+        daily.waiting = timed.filter { !picked.contains($0.person) && ($0.reminder != nil || $0.kind == .birthday || $0.kind == .remembrance) && state($0) == .open }
         daily.seeing = events.filter { $0.date < tomorrow && ($0.isAllDay || ($0.end ?? $0.date) > now) && !($0.people.isEmpty && $0.suggestions.isEmpty) }
         daily.missingNotes = current.nudges.filter { $0.kind == .afterMeeting }.sorted { ($0.date, $1.id) > ($1.date, $0.id) }
 
@@ -108,7 +108,7 @@ private extension Nudge.Kind {
     var weight: Int {
         switch self {
         case .promise: 0
-        case .birthday: 1
+        case .birthday, .remembrance: 1
         case .plan: 2
         case .replyOwed: 3
         case .keepInTouch: 4

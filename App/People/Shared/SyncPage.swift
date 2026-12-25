@@ -164,6 +164,7 @@ private struct SettledCard: View {
         case (_, Field.circle), (_, Field.intervalDays): "\(owner) circle"
         case (_, Field.goodToKnow): "What’s good to know about \(name)"
         case (_, Field.birthday): "\(owner) birthday"
+        case (_, Field.deathday): "\(owner) death day"
         case (_, Field.howMet): "How you met \(name)"
         default: "\(owner) details"
         }
