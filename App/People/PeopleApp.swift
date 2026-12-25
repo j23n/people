@@ -37,6 +37,7 @@ struct PeopleApp: App {
                 Button("Export All as JSON…") { if let model = launch.model { Exporting.save(.json, from: model) } }
             }
         }
+        Settings { SettingsWindow(launch: launch) }
         #endif
     }
 }
@@ -89,7 +90,7 @@ struct LaunchView<Content: View>: View {
             ContentUnavailableView {
                 Label("Sync can’t read its data", systemImage: "arrow.triangle.2.circlepath")
             } description: {
-                Text("Your people, notes and chats are still on this \(AppModel.device). If it was syncing, add it to your other devices again under Sync.")
+                Text("Your people, notes and chats are still on this \(AppModel.device). If it was syncing, add it to your other devices again in Settings, under Sync.")
             } actions: {
                 Button("Open People") { launch.open(withoutSyncCopy: true) }
                 Button("Try again") { launch.open() }

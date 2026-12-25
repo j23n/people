@@ -53,7 +53,7 @@ History belongs to a number, an address or an account, and its link says whose t
 
 ## Imported history
 
-One Mac imports. The first one does, and another takes over when you choose it under Sync or when the first one was removed.
+One Mac imports. The first one does, and another takes over when you choose it in Settings, under Sync, or when the first one was removed.
 
 It writes the history to packs of up to 4 MB, each with items of one month, newest first. A pack never changes. When one of its items does, the Mac writes the others to a new pack and deletes the old one. New messages travel in small packs, which become one once the month is over or has 30 of them.
 

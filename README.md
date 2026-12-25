@@ -42,6 +42,8 @@ Events are linked to the people invited. For the others, the app suggests people
 
 The app never writes a message for you. It opens the right place with only the recipient filled in.
 
+On the Mac, ⌘, opens Settings in a window of its own, with a tab for the accounts it reads and one for sync. The sidebar shows Accounts or Sync only while one of them needs you. On the iPhone, the gear on Today opens Settings, and on the iPad it's a tab.
+
 The icons open Messages, Signal, Phone, FaceTime, email or LinkedIn. A phone number doesn't tell whether someone has Signal or FaceTime, so those two appear once you have used them with that person.
 
 ## Build it
@@ -87,7 +89,7 @@ Sync goes through your own iCloud and needs a paid developer account. Let Xcode 
 Then:
 
 1. Run the app on the Mac, choose Get Started, allow Contacts and Calendar, then turn on Full Disk Access for it and reopen it.
-2. Open Sync, choose Turn On Sync, and save the recovery code on paper.
+2. Open Settings with ⌘, and choose Sync, then Turn On Sync, and save the recovery code on paper.
 3. On the Mac, choose Add a Device. Run the app on the iPhone or iPad, choose Join Another Device, scan the code, and check that both show the same number.
 
 To try sync without a paid account and without touching your own data, run `Scripts/try-sync.sh`. It opens a test version of the Mac app and one in an iPhone simulator, which exchange encrypted files through `/Users/Shared/PeopleSyncTest`. With `--ipad` it opens an iPad instead of the iPhone.
@@ -117,7 +119,7 @@ When you say whose number or LinkedIn profile something is under To review, or a
 
 ### Email
 
-Under Accounts, choose Add email and sign in with the IMAP server and a password. Gmail and iCloud need an app password. The server has to offer encrypted IMAP, usually on port 993. Encryption can stay on Automatic, or be set to SSL/TLS or STARTTLS.
+In the Mac app's Settings, under Accounts, choose Add email and sign in with the IMAP server and a password. Gmail and iCloud need an app password. The server has to offer encrypted IMAP, usually on port 993. Encryption can stay on Automatic, or be set to SSL/TLS or STARTTLS.
 
 For Proton Mail, use the server, port and password that Proton Mail Bridge shows. A server on the same Mac can make its own certificate. The app remembers it when you sign in and asks you to sign in again if it changes. Any other server needs a certificate that macOS trusts.
 
@@ -131,7 +133,7 @@ Signal has no official way for other apps to read messages. The app uses [signal
 brew install signal-cli
 ```
 
-1. Under Accounts, choose Connect and scan the code in Signal on your iPhone. New messages arrive from then on, and so do the calls people make to you.
+1. In the Mac app's Settings, under Accounts, choose Connect and scan the code in Signal on your iPhone. New messages arrive from then on, and so do the calls people make to you.
 2. For older messages and calls, open Signal on the Mac and go to Settings › Chats › Export chat history. Leave Include media off, then choose the exported folder in the app. The app deletes the export afterwards, because it isn't encrypted. Messages that are already here aren't added twice.
 
 - Disappearing and view-once messages are never saved. Messages that someone deletes for everyone disappear here too.
@@ -156,7 +158,7 @@ It downloads the signal-cli version that Homebrew has, applies [a small change](
 
 The app uses LinkedIn's official [data portability API](https://learn.microsoft.com/en-us/linkedin/dma/member-data-portability/member-data-portability-member), which hands you your own data. LinkedIn offers it only to members in the European Economic Area and Switzerland. Setting it up takes about ten minutes:
 
-1. Under Accounts, choose Connect and [create an app](https://www.linkedin.com/developers/apps/new) on LinkedIn. Any name and logo will do. As its LinkedIn Page, choose [Member Data Portability (Member) Default Company](https://www.linkedin.com/company/member-data-portability-member-default-company). A page of your own won't work.
+1. In the Mac app's Settings, under Accounts, choose Connect and [create an app](https://www.linkedin.com/developers/apps/new) on LinkedIn. Any name and logo will do. As its LinkedIn Page, choose [Member Data Portability (Member) Default Company](https://www.linkedin.com/company/member-data-portability-member-default-company). A page of your own won't work.
 2. On the app's Products tab, request access to Member Data Portability API (Member).
 3. [Create a token](https://www.linkedin.com/developers/tools/oauth) for the app with the scope `r_dma_portability_self_serve`, and paste it into People. If LinkedIn complains about a "state parameter", turn off your password manager's browser extension and try again.
 

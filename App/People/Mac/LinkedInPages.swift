@@ -3,7 +3,7 @@ import PeopleImport
 import PeopleKit
 import SwiftUI
 
-/// LinkedIn's place on the Accounts page.
+/// LinkedIn's place under Accounts.
 struct LinkedInSection: View {
     let open: (LinkedInPage.Place) -> Void
     @Environment(AppModel.self) private var model

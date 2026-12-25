@@ -27,7 +27,7 @@ struct AcknowledgmentsPage: View {
 
     var body: some View {
         if let opened { page(opened.name, back: "Acknowledgments") { self.opened = nil } content: { license(opened) } } else {
-            page("Acknowledgments", back: "Settings", action: back) {
+            page("Acknowledgments", back: SettingsPage.title, action: back) {
                 Card { ForEach(Self.packages, id: \.id) { package in LinkRow(title: package.name, value: package.detail) { opened = package } } }.padding(.top, 14)
             }
         }

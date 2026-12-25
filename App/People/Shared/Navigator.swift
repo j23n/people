@@ -18,7 +18,7 @@ enum Route: Hashable {
 @Observable
 final class Navigator {
     enum Place: Hashable {
-        case today, people, notes, review, accounts, sync, settings
+        case today, people, notes, review
         /// The people in one group.
         case group(String)
 

@@ -3,7 +3,7 @@ import PeopleImport
 import PeopleKit
 import SwiftUI
 
-/// Signal's place on the Accounts page.
+/// Signal's place under Accounts.
 struct SignalSection: View {
     let open: (SignalPage.Place) -> Void
     @Environment(AppModel.self) private var model
@@ -134,32 +134,39 @@ private struct LinkSignal: View {
     @State private var attempt = 0
 
     var body: some View {
-        HStack(alignment: .center, spacing: 44) {
-            Group {
-                if case let .waiting(code) = model.signal.linking {
-                    QRCode(content: code, label: "Code to scan with Signal")
-                } else if model.signal.linking == .starting {
-                    ProgressView()
-                } else {
-                    Image(systemName: model.signal.linking == .linked ? "checkmark" : "exclamationmark").font(.system(size: 64, weight: .semibold)).accessibilityHidden(true)
-                }
-            }
-            .frame(width: 240, height: 240)
-            .foregroundStyle(Theme.onWhite)
-            .padding(24).background(.white, in: .rect(cornerRadius: 20))
-            .environment(\.colorScheme, .light)
-            .padding(36)
-            .background(Hue.plum.tint, in: .rect(cornerRadius: 30))
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Link Signal").font(.system(size: 34, weight: .bold)).tracking(-0.3).accessibilityAddTraits(.isHeader)
-                NumberedStep(1, "Open Signal on your iPhone")
-                NumberedStep(2, "Go to Settings, then Linked devices")
-                NumberedStep(3, "Tap Link a new device and scan this code")
-                progress.padding(.top, 8)
+        VStack(alignment: .leading, spacing: 18) {
+            PageTitle(title: "Link Signal")
+            HStack(alignment: .center, spacing: 24) { code; steps }
+        }
+        .padding(.top, 20)
+        .task(id: attempt) { await model.signal.link() }
+    }
+
+    private var code: some View {
+        Group {
+            if case let .waiting(code) = model.signal.linking {
+                QRCode(content: code, label: "Code to scan with Signal")
+            } else if model.signal.linking == .starting {
+                ProgressView()
+            } else {
+                Image(systemName: model.signal.linking == .linked ? "checkmark" : "exclamationmark").font(.system(size: 64, weight: .semibold)).accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity).padding(.top, 40)
-        .task(id: attempt) { await model.signal.link() }
+        .frame(width: 200, height: 200)
+        .foregroundStyle(Theme.onWhite)
+        .padding(16).background(.white, in: .rect(cornerRadius: 14))
+        .environment(\.colorScheme, .light)
+        .padding(16)
+        .background(Hue.plum.tint, in: .rect(cornerRadius: 22))
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            NumberedStep(1, "Open Signal on your iPhone")
+            NumberedStep(2, "Go to Settings, then Linked devices")
+            NumberedStep(3, "Tap Link a new device and scan this code")
+            progress.padding(.top, 8)
+        }
     }
 
     @ViewBuilder private var progress: some View {
