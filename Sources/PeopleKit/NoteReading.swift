@@ -24,6 +24,9 @@ public struct NoteReading: Sendable, Equatable {
     public var days: [Day] = []
     /// How you were in touch, or nil if it doesn't say that you were.
     public var channel: Channel?
+    /// The same without a name, such as "Long walk by the canal". It may be
+    /// about anything, so it's only worth a question.
+    public var possibleChannel: Channel?
 
     public init() {}
 }
@@ -77,6 +80,7 @@ public struct NoteReader: Sendable {
             let isAhead = days.contains { $0.sentence == sentence } || indices.contains { Self.ahead.contains(words[$0].key) }
             // "Lunch with Ines" says how, and so does "met Ines".
             let how = indices.lazy.compactMap { Self.contact[words[$0].key] }.first
+            if !isAhead, reading.possibleChannel == nil { reading.possibleChannel = how }
             var there: Set<Int> = []
             var isWith = false
             for index in indices {

@@ -37,6 +37,14 @@ struct NoteReadingTests {
         #expect(reading.mentions.count(where: \.isThere) == count)
     }
 
+    /// Contact without a name may be about anything, so it's a question of its own.
+    @Test func contactWithoutANameIsOnlyPossible() throws {
+        let reading = try read("Long call about the flat.")
+        #expect(reading.channel == nil)
+        #expect(reading.possibleChannel == .phone)
+        #expect(try read("Should call about the flat").possibleChannel == nil)
+    }
+
     @Test(arguments: [
         ("Wants us to come by in spring.", "Wants us to come by: 2027-03-20"),
         ("Moves to Turku in 3 weeks", "Moves to Turku: 2027-01-12"),
