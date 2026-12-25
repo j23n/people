@@ -36,6 +36,8 @@ private struct SettingsTabs: View {
             Tab("Accounts", systemImage: "at", value: SettingsTab.accounts) { AccountsPage().frame(width: Self.width, height: 620) }
             Tab("Sync", systemImage: "arrow.triangle.2.circlepath", value: SettingsTab.sync) { SyncPage().frame(width: Self.width, height: 620) }
         }
+        // Otherwise the top turns white after a switch to another tab.
+        .toolbarBackground(Theme.page, for: .windowToolbar).toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .problemAlert($model.problem, isHere: model.problemIsInSettings)
         .onChange(of: isActive, initial: true) { model.isInSettings = isActive }
         .onDisappear { model.isInSettings = false }

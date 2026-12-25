@@ -138,7 +138,6 @@ private struct LinkSignal: View {
             PageTitle(title: "Link Signal")
             HStack(alignment: .center, spacing: 24) { code; steps }
         }
-        .padding(.top, 20)
         .task(id: attempt) { await model.signal.link() }
     }
 
@@ -218,7 +217,7 @@ private struct SignalHistory: View {
                 }
             }
         }
-        .frame(maxWidth: 600).frame(maxWidth: .infinity).padding(.top, 20)
+        .frame(maxWidth: 600).frame(maxWidth: .infinity)
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) { result in
             switch result {
             case let .success(folder): Task { await model.signal.addHistory(from: folder) }
@@ -279,7 +278,7 @@ private struct SignalTool: View {
                 if !isUpgrade, !model.signal.isInstalled { Text("Waiting for signal-cli…").foregroundStyle(Theme.muted) }
             }
         }
-        .frame(maxWidth: 600).frame(maxWidth: .infinity).padding(.top, 20)
+        .frame(maxWidth: 600).frame(maxWidth: .infinity)
         .task {
             // Notices when Homebrew is done.
             while !Task.isCancelled { model.signal.refresh(); try? await Task.sleep(for: .seconds(2)) }
