@@ -87,6 +87,17 @@ struct PeopleServiceTests {
         #expect(await service.joinQuestion() == .none)
     }
 
+    /// The first sync sends the whole library, and the person doesn't wait for it.
+    @Test func turningOnSyncReturnsBeforeAnythingIsSent() async throws {
+        let objects = MemoryObjects(), device = try TestDevice("Mac", objects, clock: TestClock())
+        try device.store.addPerson(named: "Owen Achebe")
+        try await PeopleService(sync: device.sync).start(savedCode: RecoveryCode(), besidesOthers: false)
+        #expect(await device.sync.phase == .on)
+        #expect(await objects.all.isEmpty)
+        try await device.sync.sync()
+        #expect(await !objects.all.isEmpty)
+    }
+
     @Test func theSizeCountsTheAppsOwnFiles() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "people-\(UUID().uuidString)"), files = FileManager.default
         try files.createDirectory(at: folder, withIntermediateDirectories: true)

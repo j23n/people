@@ -76,15 +76,17 @@ extension PeopleSync {
     // MARK: Setting up
 
     /// Turns sync on, as the first device. Call it only once the person saved
-    /// the code.
+    /// the code, and ``sync()`` right afterwards: that sends the whole library,
+    /// which may take minutes, and until then nothing is in the store.
     public func start(savedCode code: RecoveryCode, besidesOthers: Bool = false) async throws {
         try await handOver()
-        try await engine.start(savedCode: code, besidesOthers: besidesOthers)
+        try await engine.start(savedCode: code, besidesOthers: besidesOthers, syncs: false)
     }
 
     /// Sets sync up again with a new code, for when the old one is lost. The
     /// other devices stop syncing until they're added again, and everything
-    /// goes up once more. Call it only once the person saved the code.
+    /// goes up once more with the next ``sync()``. Call it only once the person
+    /// saved the code.
     ///
     /// When it throws, sync goes on as before, but some of the other devices
     /// may have been removed. It can be called again.
@@ -99,11 +101,7 @@ extension PeopleSync {
             do { try await engine.download(blob) } catch is SyncError {}
         }
         try await handOver()
-        let old = await thisDevice
-        do { try await engine.start(savedCode: code, besidesOthers: true) } catch {
-            // It's set up all the same when only its first sync failed.
-            guard await thisDevice != old else { throw error }
-        }
+        try await engine.start(savedCode: code, besidesOthers: true, syncs: false)
         try await acknowledgeCodeChange()
     }
 
