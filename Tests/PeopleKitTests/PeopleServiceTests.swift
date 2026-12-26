@@ -15,17 +15,52 @@ struct PeopleServiceTests {
         return SyncModel(sync, defaults: defaults)
     }
 
-    @Test func aBuildWithoutICloudOffersNothing() async throws {
-        let store = try makeStore(), folder = FileManager.default.temporaryDirectory.appending(path: "people-\(UUID().uuidString)")
+    /// A device of a build that may not use iCloud.
+    private func deviceWithoutCloud(_ name: String, in folder: URL) throws -> (store: PeopleStore, sync: PeopleSync) {
+        let suite = "PeopleServiceTests-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite)), secrets = MemorySecrets()
+        defaults.removePersistentDomain(forName: suite)
+        let store = try makeStore(), place = PeopleSync.Place.make(cloud: nil, reach: LocalFolderReach(), folder: folder.appending(path: "\(name)-service"), secrets: secrets, deviceName: name, defaults: defaults)
+        return (store, try PeopleSync(store: store, folder: folder.appending(path: name), place: place, secrets: secrets, deviceName: name, deviceKind: name.lowercased(), usesEnclave: false) { Date() })
+    }
+
+    @Test func aBuildWithoutICloudOffersTheOtherPlaces() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "people-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        try store.addPerson(named: "Owen Achebe")
-        let sync = try PeopleSync(store: store, folder: folder, place: .nowhere, secrets: MemorySecrets(), deviceName: "Mac", deviceKind: "mac", usesEnclave: false) { Date() }
-        let model = try model(sync)
+        let mac = try deviceWithoutCloud("Mac", in: folder), service = PeopleService(sync: mac.sync), model = try model(mac.sync)
+        try mac.store.addPerson(named: "Owen Achebe")
         await model.start()
         #expect(model.hasStarted)
         #expect(!model.isOn)
-        #expect(!model.offersSync)
+        #expect(await !service.hasStore)
+        #expect(model.offersSync)
         #expect(model.badge == 0)
+        let places = try #require(await service.places)
+        #expect(!places.hasCloud)
+        // Google Drive and OneDrive come once the app has its IDs.
+        #expect(places.services?.available == [.nextcloud])
+    }
+
+    @Test func aPickedFolderSyncsTwoDevices() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "people-\(UUID().uuidString)"), picked = folder.appending(path: "Shared")
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mac = try deviceWithoutCloud("Mac", in: folder), iphone = try deviceWithoutCloud("iPhone", in: folder), code = RecoveryCode()
+        try mac.store.addPerson(named: "Owen Achebe")
+        let first = PeopleService(sync: mac.sync), folderOfMac = try #require(await first.places)
+        try folderOfMac.tryFolder(picked)
+        try folderOfMac.makeFolder()
+        try await first.start(savedCode: code, besidesOthers: false)
+        folderOfMac.keep()
+        try await mac.sync.syncWithFiles()
+
+        let second = PeopleService(sync: iphone.sync), folderOfIPhone = try #require(await second.places)
+        try folderOfIPhone.tryFolder(picked)
+        #expect(try await second.vaultExists())
+        _ = try await second.recover(with: code, keeping: Set(first.devices().map(\.id)), keepingEdits: true, side: nil, acceptingLosses: false)
+        folderOfIPhone.keep()
+        // Every version of the app looks for this name.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: picked.path) == ["People Sync"])
+        #expect(try iphone.store.people(now: Date()).map(\.name) == ["Owen Achebe"])
     }
 
     @Test func syncIsOfferedOnceThereIsSomethingToLose() async throws {
@@ -37,11 +72,12 @@ struct PeopleServiceTests {
         let id = try device.store.addPerson(named: "Owen Achebe")
         await model.sync()
         #expect(model.offersSync)
-        #expect(await service.contents() == SyncContents("1 person"))
-        #expect(await service.joinQuestion() == .addOrRemove(SyncContents("1 person")))
+        #expect(await service.contents()?.text == "1 person")
+        guard case let .addOrRemove(contents) = await service.joinQuestion() else { Issue.record("no question"); return }
+        #expect(contents.text == "1 person")
         try device.store.addPerson(named: "Hanna Virtanen")
         try device.store.addNote("Moving to Turku in spring.", about: id, on: clock.now)
-        #expect(await service.contents() == SyncContents("2 people and 1 note"))
+        #expect(await service.contents()?.text == "2 people and 1 note")
 
         try await service.start(savedCode: RecoveryCode(), besidesOthers: false)
         await model.sync()
@@ -68,6 +104,9 @@ struct PeopleServiceTests {
             try Data(count: 1000).write(to: folder.appending(path: "\(name)/copy"))
         }
         #expect(await service.ownStorage()[1].bytes == 2000)
+        // They never leave the device.
+        let synced = await service.localSize().database + own[0].bytes
+        #expect(await service.contents()?.bytes == synced)
     }
 
     @Test func anEmptyDeviceFindsTheLibrary() async throws {
