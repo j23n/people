@@ -56,6 +56,7 @@ screens=(
   "sync-turned-off|-picture turned-off"
   "sync-recover|-picture recover-removing"
   "sync-offer|-picture offer"
+  "sync-broken|-picture broken-sync"
   "sync-no-cloud|-picture no-cloud"
   "welcome|-picture welcome"
   "welcome-found|-picture welcome-found"

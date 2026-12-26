@@ -43,6 +43,7 @@ public typealias SyncView = SyncKitUI.SyncView
 public typealias SyncWelcomeView = SyncKitUI.SyncWelcomeView
 public typealias SyncOfferView = SyncKitUI.SyncOfferView
 public typealias SyncProgressView = SyncKitUI.SyncProgressView
+public typealias SyncOpeningFailureView = SyncKitUI.SyncOpeningFailureView
 #if DEBUG
 public typealias SyncPicture = SyncKitUI.SyncPicture
 #endif
