@@ -34,7 +34,7 @@ struct PeopleServiceTests {
         #expect(await !service.hasStore)
         #expect(model.offersSync)
         #expect(model.badge == 0)
-        let places = try #require(await service.places)
+        let places = try #require(service.places)
         #expect(!places.hasCloud)
         // Google Drive and OneDrive come once the app has its IDs.
         #expect(places.services?.available == [.nextcloud])
@@ -46,14 +46,14 @@ struct PeopleServiceTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let mac = try deviceWithoutCloud("Mac", in: folder), iphone = try deviceWithoutCloud("iPhone", in: folder), code = RecoveryCode()
         try mac.store.addPerson(named: "Owen Achebe")
-        let first = PeopleService(sync: mac.sync), folderOfMac = try #require(await first.places)
+        let first = PeopleService(sync: mac.sync), folderOfMac = try #require(first.places)
         try folderOfMac.tryFolder(picked)
         try folderOfMac.makeFolder()
         try await first.start(savedCode: code, besidesOthers: false)
         folderOfMac.keep()
         try await mac.sync.syncWithFiles()
 
-        let second = PeopleService(sync: iphone.sync), folderOfIPhone = try #require(await second.places)
+        let second = PeopleService(sync: iphone.sync), folderOfIPhone = try #require(second.places)
         try folderOfIPhone.tryFolder(picked)
         #expect(try await second.vaultExists())
         _ = try await second.recover(with: code, keeping: Set(first.devices().map(\.id)), keepingEdits: true, side: nil, acceptingLosses: false)
