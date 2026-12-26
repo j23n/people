@@ -2,7 +2,7 @@
 # Run `xcodegen` after pulling or changing it.
 name: People
 options:
-  minimumXcodeGenVersion: 2.43.0
+  minimumXcodeGenVersion: 2.45.1
   createIntermediateGroups: true
   deploymentTarget:
     iOS: "26.0"
