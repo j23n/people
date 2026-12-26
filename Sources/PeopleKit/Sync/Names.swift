@@ -19,6 +19,7 @@ public typealias CloudKitObjectStore = SyncKit.CloudKitObjectStore
 public typealias SyncModel = SyncKitUI.SyncModel
 public typealias SyncText = SyncKitUI.SyncText
 public typealias SyncAppInfo = SyncKitUI.SyncAppInfo
+public typealias SyncSummary = SyncKitUI.SyncSummary
 
 #if canImport(Security)
 public typealias KeychainSecretStore = SyncKit.KeychainSecretStore
@@ -43,6 +44,7 @@ public typealias SyncView = SyncKitUI.SyncView
 public typealias SyncWelcomeView = SyncKitUI.SyncWelcomeView
 public typealias SyncOfferView = SyncKitUI.SyncOfferView
 public typealias SyncProgressView = SyncKitUI.SyncProgressView
+public typealias SyncStatusRow = SyncKitUI.SyncStatusRow
 public typealias SyncOpeningFailureView = SyncKitUI.SyncOpeningFailureView
 #if DEBUG
 public typealias SyncPicture = SyncKitUI.SyncPicture

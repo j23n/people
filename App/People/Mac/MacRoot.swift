@@ -37,7 +37,7 @@ struct MacRoot: View {
                 Section {
                     label("To review", "exclamationmark.circle", .review, badge: model.toReview)
                     settings("Accounts", "at", .accounts, badge: model.accountsNeedingYou)
-                    settings("Sync", "arrow.triangle.2.circlepath", .sync, badge: model.syncDecisions)
+                    SettingsButton(tab: .sync) { SyncStatusRow(model: model.syncModel) }.buttonStyle(.plain)
                 }
             }
             .tint(Theme.selection)

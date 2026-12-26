@@ -34,7 +34,7 @@ private struct SettingsTabs: View {
         TabView(selection: $model.settingsTab) {
             Tab("General", systemImage: "gearshape", value: SettingsTab.general) { SettingsPage().frame(width: Self.width, height: 440) }
             Tab("Accounts", systemImage: "at", value: SettingsTab.accounts) { AccountsPage().frame(width: Self.width, height: 620) }
-            Tab("Sync", systemImage: "arrow.triangle.2.circlepath", value: SettingsTab.sync) { SyncPage().frame(width: Self.width, height: 620) }
+            Tab("Sync", systemImage: SyncSummary.pageSymbol, value: SettingsTab.sync) { SyncPage().frame(width: Self.width, height: 620) }
         }
         // Otherwise the top turns white after a switch to another tab.
         .toolbarBackground(Theme.page, for: .windowToolbar).toolbarBackgroundVisibility(.visible, for: .windowToolbar)
