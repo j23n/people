@@ -242,6 +242,7 @@ enum DemoData {
     /// Adds the other device, and has both edit what neither knew about.
     private static func disagree(_ here: PeopleStore, _ mine: PeopleSync, _ other: PeopleStore, _ others: PeopleSync) async throws {
         try await mine.start(savedCode: RecoveryCode())
+        try await mine.sync()
         let code = PairingCode(app: PeopleSync.app.id), offered = date(2026, 12, 22, 10, 2)
         try await others.requestToJoin(with: code, keepingWhatIsHere: false)
         _ = try await others.continueJoining(with: code)

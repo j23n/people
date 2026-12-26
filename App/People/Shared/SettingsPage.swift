@@ -37,7 +37,7 @@ struct SettingsPage: View {
                     PageTitle(title: "Settings")
                     if !Theme.isDense { Button("Done") { model.showsSettings = false }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.accent).frame(minHeight: 44).contentShape(.rect) }
                 }
-                Card { LinkRow(title: "Sync", value: model.syncSummary) { place = .sync } }.padding(.top, 14)
+                Card { SyncLinkRow { place = .sync } }.padding(.top, 14)
                 #endif
                 ContactsSection { place = .missing }
                 PhotosSection()
@@ -60,6 +60,23 @@ struct SettingsPage: View {
         .task { await model.contacts.refresh() }
     }
 }
+
+#if os(iOS)
+/// How sync is, and the way to its page. On the Mac, the sidebar has it.
+private struct SyncLinkRow: View {
+    let action: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                SyncStatusRow(model: model.syncModel).foregroundStyle(Theme.ink)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+            }.padding(.horizontal, 16).padding(.vertical, Theme.row(12)).contentShape(.rect)
+        }.buttonStyle(.plain)
+    }
+}
+#endif
 
 private struct ContactsSection: View {
     let showMissing: () -> Void

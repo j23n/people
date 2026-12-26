@@ -11,7 +11,7 @@ struct PeopleService: SyncService {
 
     var engine: SyncEngine { sync.engine }
     var cloud: CloudKitObjectStore? { sync.place.cloud }
-    var hasStore: Bool { sync.place.isSomewhere }
+    var places: SyncPlaceStore? { sync.place.places }
 
     // MARK: The library
 
@@ -20,7 +20,15 @@ struct PeopleService: SyncService {
         let people = graph.people.count, notes = graph.notes.values.reduce(0) { $0 + $1.count }
         let parts = [people > 0 ? "\(people.formatted()) \(people == 1 ? "person" : "people")" : nil, notes > 0 ? "\(notes.formatted()) note\(notes == 1 ? "" : "s")" : nil]
         guard people + notes > 0 else { return nil }
-        return SyncContents(parts.compactMap { $0 }.joined(separator: " and "))
+        return SyncContents(parts.compactMap { $0 }.joined(separator: " and "), bytes: await bytesToSync())
+    }
+
+    /// About how much room the library needs where it syncs: SyncKit's database
+    /// has the people and notes, and the app's own has the history and the
+    /// photos. SyncKit's files are those two again, and the older copies never
+    /// leave the device.
+    private func bytesToSync() async -> Int64 {
+        await SyncStoragePart("", files: sync.store.files).bytes + engine.localSize().database
     }
 
     /// The app's own database has everything that the screens show, so most of
@@ -79,16 +87,6 @@ struct PeopleService: SyncService {
     func returned() async throws -> Set<SyncKit.EntityID> { [] }
 }
 
-/// The store of a build that may not use iCloud.
-struct NoObjectStore: ObjectStore {
-    private var missing: ObjectStoreError { .unavailable("This copy of People can’t use iCloud") }
-
-    func list(_ prefix: String) async throws -> [String] { throw missing }
-    func get(_ name: String) async throws -> Data { throw missing }
-    func create(_ name: String, _ data: Data) async throws { throw missing }
-    func delete(_ name: String) async throws { throw missing }
-}
-
 extension SyncAppInfo {
     /// What the shared screens say about People.
     public static let people = SyncAppInfo(
@@ -111,21 +109,42 @@ extension SyncModel {
 extension PeopleSync {
     /// Where a device's encrypted data goes.
     public enum Place: Sendable {
-        case iCloud(CloudKitObjectStore)
+        /// iCloud, a folder or an account, as the person chose. `cloud` is nil
+        /// in a build that may not use iCloud.
+        case chosen(SyncPlaceStore, cloud: CloudKitObjectStore?)
         /// Another store, for tests and for trying sync on one Mac.
         case other(any ObjectStore)
-        /// This build may not use iCloud.
-        case nowhere
 
         var objects: any ObjectStore {
             switch self {
-            case let .iCloud(cloud): cloud
+            case let .chosen(places, _): places
             case let .other(objects): objects
-            case .nowhere: NoObjectStore()
             }
         }
 
-        public var cloud: CloudKitObjectStore? { if case let .iCloud(cloud) = self { cloud } else { nil } }
-        var isSomewhere: Bool { if case .nowhere = self { false } else { true } }
+        public var cloud: CloudKitObjectStore? { if case let .chosen(_, cloud) = self { cloud } else { nil } }
+        var places: SyncPlaceStore? { if case let .chosen(places, _) = self { places } else { nil } }
+
+        /// The app's own folder in the one that the person picks, and in their
+        /// account. Every device looks for this name, so it never changes.
+        static let folderName = "People Sync"
+
+        /// - Parameters:
+        ///   - folder: keeps the list of an account's files, apart from
+        ///     SyncKit's folder.
+        ///   - defaults: keeps which place it is.
+        static func make(cloud: CloudKitObjectStore?, reach: any FolderReach, folder: URL, secrets: any SecretStore, deviceName: String, defaults: UserDefaults) -> Place {
+            // Google and Microsoft give each app an ID. Without it, a service
+            // isn't offered.
+            let services = SyncServices(googleClientID: nil, microsoftClientID: nil, microsoftRedirect: nil, folder: folder, secrets: secrets, deviceName: "People (\(deviceName))")
+            return .chosen(SyncPlaceStore(cloud: cloud, folderName: folderName, reach: reach, services: services, defaults: defaults), cloud: cloud)
+        }
+
+        #if canImport(Darwin)
+        /// The same, with folders from the system's picker.
+        public static func make(cloud: CloudKitObjectStore?, folder: URL, secrets: any SecretStore, deviceName: String, defaults: UserDefaults) -> Place {
+            make(cloud: cloud, reach: PickedFolderReach(), folder: folder, secrets: secrets, deviceName: deviceName, defaults: defaults)
+        }
+        #endif
     }
 }

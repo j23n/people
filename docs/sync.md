@@ -1,6 +1,6 @@
 # Sync and encryption
 
-Every device has a full copy and works offline. iCloud holds only encrypted objects with random names. [SyncKit](https://github.com/j23n/synckit) does the sync and all of the encryption: its [FORMAT.md](https://github.com/j23n/synckit/blob/main/docs/FORMAT.md) says what is in iCloud, who can learn what, and how devices are added and removed. This page says what People puts into it.
+Every device has a full copy and works offline. The place it syncs through, such as iCloud, holds only encrypted objects with random names. [SyncKit](https://github.com/j23n/synckit) does the sync and all of the encryption: its [FORMAT.md](https://github.com/j23n/synckit/blob/main/docs/FORMAT.md) says what is in there, who can learn what, and how devices are added and removed. This page says what People puts into it.
 
 Nobody has reviewed the design from outside yet. Someone should before anyone but its author trusts it.
 
@@ -70,14 +70,23 @@ SyncKit has them, in its library `SyncKitUI`, and its [README](https://github.co
 - The first launch's screen comes only on a device without people, notes and history. The Mac starts importing after it.
 - `SyncPage` adds what the devices disagree about, which Mac imports, and what was merged this week.
 - What was deleted on one device and edited on another is a conflict of the app's own, not a card. The answer is an edit, so it counts on every device. The app never calls SyncKit's `keep(_:)`, which would answer for the person.
-- The page says how much room the app takes on the device. Next to SyncKit's folder, that counts the app's own database, with the history and the photos, and the older copies that stay beside it.
+- The page says how much room the app takes on the device. Next to SyncKit's folder, that counts the app's own database, with the history and the photos, and the older copies that stay beside it. How much room the library needs in iCloud leaves the older copies out, because they never sync.
+- `SyncStatusRow` says how sync is, in the Mac's sidebar and in Settings on the iPhone and iPad.
 - Turning sync off keeps everything on the device. What is edited after that goes along when it joins again. A Mac that imported does so again then, although it comes back as a new device.
 - When iOS wakes the app for a push, the app waits for the history and the photos before it says that it's done.
 - A device that joins gets the people, notes and reminders first, then the history by month. Today shows how far it is until all of it was there once.
 
 ## Where it syncs
 
-Only through iCloud. A build with `PEOPLE_CLOUD = NO` has no sync, and says so on the sync page. The test apps that `Scripts/try-sync.sh` builds sync through a folder instead.
+Through iCloud, unless the person chooses another place when they turn sync on: their account on a Nextcloud server, or a folder that they pick. SyncKit's `SyncPlaceStore` keeps which one it is, and [its README](https://github.com/j23n/synckit#using-it) says how each works. To move to another place, turn sync off and set it up again.
+
+- **In a folder or an account,** the app has a folder of its own, named `People Sync`. Every device looks for that name, so it never changes.
+- **Nextcloud** gives the app a password of its own, which is in the Keychain. It opens all of the person's files there, not only that folder.
+- **Google Drive and OneDrive** aren't offered. Each needs an ID for the app, which goes into `PeopleSync.Place.make`.
+- **Pushes** come only from iCloud. For the other places, the app looks every minute: on an iPhone or iPad while it's in front, and on a Mac while it's open.
+- **A build with `PEOPLE_CLOUD = NO`** offers the other places, and never iCloud.
+
+The test apps that `Scripts/try-sync.sh` builds always sync through one folder.
 
 The keys are in the device's Keychain, under the app's bundle ID. A Mac build without iCloud may use only the older login keychain. A build with iCloud moves the keys from there into the device's Keychain the first time it reads them. A build without iCloud doesn't open the database after that.
 
@@ -101,11 +110,11 @@ When someone signs in to another iCloud account on the device, sync stops and no
 
 ## A copy that can't be read
 
-SyncKit's database can be damaged, lack its key, or be from a format that it no longer reads. The app then says so when it opens, and offers to go on without that copy. What the screens show is in the app's own database. It becomes new edits, and the history gets new packs. The device is out of sync afterwards and can be added again. The old copy stays next to the new one, in a folder named `sync-unreadable-` and the time.
+SyncKit's database can be damaged, lack its key, or be from a format that it no longer reads. SyncKit's `SyncOpeningFailureView` then says so when the app opens, and Set Up Sync Again goes on without that copy. What the screens show is in the app's own database. It becomes new edits, and the history gets new packs. The device is out of sync afterwards and can be added again. The old copy stays next to the new one, in a folder named `sync-unreadable-` and the time.
 
 ## A lost recovery code
 
-Changing the code needs the current one. Without it, setting sync up again on the recovery code's page gives this device a new vault, with a new code and everything the device has. It removes the other devices from the old one first. They say so, and are added again like new ones, with what they have. The old vault stays in iCloud, encrypted.
+Changing the code needs the current one. Without it, setting sync up again on the recovery code's page gives this device a new vault, with a new code and everything the device has. It removes the other devices from the old one first. They say so, and are added again like new ones, with what they have. The old vault stays where it was, encrypted.
 
 ## Coming from the app's own sync
 

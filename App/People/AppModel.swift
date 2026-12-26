@@ -162,7 +162,7 @@ final class AppModel {
         let store = try PeopleStore(path: database.path, key: secrets.databaseKey(for: database))
         let syncFolder = folder.appending(path: "sync")
         if withoutSyncCopy { try PeopleSync.setCopyAside(store, folder: syncFolder) }
-        let sync = try PeopleSync(store: store, folder: syncFolder, place: place(folder: syncFolder, secrets: secrets), secrets: secrets, deviceName: deviceName, deviceKind: device.lowercased())
+        let sync = try PeopleSync(store: store, folder: syncFolder, place: place(folder: folder, syncFolder: syncFolder, secrets: secrets), secrets: secrets, deviceName: deviceName, deviceKind: device.lowercased())
         return AppModel(store: store, sync: sync, defaults: .standard, mail: try MailImporter(store: store, secrets: secrets), linkedIn: try LinkedInImporter(store: store, secrets: secrets), folder: folder)
     }
 
@@ -182,17 +182,19 @@ final class AppModel {
         try files.createDirectory(at: sync, withIntermediateDirectories: true)
     }
 
-    /// iCloud, where the build has access to it.
-    private static func place(folder: URL, secrets: KeychainSecretStore) -> PeopleSync.Place {
+    /// iCloud, where the build has access to it, until the person chooses
+    /// another place.
+    private static func place(folder: URL, syncFolder: URL, secrets: KeychainSecretStore) -> PeopleSync.Place {
         let info = Bundle.main.infoDictionary ?? [:]
+        var cloud: CloudKitObjectStore?
         if info["PeopleCloud"] as? String == "YES", let container = info["PeopleCloudContainer"] as? String {
-            return .iCloud(CloudKitObjectStore(container: container, folder: folder, secrets: secrets))
+            cloud = CloudKitObjectStore(container: container, folder: syncFolder, secrets: secrets)
         }
         #if DEBUG && (os(macOS) || targetEnvironment(simulator))
         // Scripts/test-apps.sh names one that the Mac and the simulators reach.
-        if let path = info["PeopleSyncFolder"] as? String, !path.isEmpty { return .other(FolderObjectStore(folder: URL(filePath: path))) }
+        if cloud == nil, let path = info["PeopleSyncFolder"] as? String, !path.isEmpty { return .other(FolderObjectStore(folder: URL(filePath: path))) }
         #endif
-        return .nowhere
+        return .make(cloud: cloud, folder: folder.appending(path: "service"), secrets: secrets, deviceName: deviceName, defaults: .standard)
     }
 
     nonisolated static var isMac: Bool {
@@ -243,12 +245,14 @@ final class AppModel {
             await syncModel.start()
             try? await devicesSync.place.cloud?.subscribe()
         }
+        // Pushes come only from iCloud.
+        let hasPushes = devicesSync.place.cloud != nil
         #if os(macOS)
-        NSApplication.shared.registerForRemoteNotifications()
+        if hasPushes { NSApplication.shared.registerForRemoteNotifications() }
         // It goes on while the window is closed.
         syncModel.setActive(true)
         #else
-        UIApplication.shared.registerForRemoteNotifications()
+        if hasPushes { UIApplication.shared.registerForRemoteNotifications() }
         #endif
         Task {
             while !Task.isCancelled {

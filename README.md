@@ -42,7 +42,7 @@ Events are linked to the people invited. For the others, the app suggests people
 
 The app never writes a message for you. It opens the right place with only the recipient filled in.
 
-On the Mac, ⌘, opens Settings in a window of its own, with a tab for the accounts it reads and one for sync. The sidebar shows Accounts or Sync only while one of them needs you. On the iPhone, the gear on Today opens Settings, and on the iPad it's a tab.
+On the Mac, ⌘, opens Settings in a window of its own, with a tab for the accounts it reads and one for sync. The sidebar says how sync is, and shows Accounts only while it needs you. On the iPhone, the gear on Today opens Settings, and on the iPad it's a tab.
 
 The icons open Messages, Signal, Phone, FaceTime, email or LinkedIn. A phone number doesn't tell whether someone has Signal or FaceTime, so those two appear once you have used them with that person.
 
@@ -84,7 +84,7 @@ The bundle ID `com.j23n.people` belongs to the author's team. With another team,
 PEOPLE_BUNDLE_ID = com.example.people
 ```
 
-Sync goes through your own iCloud and needs a paid developer account. Let Xcode create the container under Signing & Capabilities the first time. Without a paid account, add `PEOPLE_CLOUD = NO` to that file, and everything else works on one device. You can turn iCloud on later. Don't turn it off again on a Mac: a build without iCloud can't read the key that one with it saved, and doesn't open its database.
+Sync goes through your own iCloud, or through another place that you choose: your account on a Nextcloud server, or a folder, such as one in iCloud Drive. Only iCloud needs a paid developer account. Let Xcode create the container under Signing & Capabilities the first time. Without a paid account, add `PEOPLE_CLOUD = NO` to that file, and sync offers the other places. You can turn iCloud on later. A library that syncs through another place stays there. Don't turn it off again on a Mac: a build without iCloud can't read the key that one with it saved, and doesn't open its database.
 
 Then:
 

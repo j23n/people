@@ -97,14 +97,6 @@ private struct PageRow: View {
     }
 }
 
-extension AppModel {
-    /// The state of sync in a few words, for Settings.
-    var syncSummary: String {
-        if syncDecisions > 0 { return "\(syncDecisions) to review" }
-        return syncModel.isOn ? "On" : "Off"
-    }
-}
-
 private struct SettledPage: View {
     let back: () -> Void
     @Environment(AppModel.self) private var model

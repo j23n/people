@@ -5,7 +5,8 @@
 //   PEOPLE_CLOUD = NO
 
 PEOPLE_BUNDLE_ID = com.j23n.people
-// iCloud needs a paid developer account. Without it, everything but sync works.
+// iCloud needs a paid developer account. Without it, sync goes through a folder
+// or Nextcloud.
 PEOPLE_CLOUD = YES
 PEOPLE_CLOUD_CONTAINER = iCloud.$(PEOPLE_BUNDLE_ID)
 

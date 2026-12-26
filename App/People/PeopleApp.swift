@@ -46,20 +46,16 @@ struct PeopleApp: App {
 @Observable
 final class Launch {
     private(set) var model: AppModel?
-    private(set) var problem: String?
-    /// Only what sync keeps on this device can't be read. The rest is there.
-    private(set) var lacksSyncCopy = false
+    private(set) var problem: (any Error)?
 
     init() { open() }
 
     func open(withoutSyncCopy: Bool = false) {
         do {
             model = try AppModel.make(withoutSyncCopy: withoutSyncCopy)
-            (problem, lacksSyncCopy) = (nil, false)
+            problem = nil
             model?.begin()
-        } catch {
-            (problem, lacksSyncCopy) = ("\(error)", error as? SyncError == .unreadableCopy)
-        }
+        } catch { problem = error }
     }
 }
 
@@ -86,20 +82,15 @@ struct LaunchView<Content: View>: View {
             #else
             open(model)
             #endif
-        } else if launch.lacksSyncCopy {
-            ContentUnavailableView {
-                Label("Sync can’t read its data", systemImage: "arrow.triangle.2.circlepath")
-            } description: {
-                Text("Your people, notes and chats are still on this \(AppModel.device). If it was syncing, add it to your other devices again in Settings, under Sync.")
-            } actions: {
-                Button("Open People") { launch.open(withoutSyncCopy: true) }
-                Button("Try again") { launch.open() }
-            }
+        } else if let problem = launch.problem as? SyncError {
+            // Only SyncKit's copy can't be opened. The rest is there.
+            SyncOpeningFailureView(app: .people, error: problem) { launch.open() } startAgain: { launch.open(withoutSyncCopy: true) }
+                .background(Theme.page).tint(Theme.accent).fontDesign(.rounded)
         } else {
             ContentUnavailableView {
                 Label("Couldn’t open People", systemImage: "lock.trianglebadge.exclamationmark")
             } description: {
-                Text("The encryption key on this device is missing or locked.\n\n\(launch.problem ?? "")")
+                Text("The encryption key on this device is missing or locked.\n\n\(launch.problem.map { "\($0)" } ?? "")")
             } actions: {
                 Button("Try again") { launch.open() }
             }
