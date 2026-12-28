@@ -41,7 +41,7 @@ struct NoticeTests {
         #expect(notices.map(\.kind) == [.getInTouch, .reminders, .birthdays])
         #expect(notices.map(\.date) == [morning, morning, morning])
         #expect(notices.map(\.title) == ["Elise", "Return the book", "Jonas turns 40 tomorrow"])
-        #expect(notices[0].body == "2 months since you talked" && notices[1].body == "Priya Nair")
+        #expect(notices[0].body == "8 weeks since you talked" && notices[1].body == "Priya Nair")
         #expect(Set(notices.map(\.id)).count == notices.count)
     }
 
