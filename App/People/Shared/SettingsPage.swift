@@ -135,12 +135,31 @@ private struct NotificationsSection: View {
     var body: some View {
         SectionTitle("Notifications")
         Card {
-            Toggle(isOn: .init(get: { model.asksAfterMeetings }, set: { value in
-                model.asksAfterMeetings = value
-                if !model.isDemo { model.planReminders() }
-            })) {
-                TwoLines(title: "Ask after meetings", detail: "To write a note about whoever was there").frame(maxWidth: .infinity, alignment: .leading)
-            }.tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
+            ForEach(Notice.Kind.allCases, id: \.self) { kind in
+                Toggle(isOn: .init(get: { model.noticeKinds.contains(kind) }, set: { model.show(kind, $0) })) {
+                    TwoLines(title: kind.title, detail: kind.detail).frame(maxWidth: .infinity, alignment: .leading)
+                }.tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
+            }
+        }
+    }
+}
+
+private extension Notice.Kind {
+    var title: String {
+        switch self {
+        case .getInTouch: "Get in touch"
+        case .birthdays: "Birthdays"
+        case .reminders: "Reminders"
+        case .meetings: "Ask after meetings"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .getInTouch: "Who is up today, all in one"
+        case .birthdays: "One for each, and for death days"
+        case .reminders: "One for each, on its day"
+        case .meetings: "To write a note about whoever was there"
         }
     }
 }
