@@ -20,6 +20,7 @@ struct PeoplePage: View {
     @State private var isAdding = false
     @State private var newName = ""
     @State private var editing: EditedGroup?
+    @FocusState private var isSearchFocused: Bool
     #if os(macOS)
     @FocusState private var isListFocused: Bool
     #endif
@@ -165,7 +166,7 @@ struct PeoplePage: View {
     }
 
     private var searchField: some View {
-        SearchField(prompt: selection != nil ? "Search people" : Theme.isDense ? "Search" : "Search people, notes and messages", text: $query)
+        SearchField(prompt: selection != nil ? "Search people" : Theme.isDense ? "Search" : "Search people, notes and messages", text: $query).focused($isSearchFocused)
     }
 
     @ViewBuilder private var buttons: some View {
@@ -174,7 +175,11 @@ struct PeoplePage: View {
             RoundButton("Select", symbol: "checkmark.circle") { select(nil) }.help("Select")
             addMenu
         } else {
-            Button("Done") { (selection, query) = (nil, "") }.buttonStyle(.pill()).fixedSize().keyboardShortcut(.cancelAction)
+            Button("Done") {
+                (selection, query) = (nil, "")
+                // Otherwise the keyboard stays over the tabs.
+                isSearchFocused = false
+            }.buttonStyle(.pill()).fixedSize().keyboardShortcut(.cancelAction)
         }
     }
 
