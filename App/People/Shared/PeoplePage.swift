@@ -42,6 +42,7 @@ struct PeoplePage: View {
                         if let results { SearchResultList(query: query, results: results, style: .fitting(width)) }
                     } else {
                         extras
+                        if let hidden = hiddenText(sections) { Text(hidden).font(.system(size: Theme.text)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.bottom, 10) }
                         if sections.isEmpty { Text(emptyText).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 12) }
                         AddressBookList(sections: sections, width: width - 2 * Theme.margin, selection: $selection, select: select, open: open)
                     }
@@ -112,6 +113,13 @@ struct PeoplePage: View {
     private var emptyText: String {
         if !model.people.isEmpty { return "Nobody here" }
         return model.importedSoFar == nil ? "No people yet" : "Loading…"
+    }
+
+    /// The buttons are about those as well.
+    private func hiddenText(_ sections: [AddressBookSection]) -> String? {
+        guard let selection, !selection.isEmpty else { return nil }
+        let count = selection.subtracting(sections.flatMap(\.rows).compactMap(\.person.person)).count
+        return count == 0 ? nil : "\(count) selected \(count == 1 ? "person isn’t" : "people aren’t") in this list"
     }
 
     // MARK: The top
