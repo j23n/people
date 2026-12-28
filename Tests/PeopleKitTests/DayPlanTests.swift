@@ -55,6 +55,34 @@ struct DayPlanTests {
         #expect(try plan().meetings.first?.lines.map(\.person) == [ines, mara])
     }
 
+    /// A note about Mara that only names Ines comes last, and says whose it is.
+    @Test func whatIsAboutSomeoneElseComesLast() throws {
+        try meet("lunch", "Lunch with Ines", [inesPhone], date(2026, 12, 22, 12))
+        try store.addNote("Hurt her knee. Ines was there too.", about: mara, also: [ines: true], on: date(2026, 12, 20))
+        try store.addNote("Allergic to nuts", about: ines, on: date(2026, 10, 3))
+        #expect(try plan().meetings.first?.lines.map(\.person) == [ines, mara])
+        try store.addNote("Has a new dog", about: ines, on: date(2026, 9, 3))
+        #expect(try plan().meetings.first?.lines.map(\.person) == [ines, ines])
+    }
+
+    @Test func aSharedNoteIsThereOnce() throws {
+        try meet("dinner", "Dinner", [inesPhone, maraPhone], date(2026, 12, 22, 19))
+        try store.addNote("Both want to move", about: mara, also: [ines: true], on: date(2026, 12, 20))
+        #expect(try plan().meetings.first?.lines.map(\.text) == ["Both want to move"])
+    }
+
+    /// On a free day, whoever is up today is on the same page as tomorrow.
+    @Test func aFreeDayHasEachLineOnce() throws {
+        try store.setCircle(.inner, of: ines)
+        try store.history.save([text("old", inesPhone, "Hi", at: date(2026, 11, 1))])
+        try store.addNote("Bringing the contract.", about: ines, on: date(2026, 12, 1))
+        try store.edit(ines) { $0.set(Field.birthday, "1990-12-23") }
+        try meet("lunch", "Lunch with Ines", [inesPhone], date(2026, 12, 23, 12))
+        let plan = try plan()
+        #expect(plan.isFree && plan.lines[ines]?.map(\.text) == ["Bringing the contract."])
+        #expect(plan.next.map(\.id) == ["lunch"] && plan.next.allSatisfy(\.lines.isEmpty))
+    }
+
     @Test func theNextDayWithSomeoneFollows() throws {
         try meet("tomorrow", "Dentist", [], date(2026, 12, 23, 9))
         try meet("train", "Train with Mara", [maraPhone], date(2026, 12, 24, 18))
@@ -128,9 +156,9 @@ struct DayPlanTests {
 
     @Test func aReminderTakesItsPlace() throws {
         try store.addNote("Half marathon on January 10", about: ines, on: date(2026, 12, 18))
-        #expect(try plan().news.map(\.note != nil) == [true])
+        #expect(try plan().news.map { $0.note != nil } == [true])
         try store.addReminder("Half marathon", about: ines, on: date(2027, 1, 10, 0))
-        #expect(try plan().news.map(\.note != nil) == [false])
+        #expect(try plan().news.map { $0.note != nil } == [false])
     }
 
     @Test func whomYouSeeThatDayNeedsNoLine() throws {

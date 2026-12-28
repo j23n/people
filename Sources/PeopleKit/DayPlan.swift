@@ -10,6 +10,8 @@ public struct DayPlan: Sendable, Equatable {
     public struct Line: Identifiable, Sendable, Equatable {
         public enum Kind: Sendable { case message, note, goodToKnow }
         public let id: String
+        /// Whom it is about first. For a note about several people, that may be
+        /// someone else than whom you see.
         public let person: EntityID
         public let kind: Kind
         public let text: String
@@ -19,7 +21,7 @@ public struct DayPlan: Sendable, Equatable {
 
     public struct Meeting: Identifiable, Sendable, Equatable {
         public let event: Event
-        public let lines: [Line]
+        public internal(set) var lines: [Line]
         /// Of the first of them who has one soon.
         public let birthday: UpcomingBirthday?
         public var id: String { event.id }
@@ -72,9 +74,14 @@ extension PeopleStore {
 
         func meeting(_ event: Event) throws -> DayPlan.Meeting {
             let people = event.people.compactMap(graph.person)
-            // Everyone at a larger one gets a line.
+            // Everyone at a larger one gets a line, and a note about two of them
+            // is there once.
             let each = people.count > 1 ? 1 : DayPlan.linesEach
-            return DayPlan.Meeting(event: event, lines: try people.prefix(3).flatMap { try lines(about: $0, graph, now: now, calendar: calendar).prefix(each) },
+            let lines = try people.prefix(3).reduce(into: [DayPlan.Line]()) { lines, person in
+                let known = Set(lines.map(\.id))
+                lines += try self.lines(about: person, graph, now: now, calendar: calendar).filter { !known.contains($0.id) }.prefix(each)
+            }
+            return DayPlan.Meeting(event: event, lines: lines,
                                    birthday: people.lazy.compactMap { Self.birthday(of: $0, within: DayPlan.birthdayDays, phrases) }.first)
         }
         var plan = DayPlan()
@@ -84,6 +91,11 @@ extension PeopleStore {
             plan.next = try events.filter { calendar.isDate($0.date, inSameDayAs: next.date) }.map(meeting)
         }
         for pick in daily.picks { if let person = graph.person(pick.id) { plan.lines[pick.id] = try lines(about: person, graph, now: now, calendar: calendar) } }
+        if plan.isFree {
+            // They are all on the page then.
+            let shown = Set(plan.lines.values.joined().map(\.id))
+            for index in plan.next.indices { plan.next[index].lines.removeAll { shown.contains($0.id) } }
+        }
 
         // Whom you see gets their birthday there already.
         let known = Set((plan.meetings + plan.next).compactMap(\.birthday?.person))
@@ -96,7 +108,7 @@ extension PeopleStore {
         let taken = Set(seen + dated.map { DayOf(person: $0.person, day: $0.end) })
         plan.news = (dated + news(inNotesOf: graph, contacts: contacts, now: now, calendar: calendar).filter { $0.precision != .day || !taken.contains(DayOf(person: $0.person, day: $0.end)) })
             // Something in March comes after March 13.
-            .sorted { ($0.end, $0.id) < ($1.end, $1.id) }
+            .sorted { ($0.end, $0.person, $0.id) < ($1.end, $1.person, $1.id) }
         return plan
     }
 
@@ -115,7 +127,7 @@ extension PeopleStore {
     }
 
     /// What they wrote since yesterday, then the latest notes, then what is
-    /// good to know.
+    /// good to know, then the notes about someone else that name them.
     private func lines(about person: Person, _ graph: PeopleGraph, now: Date, calendar: Calendar) throws -> [DayPlan.Line] {
         var lines: [DayPlan.Line] = []
         let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now))
@@ -124,8 +136,10 @@ extension PeopleStore {
             lines.append(.init(id: message.id, person: person.id, kind: .message, text: text, date: message.date))
         }
         let notes = (graph.notes[person.id] ?? []).filter { !$0.plain.isEmpty }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
-        lines += notes.prefix(DayPlan.linesEach).map { .init(id: $0.id.rawValue, person: person.id, kind: .note, text: $0.plain, date: $0.date) }
+        func line(_ note: Note) -> DayPlan.Line { .init(id: note.id.rawValue, person: note.person, kind: .note, text: note.plain, date: note.date) }
+        lines += notes.filter { $0.person == person.id }.prefix(DayPlan.linesEach).map(line)
         if let known = person.goodToKnow { lines.append(.init(id: "known:\(person.id.name)", person: person.id, kind: .goodToKnow, text: known, date: nil)) }
+        lines += notes.filter { $0.person != person.id }.prefix(DayPlan.linesEach).map(line)
         return Array(lines.prefix(DayPlan.linesEach))
     }
 
