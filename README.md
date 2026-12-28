@@ -34,7 +34,9 @@ A note is part of the history like a call or a message. It counts as being in to
 
 When you come back from a call that you started in the app, it opens a note about that person. After a meeting with people you know, the iPhone asks what you want to remember. Settings can turn that off. A note you didn't finish is still there when you open the app again.
 
-To be reminded of someone on a day you pick, choose the bell while you write a note, Remind me in the menu at the top of their page, or Add beside Reminders on it. Say what it is about, and it stays until you tick it off. Leave that empty, and it's done once you have been in touch. On its day the reminder is on Today, and in the iPhone's notification in the morning. Tap one on someone's page to change it.
+To be reminded of someone on a day you pick, choose the bell while you write a note, Remind me in the menu at the top of their page, or Add beside Reminders on it. Say what it is about, and it stays until you tick it off. Leave that empty, and it's done once you have been in touch. On its day the reminder is on Today, and the iPhone shows a notification for it in the morning. Tap one on someone's page to change it.
+
+The iPhone has four kinds of notifications, and Settings turns each on or off. Get in touch is a single one in the morning, on days when someone new is up. Birthdays, which include death days, and Reminders show one for each, saying what it is about. Ask after meetings comes when a meeting ends.
 
 Numbers and addresses without a name wait under To review.
 
