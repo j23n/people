@@ -20,7 +20,8 @@ struct SearchField: View {
 }
 
 extension View {
-    /// Searches shortly after typing stops. The results are nil until the first ones are in.
+    /// Finds people with every letter, and notes, events and messages shortly
+    /// after typing stops. The results are nil until the first ones are in.
     func searchTask(_ query: String, results: Binding<SearchResults?>) -> some View { modifier(SearchTask(query: query, results: results)) }
 }
 
@@ -29,16 +30,35 @@ private struct SearchTask: ViewModifier {
     @Binding var results: SearchResults?
     @Environment(AppModel.self) private var model
 
+    /// What the results are for.
+    @State private var searched = ""
+
     private struct Key: Equatable { var query: String; var revision: Int }
 
     func body(content: Content) -> some View {
         content.task(id: Key(query: query, revision: model.revision)) {
-            guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return results = nil }
+            let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return results = nil }
+            let people = await model.searchPeople(text)
+            guard !Task.isCancelled else { return }
+            // After a change to the data, the rest stays until it's found again.
+            var found = text == searched ? results ?? .unfinished : .unfinished
+            found.people = people
+            (results, searched) = (found, text)
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            let found = await model.search(query)
+            found = await model.searchContents(text)
+            found.people = people
             if !Task.isCancelled { results = found }
         }
+    }
+}
+
+private extension SearchResults {
+    static var unfinished: SearchResults {
+        var results = SearchResults()
+        results.isComplete = false
+        return results
     }
 }
 
@@ -66,7 +86,8 @@ private struct KeepsInSight: ViewModifier {
     }
 }
 
-/// People, notes, events and messages that match, with the match marked.
+/// People first, and then the notes, events and messages that match, with the
+/// match marked.
 struct SearchResultList: View {
     let query: String
     let results: SearchResults
@@ -75,7 +96,7 @@ struct SearchResultList: View {
 
     var body: some View {
         let count = results.people.count + results.notes.count + results.events.count + results.messages.count
-        Text(count == 0 ? "No results" : "\(count) result\(count == 1 ? "" : "s")").font(.system(size: Theme.text)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, Theme.fit(14, iPad: 10, mac: 10))
+        Text(!results.isComplete ? "Searching…" : count == 0 ? "No results" : "\(count) result\(count == 1 ? "" : "s")").font(.system(size: Theme.text)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, Theme.fit(14, iPad: 10, mac: 10))
         if !results.people.isEmpty {
             SectionTitle("People")
             Card {

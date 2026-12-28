@@ -5,7 +5,7 @@ A local-first app for Mac, iPhone and iPad that keeps track of the people in you
 The Mac app reads Contacts, Messages, calls and calendar on that Mac, the emails in your mailboxes, and your Signal and LinkedIn messages. The iPhone and the iPad get everything through encrypted sync, because Apple doesn't let apps read messages there. All have the same three pages:
 
 - **Today**: up to three people to get in touch with, each with something to talk about, and then the events, birthdays and reminders of the day and the days ahead. Someone clears once you have been in touch. Later brings them back another day.
-- **People**: your address book, by name or by circle. Select several people to change them together. Search finds people, notes, events and messages.
+- **People**: your address book, by name or by circle. Select several people to change them together. Search finds people as you type, and then notes, events and messages.
 - **Notes**: what you wrote about people, day by day. Everything shows every message, call, meeting and email as well.
 
 ### Circles
