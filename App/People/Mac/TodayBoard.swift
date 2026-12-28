@@ -168,6 +168,9 @@ private struct PickCard: View {
 
     private var hue: Hue { Theme.hue(person.id) }
     private static let radius: CGFloat = 18
+    /// What "Pick a day" and the buttons beside it need with their icons. In a
+    /// narrower card, no button has one, so that the cards look alike.
+    private static let iconsWidth: CGFloat = 336
 
     var body: some View {
         Group {
@@ -194,11 +197,7 @@ private struct PickCard: View {
             OthersToWriteTo(nudge: pick.nudge, isOnColor: true).padding(.top, 14)
             Spacer(minLength: isUpright ? 20 : 14)
             if model.opened.flatMap({ model.graph.resolve($0.person) }) == person.id { ReachOutcome(person: person).frame(maxWidth: 360).padding(.bottom, 12) }
-            // A narrow card has no room for their icons.
-            ViewThatFits(in: .horizontal) {
-                buttons
-                buttons.labelStyle(.titleOnly)
-            }
+            if width >= Self.iconsWidth { buttons } else { buttons.labelStyle(.titleOnly) }
         }
         .foregroundStyle(hue.ink)
         .padding(isUpright ? 20 : 16)
