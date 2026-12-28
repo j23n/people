@@ -64,9 +64,8 @@ final class AppModel {
     /// Whether the iPhone still has to be unlocked.
     var isLocked = false
     @ObservationIgnored var unlock: (() async -> Void)?
-    /// Whether the iPhone asks for a note after a meeting.
-    var asksAfterMeetings: Bool { didSet { defaults.set(asksAfterMeetings, forKey: Self.asksAfterMeetingsKey) } }
-    private static let asksAfterMeetingsKey = "asksAfterMeetings"
+    /// The notifications that the iPhone shows.
+    private(set) var noticeKinds: Set<Notice.Kind>
     /// Whose page has room to write on it.
     @ObservationIgnored var pageWithRoom: EntityID?
     /// The notes that are being written there, by whose page it is.
@@ -137,8 +136,18 @@ final class AppModel {
         self.linkedIn = LinkedInModel(importer: linkedIn)
         #endif
         self.isDemo = isDemo
-        asksAfterMeetings = defaults.object(forKey: Self.asksAfterMeetingsKey) as? Bool ?? true
+        noticeKinds = Set(Notice.Kind.allCases.filter { defaults.object(forKey: Self.key($0)) as? Bool ?? true })
         usesPhotos = (try? store.usesPhotos) ?? true
+    }
+
+    /// Where the settings keep whether these are on.
+    private static func key(_ kind: Notice.Kind) -> String {
+        switch kind {
+        case .getInTouch: "notifiesGetInTouch"
+        case .birthdays: "notifiesBirthdays"
+        case .reminders: "notifiesReminders"
+        case .meetings: "asksAfterMeetings"
+        }
     }
 
     /// - Parameter withoutSyncCopy: goes on after SyncKit's copy couldn't be
@@ -287,7 +296,13 @@ final class AppModel {
     }
 
     #if os(iOS)
-    func planReminders() { DailyReminder.reschedule(store: store, asksAfterMeetings: asksAfterMeetings) }
+    func planReminders() { DailyReminder.reschedule(store: store, kinds: noticeKinds) }
+
+    func show(_ kind: Notice.Kind, _ isOn: Bool) {
+        if isOn { noticeKinds.insert(kind) } else { noticeKinds.remove(kind) }
+        defaults.set(isOn, forKey: Self.key(kind))
+        if !isDemo { planReminders() }
+    }
 
     /// Syncs while the app is in front.
     func setActive(_ isActive: Bool) { if !isDemo { syncModel.setActive(isActive) } }
