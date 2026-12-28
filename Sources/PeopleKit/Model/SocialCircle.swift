@@ -46,55 +46,29 @@ extension PersonSummary {
     }
 }
 
-/// Everyone in one circle.
-public struct CircleSection: Identifiable, Sendable, Equatable {
-    /// Nil for the people without one.
-    public let circle: SocialCircle?
-    public let people: [PersonSummary]
-    public var id: String { circle?.rawValue ?? SocialCircle.none }
-
-    /// One section for every circle that has someone. Those you haven't been
-    /// in touch with for too long come first, the longest first, then the ones
-    /// with a next step, then the latest contact.
-    public static func sections(_ people: [PersonSummary], next: Set<EntityID> = [], now: Date, calendar: Calendar = .current) -> [CircleSection] {
-        func order(_ person: PersonSummary) -> (group: Int, value: Double) {
-            let since = person.lastContact.map { now.timeIntervalSince($0.date) } ?? .greatestFiniteMagnitude
-            if person.ring(at: now, calendar: calendar) == .over, let days = person.intervalDays { return (0, -since / Double(days)) }
-            if case let .person(id) = person.id, next.contains(id) { return (1, since) }
-            return (2, since)
-        }
-        func sorted(_ members: [PersonSummary]) -> [PersonSummary] {
-            let ordered = members.map { (order: order($0), person: $0) }
-            return ordered.sorted { a, b in
-                if a.order == b.order { return a.person.name.localizedStandardCompare(b.person.name) == .orderedAscending }
-                return a.order < b.order
-            }.map(\.person)
-        }
-        let groups = Dictionary(grouping: people, by: \.circle)
-        let circles: [SocialCircle?] = SocialCircle.allCases + [nil]
-        return circles.compactMap { circle in groups[circle].map { CircleSection(circle: circle, people: sorted($0)) } }
-    }
-}
-
 extension PeopleStore {
     /// Puts someone in a circle, or in none, which stops the reminders.
     ///
     /// The days are written as well: they are what the reminders go by, also in
     /// earlier versions of the app.
     public func setCircle(_ circle: SocialCircle?, of person: EntityID) throws {
-        try edit(person) {
-            $0.set(Field.circle, circle?.rawValue ?? SocialCircle.none)
-            $0.set(Field.intervalDays, circle?.intervalDays ?? 0)
-        }
+        try edit(person) { Self.set(circle, in: $0) }
+    }
+
+    static func set(_ circle: SocialCircle?, in draft: EntityStore.Draft) {
+        draft.set(Field.circle, circle?.rawValue ?? SocialCircle.none)
+        draft.set(Field.intervalDays, circle?.intervalDays ?? 0)
     }
 
     /// Gives one person a rhythm of their own. They stay in their circle.
     public func setInterval(_ days: Int, of person: EntityID) throws {
-        let circle = try graph().person(person)?.circle ?? .fitting(days: days)
-        try edit(person) {
-            $0.set(Field.circle, circle.rawValue)
-            $0.set(Field.intervalDays, days)
-        }
+        let known = try graph().person(person)
+        try edit(person) { Self.set(days, of: known, in: $0) }
+    }
+
+    static func set(_ days: Int, of person: Person?, in draft: EntityStore.Draft) {
+        draft.set(Field.circle, (person?.circle ?? .fitting(days: days)).rawValue)
+        draft.set(Field.intervalDays, days)
     }
 
     /// Whether someone is there for work or not. Nil goes by what is known.

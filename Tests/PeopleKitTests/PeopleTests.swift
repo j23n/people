@@ -396,10 +396,10 @@ struct AgendaTests {
         store.didChange()
         let now = date(2026, 12, 22), graph = try store.graph(), everyone = try store.people(now: now)
         // Nothing but what was read before.
-        #expect(graph.people(matching: " cardoso ", among: everyone).map(\.id) == [.person(id), .person(jonas)])
-        #expect(graph.people(matching: "ines", among: everyone).map(\.id) == [.person(id)])
-        #expect(graph.people(matching: String(ines.value.suffix(5)), among: everyone).map(\.id) == [.person(id)])
-        #expect(graph.people(matching: " ", among: everyone).isEmpty)
+        #expect(graph.summaries(matching: " cardoso ", among: everyone).map(\.id) == [.person(id), .person(jonas)])
+        #expect(graph.summaries(matching: "ines", among: everyone).map(\.id) == [.person(id)])
+        #expect(graph.summaries(matching: String(ines.value.suffix(5)), among: everyone).map(\.id) == [.person(id)])
+        #expect(graph.summaries(matching: " ", among: everyone).isEmpty)
         // The rest comes without them, and a whole search has both.
         let rest = try store.searchContents("cardoso", now: now), all = try store.search("cardoso", now: now)
         #expect(rest.people.isEmpty && rest.messages.map(\.id) == ["1"])

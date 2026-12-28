@@ -73,8 +73,8 @@ struct RoundButton: View {
 /// Creates a group, or changes the name and people of one.
 struct GroupEditor: View {
     let group: String?
-    /// Someone who is in a new group from the start.
-    var firstMember: EntityID?
+    /// Who is in a new group from the start.
+    var firstMembers: Set<EntityID> = []
     /// Called with the group's name, or nil once it is deleted.
     var onDone: (String?) -> Void = { _ in }
     @Environment(AppModel.self) private var model
@@ -113,7 +113,7 @@ struct GroupEditor: View {
         .frame(width: 440, height: 620)
         #endif
         .onAppear {
-            guard let group else { members = Set([firstMember].compactMap { $0 }); return }
+            guard let group else { members = firstMembers; return }
             (title, members) = (PeopleGraph.title(ofGroup: group), model.graph.members(ofGroup: group))
         }
         .confirmationDialog("Delete “\(title)”?", isPresented: $confirmsDeletion, titleVisibility: .visible) {

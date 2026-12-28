@@ -34,10 +34,6 @@ struct RingAvatar: View {
 }
 
 extension RingAvatar {
-    init(_ summary: PersonSummary, now: Date, size: CGFloat, track: Color = Theme.line) {
-        self.init(initials: summary.initials, hue: Theme.hue(summary), photo: summary.photo, ring: summary.ring(at: now), size: size, track: track)
-    }
-
     init(_ person: Person, in model: AppModel, size: CGFloat, track: Color = Theme.line) {
         self.init(initials: person.initials, hue: Theme.hue(person.id), photo: person.photo, ring: model.summary(person.id)?.ring(at: model.now) ?? .none, size: size, track: track)
     }

@@ -732,7 +732,7 @@ struct GroupPills: View {
             }
             Button("Group", systemImage: "plus") { isAdding = true }.buttonStyle(.pill(.plain))
         }
-        .sheet(isPresented: $isAdding) { GroupEditor(group: nil, firstMember: person.id).environment(\.isInColumn, false) }
+        .sheet(isPresented: $isAdding) { GroupEditor(group: nil, firstMembers: [person.id]).environment(\.isInColumn, false) }
     }
 }
 
