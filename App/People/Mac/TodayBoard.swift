@@ -12,9 +12,7 @@ struct TodayBoard: View {
     /// How wide the page gets.
     private static let widest: CGFloat = 1400
     /// What a card needs beside another one.
-    private static let narrowest: CGFloat = 310
-    /// The card of someone who was ticked off or put off.
-    private static let settledWidth: CGFloat = 158
+    private static let narrowest: CGFloat = 280
 
     var body: some View {
         let daily = model.daily
@@ -42,11 +40,11 @@ struct TodayBoard: View {
     }
 
     private func header(_ daily: Daily) -> some View {
-        HStack(spacing: 14) {
+        let open = daily.picks.count { $0.state == .open }
+        let left: String? = open == daily.picks.count ? nil : open == 0 ? "That’s everyone for today" : "\(open) to go"
+        return HStack(spacing: 14) {
             PageTitle(title: "Today", subtitle: model.phrases.full(model.now), isOnOneLine: true).padding(.leading, -4)
-            if daily.current == nil, !daily.picks.isEmpty { Text("That’s everyone for today").foregroundStyle(Theme.muted) } else if daily.doneCount > 0 {
-                Text("\(daily.doneCount) of \(daily.picks.count) done").foregroundStyle(Theme.muted)
-            }
+            if let left { Text(left).foregroundStyle(Theme.muted) }
             PenButton()
         }
     }
@@ -65,11 +63,17 @@ struct TodayBoard: View {
         }.font(.system(size: Theme.text)).padding(16).onCard()
     }
 
+    /// One of three.
+    private static func column(of width: CGFloat) -> CGFloat { (width - 2 * gap) / 3 }
+
     // MARK: Whom to get in touch with
 
     @ViewBuilder private func cards(_ daily: Daily, width: CGFloat) -> some View {
         let count = CGFloat(daily.picks.count), open = CGFloat(daily.picks.count { $0.state == .open })
-        let room = width - Self.gap * (count - 1) - Self.settledWidth * (count - open)
+        // Two of someone who was ticked off or put off are as wide as the lists
+        // below them.
+        let settledWidth = max(150, (Self.column(of: width) - Self.gap) / 2)
+        let room = width - Self.gap * (count - 1) - settledWidth * (count - open)
         // Once everyone is done, nobody needs the height of a card.
         let isBesideEachOther = open == 0 ? width >= 260 * count : room >= Self.narrowest * open
         let layout = isBesideEachOther ? AnyLayout(HStackLayout(spacing: Self.gap)) : AnyLayout(VStackLayout(spacing: 12))
@@ -78,7 +82,7 @@ struct TodayBoard: View {
                 if let person = model.graph.person(pick.id) {
                     let isUpright = isBesideEachOther && open > 0
                     PickCard(pick: pick, person: person, isUpright: isUpright, width: isUpright ? room / max(1, open) : width)
-                        .frame(maxWidth: isUpright && pick.state != .open ? Self.settledWidth : .infinity, maxHeight: isBesideEachOther ? .infinity : nil)
+                        .frame(maxWidth: isUpright && pick.state != .open ? settledWidth : .infinity, maxHeight: isBesideEachOther ? .infinity : nil)
                 }
             }
         }
@@ -91,10 +95,8 @@ struct TodayBoard: View {
     @ViewBuilder private func lists(_ daily: Daily, width: CGFloat) -> some View {
         let hasToday = !daily.waiting.isEmpty || !daily.seeing.isEmpty || !model.missingNotes.isEmpty
         if width >= 860, hasToday, !daily.next.isEmpty {
-            // In line with three cards.
-            let column = (width - 2 * Self.gap) / 3
             HStack(alignment: .top, spacing: Self.gap) {
-                VStack(spacing: Self.gap) { today(daily) }.frame(width: column)
+                VStack(spacing: Self.gap) { today(daily) }.frame(width: Self.column(of: width))
                 next(daily, inTwo: true)
             }
         } else {
@@ -178,30 +180,24 @@ private struct PickCard: View {
     // MARK: Still to do
 
     private var open: some View {
-        let (why, more) = model.phrases.reasons(pick.nudge, person)
+        // What there is to talk about goes beside the reason where there is room.
+        let isWide = width >= 520
+        let layout = isWide ? AnyLayout(HStackLayout(alignment: .top, spacing: 24)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
         return VStack(alignment: .leading, spacing: 0) {
-            Button(action: openPage) {
-                HStack(spacing: 14) {
-                    RingAvatar(person, in: model, size: isUpright ? 72 : 60, track: Theme.raised)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(person.name).font(.system(size: 19, weight: .bold)).tracking(-0.3).lineLimit(2)
-                        if let about = person.about { Text(about).font(.system(size: Theme.small)).lineLimit(2) }
-                    }.multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                }.contentShape(.rect)
-            }.buttonStyle(.plain).help("Open \(person.firstName)’s page").accessibilityHint("Opens their page")
-            Text(why).font(.system(size: 19, weight: .bold)).tracking(-0.2).fixedSize(horizontal: false, vertical: true).padding(.top, isUpright ? 18 : 12)
-            if !more.isEmpty { Text(more).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true).padding(.top, 2) }
-            topics.padding(.top, isUpright ? 18 : 12)
+            layout {
+                VStack(alignment: .leading, spacing: isUpright ? 18 : 12) {
+                    who
+                    why
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                topics.frame(maxWidth: .infinity, alignment: .leading).padding(.top, isWide ? 4 : 0)
+            }
             OthersToWriteTo(nudge: pick.nudge, isOnColor: true).padding(.top, 14)
             Spacer(minLength: isUpright ? 20 : 14)
             if model.opened.flatMap({ model.graph.resolve($0.person) }) == person.id { ReachOutcome(person: person).frame(maxWidth: 360).padding(.bottom, 12) }
-            HStack(spacing: 7) {
-                NudgeButtons(nudge: pick.nudge, person: person, sheet: $sheet, fills: false, padding: 13, height: 30)
-                Spacer(minLength: 0)
-                Button { model.putOff(pick.nudge) } label: { Text("Not today").font(.system(size: Theme.text, weight: .semibold)).lineLimit(1).fixedSize().frame(minHeight: 30).contentShape(.rect) }
-                    .buttonStyle(.plain)
-                    .contextMenu { Button("Dismiss", systemImage: "bell.slash") { model.dismiss(pick.nudge) } }
+            // A narrow card has no room for their icons.
+            ViewThatFits(in: .horizontal) {
+                buttons
+                buttons.labelStyle(.titleOnly)
             }
         }
         .foregroundStyle(hue.ink)
@@ -210,18 +206,38 @@ private struct PickCard: View {
         .onCard(hue.tint, radius: Self.radius, hasShadow: false)
     }
 
-    /// What there is to talk about, in two columns where there is room.
-    @ViewBuilder private var topics: some View {
-        let all = Array(model.topics(person).enumerated())
-        if width >= 520, all.count > 1 {
-            HStack(alignment: .top, spacing: 24) {
-                ForEach(0..<2, id: \.self) { side in
-                    VStack(alignment: .leading, spacing: 12) { ForEach(all.filter { $0.offset % 2 == side }, id: \.element.id) { topic($0.element) } }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 12) { ForEach(all, id: \.element.id) { topic($0.element) } }
+    private var who: some View {
+        Button(action: openPage) {
+            HStack(spacing: 14) {
+                RingAvatar(person, in: model, size: isUpright ? 72 : 60, track: Theme.raised)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(person.name).font(.system(size: 19, weight: .bold)).tracking(-0.3).lineLimit(2)
+                    if let about = person.about { Text(about).font(.system(size: Theme.small)).lineLimit(2) }
+                }.multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }.contentShape(.rect)
+        }.buttonStyle(.plain).help("Open \(person.firstName)’s page").accessibilityHint("Opens their page")
+    }
+
+    private var why: some View {
+        let (why, more) = model.phrases.reasons(pick.nudge, person)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(why).font(.system(size: 19, weight: .bold)).tracking(-0.2)
+            if !more.isEmpty { Text(more).font(.system(size: 14)) }
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var topics: some View {
+        VStack(alignment: .leading, spacing: 12) { ForEach(model.topics(person)) { topic($0) } }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 6) {
+            NudgeButtons(nudge: pick.nudge, person: person, sheet: $sheet, fills: false, padding: 11, height: 30)
+            Spacer(minLength: 0)
+            Button { model.putOff(pick.nudge) } label: { Text("Not today").font(.system(size: Theme.text, weight: .semibold)).lineLimit(1).fixedSize().frame(minHeight: 30).contentShape(.rect) }
+                .buttonStyle(.plain)
+                .contextMenu { Button("Dismiss", systemImage: "bell.slash") { model.dismiss(pick.nudge) } }
         }
     }
 

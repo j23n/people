@@ -569,7 +569,7 @@ struct SeeingRow: View {
         } else {
             Button { navigator.event = OpenedEvent(id: event.id) } label: {
                 HStack(spacing: Theme.fit(12, iPad: 11, mac: 9)) {
-                    NobodyYet(size: Theme.fit(44, iPad: 42, mac: 34))
+                    NobodyYet(size: Theme.fit(46, iPad: 44, mac: 36))
                     TwoLines(title: event.title, detail: (event.isAllDay ? "All day" : model.phrases.time(event.date)) + ", " + (event.suggestions.isEmpty ? "add people" : "with whom?")).font(.system(size: Theme.text)).lineLimit(1)
                     Spacer(minLength: 0)
                 }.modifier(DayRowShape(hue: nil))
