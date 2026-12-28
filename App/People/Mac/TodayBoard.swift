@@ -29,11 +29,11 @@ struct TodayBoard: View {
                         sync
                         if width >= 620 {
                             HStack(alignment: .top, spacing: isWide ? 32 : 22) {
-                                day(daily, plan).frame(maxWidth: .infinity)
+                                day(daily, plan, isNarrow: !isWide).frame(maxWidth: .infinity)
                                 beside(daily, plan, isNarrow: !isWide).frame(width: isWide ? 320 : 240)
                             }
                         } else {
-                            day(daily, plan)
+                            day(daily, plan, isNarrow: true)
                             beside(daily, plan, isNarrow: false)
                         }
                     }
@@ -65,11 +65,11 @@ struct TodayBoard: View {
 
     // MARK: The day
 
-    private func day(_ daily: Daily, _ plan: DayPlan) -> some View {
+    private func day(_ daily: Daily, _ plan: DayPlan, isNarrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(model.missingNotes.reversed()) { nudge in
                 let (day, time) = when(nudge.date)
-                Slot(title: day, detail: time, isOnCard: false) { MissingNote(nudge: nudge) }
+                Slot(title: day, detail: time, isOnCard: false) { MissingNote(nudge: nudge, isNarrow: isNarrow) }
             }
             ForEach(plan.meetings) { meeting in slot(meeting) }
             if plan.isFree {
@@ -133,8 +133,8 @@ struct TodayBoard: View {
                 let shown = showsAllNews ? plan.news : Array(plan.news.prefix(Self.newsAtFirst)), more = plan.news.count - shown.count
                 section("Coming up for them") {
                     ForEach(shown) { NewsRow(news: $0) }
-                    if more > 0 {
-                        Button("\(more) more") { showsAllNews = true }.buttonStyle(.plain).font(.system(size: Theme.small, weight: .semibold)).foregroundStyle(Theme.accent).padding(.top, 5)
+                    if plan.news.count > Self.newsAtFirst {
+                        Button(showsAllNews ? "Show less" : "\(more) more") { showsAllNews.toggle() }.buttonStyle(.plain).font(.system(size: Theme.small, weight: .semibold)).foregroundStyle(Theme.accent).padding(.top, 5)
                     }
                 }
             }
@@ -196,10 +196,17 @@ private struct MeetingCard: View {
                     HStack(spacing: 14) {
                         who
                         Spacer(minLength: 0)
-                        HStack(spacing: 6) { choices }
+                        HStack(spacing: 6) {
+                            choices
+                            someoneElse
+                        }
                     }
                     VStack(alignment: .leading, spacing: 11) {
-                        who
+                        HStack(spacing: 10) {
+                            who
+                            Spacer(minLength: 0)
+                            someoneElse
+                        }
                         Flow(spacing: 6) { choices }
                     }
                 }
@@ -217,7 +224,7 @@ private struct MeetingCard: View {
                                 birthday
                             }
                         }
-                        Lines(lines: meeting.lines, namesEach: people.count > 1)
+                        Lines(lines: meeting.lines, about: people)
                     }.contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityHint("Opens their page")
                 if !event.suggestions.isEmpty { EventQuestion(event: event) }
@@ -256,7 +263,7 @@ private struct MeetingCard: View {
         }
     }
 
-    /// The people the title may mean, and a way to say someone else.
+    /// The people the title may mean.
     @ViewBuilder private var choices: some View {
         ForEach(event.suggestions.first ?? [], id: \.self) { id in
             if let person = model.graph.person(id) {
@@ -268,6 +275,9 @@ private struct MeetingCard: View {
                 }.buttonStyle(PillStyle(weight: .tinted(Theme.hue(id)), padding: 9, height: 32)).fixedSize().accessibilityLabel("Add \(person.name)")
             }
         }
+    }
+
+    private var someoneElse: some View {
         Button("Someone else", systemImage: "plus") { navigator.event = OpenedEvent(id: event.id) }.labelStyle(.iconOnly)
             .buttonStyle(PillStyle(weight: .quiet, padding: 10, height: 32)).help("Someone else")
     }
@@ -276,8 +286,9 @@ private struct MeetingCard: View {
 /// What to have in mind, in the words it was written in.
 private struct Lines: View {
     let lines: [DayPlan.Line]
-    /// Whether each line says whom it is about.
-    var namesEach = false
+    /// Whose lines they are. One about someone else, or about one of several
+    /// people, says so.
+    let about: [Person]
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -297,7 +308,7 @@ private struct Lines: View {
 
     private func text(_ line: DayPlan.Line) -> Text {
         let said = Text(line.kind == .message ? "“\(line.words)”" : line.words)
-        guard namesEach, let person = model.graph.person(line.person) else { return said }
+        guard about.count > 1 || line.person != about.first?.id, let person = model.graph.person(line.person) else { return said }
         return Text("\(Text(person.firstName).fontWeight(.semibold))  \(said)")
     }
 
@@ -320,6 +331,7 @@ private extension DayPlan.Line {
 /// A meeting that nothing was written about, with a field for it.
 private struct MissingNote: View {
     let nudge: Nudge
+    let isNarrow: Bool
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
 
@@ -355,7 +367,7 @@ private struct MissingNote: View {
     private var field: some View {
         HStack(spacing: 8) {
             Image(systemName: "pencil").font(.system(size: 12, weight: .semibold)).foregroundStyle(Hue.plum.ink).accessibilityHidden(true)
-            TextField("What do you want to remember?", text: .init(get: { draft?.text ?? "" }, set: write), axis: .vertical)
+            TextField(isNarrow ? "Write a note" : "What do you want to remember?", text: .init(get: { draft?.text ?? "" }, set: write), axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(1...5).font(.system(size: Theme.text)).foregroundStyle(Theme.ink).onSubmit(save)
             if draft?.isReady == true { Button("Save", action: save).buttonStyle(PillStyle(padding: 10, height: 22)) }
         }
@@ -404,7 +416,7 @@ private struct PickCard: View {
                         buttons
                     }
                 }
-                Lines(lines: lines)
+                Lines(lines: lines, about: [person])
                 OthersToWriteTo(nudge: pick.nudge)
                 if model.opened.flatMap({ model.graph.resolve($0.person) }) == person.id { ReachOutcome(person: person).environment(\.isInColumn, true).frame(maxWidth: 360) }
             }.modifier(PersonSheets(sheet: $sheet, person: person))
@@ -460,6 +472,8 @@ private struct PickRow: View {
                 OthersToWriteTo(nudge: pick.nudge)
                 HStack(spacing: 6) {
                     NudgeButtons(nudge: pick.nudge, person: person, sheet: $sheet, fills: false, isOnColor: false, isOnlyMain: isNarrow, padding: 11, height: 28)
+                        // There is no room for three and their icons.
+                        .labelStyle(.titleOnly)
                     Spacer(minLength: 0)
                     NotToday(nudge: pick.nudge)
                 }
@@ -474,7 +488,7 @@ private struct PickRow: View {
     /// better start than how long it has been.
     private var words: (String, String) {
         let (why, more) = model.phrases.reasons(pick.nudge, person)
-        guard pick.nudge.kind == .keepInTouch, let line = lines.first else { return (why, more) }
+        guard pick.nudge.kind == .keepInTouch, let line = lines.first(where: { $0.person == person.id }) else { return (why, more) }
         return (line.kind == .message ? "“\(line.words)”" : line.words, why)
     }
 }
@@ -564,11 +578,14 @@ private struct NewsRow: View {
                     Text(model.phrases.when(news)).font(.system(size: Theme.small, weight: .semibold)).foregroundStyle(Theme.hue(person.id).ink).frame(width: 50, alignment: .leading)
                     RingAvatar(person, in: model, size: 26)
                     Text("\(Text(person.firstName).fontWeight(.semibold).foregroundStyle(Theme.ink))  \(Text(news.text).foregroundStyle(Theme.muted))")
-                        .font(.system(size: Theme.text)).frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.system(size: Theme.text)).multilineTextAlignment(.leading).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }.lineLimit(1).padding(.vertical, 5).contentShape(.rect)
             }
             .buttonStyle(.plain).help(news.text).accessibilityHint("Opens their page")
-            .contextMenu { if news.note != nil { Button("Don’t show this", systemImage: "eye.slash") { model.perform { try model.store.dismiss(news) } } } }
+            .contextMenu {
+                Button("Open page", systemImage: "person") { navigator.open(.person(person.id)) }
+                if news.note != nil { Button("Don’t show this", systemImage: "eye.slash") { model.perform { try model.store.dismiss(news) } } }
+            }
         }
     }
 }
