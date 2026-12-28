@@ -89,6 +89,10 @@ struct NudgeButtons: View {
     @Binding var sheet: PersonSheet?
     /// Whether they share the card's width.
     var fills = true
+    /// Whether they are on a card in the person's color, and not on a white one.
+    var isOnColor = true
+    /// Whether there is only room for the main one.
+    var isOnlyMain = false
     var padding: CGFloat = 10
     let height: CGFloat
     @Environment(AppModel.self) private var model
@@ -97,17 +101,17 @@ struct NudgeButtons: View {
         switch nudge.kind {
         case .promise:
             button("Done", "checkmark", isFirst: true) { model.perform { if let reminder = nudge.reminder { try model.store.finish(reminder, at: model.now) } } }
-            message()
+            if !isOnlyMain { message() }
         case .plan:
             button("Pick a day", "calendar", isFirst: true) { sheet = .plan(nudge) }
-            message()
+            if !isOnlyMain { message() }
         case .keepInTouch, .afterMeeting:
             call(isFirst: true)
-            message()
+            if !isOnlyMain { message() }
         case .remembrance: button("Done", "checkmark", isFirst: true) { model.dismiss(nudge) }
         case .birthday, .replyOwed:
             message(isFirst: true)
-            call()
+            if !isOnlyMain { call() }
         }
     }
 
@@ -121,7 +125,7 @@ struct NudgeButtons: View {
 
     private func button(_ title: String, _ symbol: String, isFirst: Bool = false, action: @escaping () -> Void) -> some View {
         let hue = Theme.hue(person.id)
-        return Button(title, systemImage: symbol, action: action).buttonStyle(PillStyle(weight: isFirst ? .filled(hue) : .raised(hue), fills: fills, padding: padding, height: height))
+        return Button(title, systemImage: symbol, action: action).buttonStyle(PillStyle(weight: isFirst ? .filled(hue) : isOnColor ? .raised(hue) : .tinted(hue), fills: fills, padding: padding, height: height))
     }
 }
 

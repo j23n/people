@@ -147,7 +147,7 @@ enum DemoData {
         let more: [(name: String, tags: [String], circle: SocialCircle?, from: String?, note: String?, ago: Int)] = [
             ("Lena Vogt", [], .inner, "Sister", "Mom’s 70th is on March 13. Lena books the place, I do the music.", 7),
             ("David Okoro", ["Hiking group"], .close, nil, "Half marathon in April. Said yes to training together on Thursdays.", 5),
-            ("Nadia Rahimi", [], .close, "City library", "Curating the map exhibition. It opens in March, and she can get us in early.", 28),
+            ("Nadia Rahimi", [], .close, "City library", "The map exhibition opens in March. She can get us in early.", 28),
             ("Yuki Tanabe", ["Neighbors"], .close, nil, "In Kyoto until March. I water the plants, the fern on Wednesdays.", 35),
             ("Aisha Bello", ["Hiking group"], .close, nil, "Second child due in May.", 49),
             ("Ingrid Solberg", [], .wider, "First boss", "Retires in June.", 243),
@@ -220,11 +220,13 @@ enum DemoData {
         event("choir-16", "Choir", date(2026, 12, 16, 17), "Town hall", minutes: 90, .weekday)
         event("interview", "Interview", date(2026, 12, 17, 11), minutes: 45, with: [Identity(.email, "k.brandt@example.org")])
         // Still to come.
-        event("coffee", "Coffee with Hanna", date(2026, 12, 22, 15, 30), "Harbor café", minutes: 45)
+        if !UserDefaults.standard.bool(forKey: "free") {
+            event("coffee", "Coffee with Hanna", date(2026, 12, 22, 15, 30), "Harbor café", minutes: 45)
+            add(phone(103), .meeting, .none, date(2026, 12, 22, 12, 30), "Café Linde", title: "Lunch with Ines", minutes: 60)
+            add(phone(101), .meeting, .none, date(2026, 12, 22, 18), "Central station", title: "Train with Mara", minutes: 90)
+        }
         event("choir-23", "Choir", date(2026, 12, 23, 17), "Town hall", minutes: 90, .weekday)
         event("walk", "Walk with Elise", date(2026, 12, 26, 11), "City park", minutes: 90)
-        add(phone(103), .meeting, .none, date(2026, 12, 22, 12, 30), "Café Linde", title: "Lunch with Ines", minutes: 60)
-        add(phone(101), .meeting, .none, date(2026, 12, 22, 18), "Central station", title: "Train with Mara", minutes: 90)
         add(phone(108), .meeting, .none, date(2026, 12, 23, 19), "14 Garden Row", title: "Dinner at Jonas’s", minutes: 180)
         add(phone(105), .meeting, .none, date(2026, 12, 24, 15), title: "Call Hanna", minutes: 30)
         add(phone(102), .meeting, .none, date(2026, 12, 28, 9, 30), title: "Planning", minutes: 60)
