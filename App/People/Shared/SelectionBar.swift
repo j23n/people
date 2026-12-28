@@ -68,9 +68,10 @@ struct SelectionBar: View {
 
     private var groups: some View {
         let all = model.graph.groups, shared = all.filter { !people.isDisjoint(with: model.graph.members(ofGroup: $0)) }
+        let missing = all.filter { !people.isSubset(of: model.graph.members(ofGroup: $0)) }
         return Menu("Group") {
             Section("Add to") {
-                ForEach(all, id: \.self) { group in
+                ForEach(missing, id: \.self) { group in
                     let title = PeopleGraph.title(ofGroup: group)
                     Button(title) { change("Added to \(title)") { try $0.setMembers(people, of: group, to: true) } }
                 }
@@ -103,7 +104,8 @@ struct SelectionBar: View {
     }
 }
 
-/// A menu that looks like the button beside it.
+/// A menu that looks like the button beside it. It opens upwards, and would
+/// have its last choice on top.
 private struct BarMenu: ViewModifier {
-    func body(content: Content) -> some View { content.menuStyle(.button).buttonStyle(.pill(.quiet)).menuIndicator(.hidden) }
+    func body(content: Content) -> some View { content.menuStyle(.button).buttonStyle(.pill(.quiet)).menuIndicator(.hidden).menuOrder(.fixed) }
 }

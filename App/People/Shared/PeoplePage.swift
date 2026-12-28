@@ -268,7 +268,7 @@ struct PeoplePage: View {
         let next = people.firstIndex { $0.id == navigator.selected }.map { $0 + (direction == .down ? 1 : -1) } ?? 0
         guard people.indices.contains(next) else { return }
         navigator.open(.subject(people[next].id))
-        proxy.scrollTo(people[next].id)
+        proxy.scrollTo(AddressBookList.Place(section: sections.first { $0.rows.contains { $0.id == people[next].id } }?.kind ?? .everyone, person: people[next].id))
     }
     #endif
 }
@@ -295,6 +295,13 @@ private struct AddressBookList: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
 
+    /// Names a row for the scroll view. With the person alone, a row that goes
+    /// to another section would keep the corners it had.
+    struct Place: Hashable {
+        let section: AddressBookSection.Kind
+        let person: PersonSummary.Subject
+    }
+
     var body: some View {
         ForEach(sections) { section in
             if case let .circle(circle) = section.kind {
@@ -305,7 +312,7 @@ private struct AddressBookList: View {
                 AddressBookRow(row: row, isWide: width >= Theme.fit(700, iPad: 560, mac: 480), isOpen: row.id == navigator.selected, isSelected: selection.map { row.person.person.map($0.contains) ?? false }) { tap(row.person) }
                     .modifier(PersonSummaryMenu(person: row.person, select: selection == nil ? select : nil))
                     .onCard(isFirst: isFirst, isLast: row.id == section.rows.last?.id)
-                    .id(row.id)
+                    .id(Place(section: section.kind, person: row.id))
             }
         }
     }
