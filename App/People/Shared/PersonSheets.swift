@@ -56,7 +56,7 @@ struct PersonSheets: ViewModifier {
         }
         .alert("Delete \(person.name)?", isPresented: .init(get: { sheet == .delete }, set: { if !$0, sheet == .delete { sheet = nil } })) {
             Button("Delete", role: .destructive) {
-                model.delete(person)
+                model.delete([person])
                 navigator.leave()
             }
             Button("Cancel", role: .cancel) {}

@@ -20,8 +20,6 @@ public struct PersonSummary: Identifiable, Sendable, Hashable {
     public var isWork = false
     /// Where you know them from: their groups, or where they work.
     public var from: String?
-    /// The latest thing you wrote about them.
-    public var note: String?
 
     /// Which of the palette's colours belongs to this person. The same on
     /// every device, because it comes from their identifier.
@@ -235,8 +233,7 @@ public final class PeopleStore: Sendable {
 
     private func summary(_ person: Person, contact: LastContact?, _ graph: PeopleGraph) -> PersonSummary {
         PersonSummary(id: .person(person.id), name: person.name, initials: person.initials, groups: person.tags, lastContact: contact, photo: person.photo,
-                      circle: person.circle, intervalDays: person.intervalDays, isWork: person.isWork, from: person.from,
-                      note: graph.notes[person.id]?.filter { !$0.text.isEmpty }.max { ($0.date, $0.id) < ($1.date, $1.id) }?.plain)
+                      circle: person.circle, intervalDays: person.intervalDays, isWork: person.isWork, from: person.from)
     }
 
     func lastContacts(_ graph: PeopleGraph, latest: [Identity: HistoryItem], phrases: Phrases) -> [EntityID: LastContact] {

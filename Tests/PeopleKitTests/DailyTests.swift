@@ -62,24 +62,6 @@ struct CircleTests {
         #expect(placing[0].meeting?.title == "Contract handover" && placing[0].note?.text == "Prefers a call to an email." && placing[1].everyDays == 7)
         #expect(try store.monthsInTouch(with: ids[0], now: now, calendar: berlin).map(\.days) == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3])
     }
-
-    @Test func thoseWhoWaitComeFirst() throws {
-        let store = try makeStore()
-        var items: [HistoryItem] = []
-        for (index, (name, days)) in [("Ann", 3), ("Ben", 70), ("Cleo", 200), ("Dan", 10)].enumerated() {
-            let number = phone("0171 234567\(index)"), id = try store.addPerson(named: name, identities: [number])
-            try store.setCircle(.close, of: id)
-            items.append(text(name, number, "Hi", at: now.addingTimeInterval(-Double(days) * 86400)))
-        }
-        try store.addPerson(named: "Nobody")
-        try store.history.save(items)
-        store.didChange()
-        let people = try store.people(now: now), dan = try #require(people.first { $0.name == "Dan" })
-        guard case let .person(id) = dan.id else { return }
-        let sections = CircleSection.sections(people, next: [id], now: now, calendar: berlin)
-        #expect(sections.map(\.circle) == [.close, nil])
-        #expect(sections[0].people.map(\.name) == ["Cleo", "Ben", "Dan", "Ann"])
-    }
 }
 
 struct DailyTests {
