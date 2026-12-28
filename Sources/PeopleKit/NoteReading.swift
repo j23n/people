@@ -13,8 +13,21 @@ public struct NoteReading: Sendable, Equatable {
 
     /// A day to come, and what is on then.
     public struct Day: Sendable, Equatable {
+        /// How exactly the text names it. "In March" starts on the 1st, and
+        /// means the whole month.
+        public enum Precision: Sendable { case day, week, month, season, year }
+
         public let title: String
+        /// All of the sentence it is in.
+        public let sentence: String
         public let date: Date
+        public let precision: Precision
+        /// Whether something starts or ends then, as in "until March", which the
+        /// title doesn't say.
+        public let isLimit: Bool
+        /// Whether the sentence tells of something that is over, so that the
+        /// day may be as well.
+        public let isPast: Bool
         public let range: Range<String.Index>
         /// The name closest before it.
         public let person: EntityID?
@@ -99,20 +112,25 @@ public struct NoteReader: Sendable {
         days.sort { $0.range.lowerBound < $1.range.lowerBound }
         let note = Markdown(days.isEmpty ? "" : text)
         reading.days = days.map { day in
-            .init(title: title(of: day, in: note, words), date: day.date, range: day.range, person: reading.mentions.last { $0.range.lowerBound < day.range.upperBound }?.people.first)
+            let texts = title(of: day, in: note, words)
+            return NoteReading.Day(
+                title: texts.title, sentence: texts.sentence, date: day.date, precision: day.precision,
+                isLimit: words.contains { $0.range.lowerBound == day.range.lowerBound && Self.limits.contains($0.key) },
+                isPast: words.contains { $0.sentence == day.sentence && Self.over.contains($0.key) },
+                range: day.range, person: reading.mentions.last { $0.range.lowerBound < day.range.upperBound }?.people.first)
         }
         return reading
     }
 
     // MARK: Days
 
-    private struct FoundDay { var date: Date; var range: Range<String.Index>; var sentence: Int }
+    private struct FoundDay { var date: Date; var precision: NoteReading.Day.Precision; var range: Range<String.Index>; var sentence: Int }
 
     private func days(in text: String, _ words: [Word]) -> [FoundDay] {
         var result: [FoundDay] = [], index = 0
         let today = calendar.startOfDay(for: now), latest = calendar.date(byAdding: .day, value: 400, to: today) ?? today
         while index < words.count {
-            guard let (date, end) = day(words, at: index), date > today, date <= latest else { index += 1; continue }
+            guard let (date, end, precision) = day(words, at: index), date > today, date <= latest else { index += 1; continue }
             var start = index, last = end
             // "since May" is over, and "on May 3" is all of it.
             if start > 0, words[start - 1].sentence == words[index].sentence {
@@ -120,7 +138,7 @@ public struct NoteReader: Sendable {
                 if Self.before.contains(words[start - 1].key) { start -= 1 }
             }
             last = time(words, after: last)
-            result.append(FoundDay(date: date, range: words[start].range.lowerBound..<words[last - 1].range.upperBound, sentence: words[index].sentence))
+            result.append(FoundDay(date: date, precision: precision, range: words[start].range.lowerBound..<words[last - 1].range.upperBound, sentence: words[index].sentence))
             index = last
         }
         return result
@@ -136,45 +154,46 @@ public struct NoteReader: Sendable {
         return last
     }
 
-    /// The day that the words from `index` on name, and where they end.
-    private func day(_ words: [Word], at index: Int) -> (Date, Int)? {
+    /// The day that the words from `index` on name, where they end, and how
+    /// exact they are.
+    private func day(_ words: [Word], at index: Int) -> (Date, Int, NoteReading.Day.Precision)? {
         let word = words[index], today = calendar.startOfDay(for: now)
         func key(_ offset: Int) -> String? { index + offset < words.count && words[index + offset].sentence == word.sentence ? words[index + offset].key : nil }
         func isAfter(_ keys: Set<String>) -> Bool { index > 0 && words[index - 1].sentence == word.sentence && keys.contains(words[index - 1].key) }
         func adding(_ unit: Calendar.Component, _ count: Int) -> Date? { calendar.date(byAdding: unit, value: count, to: today) }
 
         // "tomorrow". The German word means the morning with a capital.
-        if word.key == "tomorrow" || word.text == "morgen" { return adding(.day, 1).map { ($0, index + 1) } }
-        if word.key == "ubermorgen" { return adding(.day, 2).map { ($0, index + 1) } }
+        if word.key == "tomorrow" || word.text == "morgen" { return adding(.day, 1).map { ($0, index + 1, .day) } }
+        if word.key == "ubermorgen" { return adding(.day, 2).map { ($0, index + 1, .day) } }
         // "2027-02-01"
         let parts = word.key.split(separator: "-").compactMap { Int($0) }
-        if parts.count == 3, parts[0] > 2000 { return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])).map { ($0, index + 1) } }
+        if parts.count == 3, parts[0] > 2000 { return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])).map { ($0, index + 1, .day) } }
         // "in 3 weeks"
         if word.key == "in", let count = key(1).flatMap(Self.number), let unit = key(2).flatMap({ Self.units[$0] }) {
-            return adding(unit.0, count * unit.1).map { ($0, index + 3) }
+            return adding(unit.0, count * unit.1).map { ($0, index + 3, Self.precision(unit)) }
         }
         // "next week"
         if ["next", "nachste", "nachsten", "nachster", "nachstes"].contains(word.key), let next = key(1), let unit = Self.units[next] {
-            if unit.1 == 7 { return calendar.nextDate(after: today, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime).map { ($0, index + 2) } }
+            if unit.1 == 7 { return calendar.nextDate(after: today, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime).map { ($0, index + 2, .week) } }
             guard unit.0 != .day, let start = calendar.dateInterval(of: unit.0, for: today)?.start else { return nil }
-            return calendar.date(byAdding: unit.0, value: 1, to: start).map { ($0, index + 2) }
+            return calendar.date(byAdding: unit.0, value: 1, to: start).map { ($0, index + 2, Self.precision(unit)) }
         }
         // "Thursday"
         if word.text.first?.isUppercase == true, let weekday = Self.weekdays[word.key] {
-            return calendar.nextDate(after: today, matching: DateComponents(weekday: weekday), matchingPolicy: .nextTime).map { ($0, index + 1) }
+            return calendar.nextDate(after: today, matching: DateComponents(weekday: weekday), matchingPolicy: .nextTime).map { ($0, index + 1, .day) }
         }
         // "3 May", "3rd of May", "3. Mai"
         if let day = Self.dayOfMonth(word.key) {
             let offset = key(1) == "of" ? 2 : 1
-            if let month = key(offset).flatMap({ Self.months[$0] }) { return next(month, day, year: key(offset + 1)).map { ($0.0, index + offset + $0.1) } }
+            if let month = key(offset).flatMap({ Self.months[$0] }) { return next(month, day, year: key(offset + 1)).map { ($0.0, index + offset + $0.1, .day) } }
         }
         if word.text.first?.isUppercase == true, let month = Self.months[word.key] {
             // "May 3"
-            if let day = key(1).flatMap(Self.dayOfMonth) { return next(month, day, year: key(2)).map { ($0.0, index + 1 + $0.1) } }
+            if let day = key(1).flatMap(Self.dayOfMonth) { return next(month, day, year: key(2)).map { ($0.0, index + 1 + $0.1, .day) } }
             // "in May", but not "May I" or "at May Street"
-            if isAfter(Self.before), index + 1 == words.count || words[index + 1].sentence != word.sentence || words[index + 1].text.first?.isUppercase == false { return next(month, 1, year: key(1)).map { ($0.0, index + $0.1) } }
+            if isAfter(Self.before), index + 1 == words.count || words[index + 1].sentence != word.sentence || words[index + 1].text.first?.isUppercase == false { return next(month, 1, year: key(1)).map { ($0.0, index + $0.1, .month) } }
         }
-        if let (month, day) = Self.seasons[word.key], isAfter(Self.before) { return next(month, day, year: key(1)).map { ($0.0, index + $0.1) } }
+        if let (month, day) = Self.seasons[word.key], isAfter(Self.before) { return next(month, day, year: key(1)).map { ($0.0, index + $0.1, .season) } }
         return nil
     }
 
@@ -188,19 +207,22 @@ public struct NoteReader: Sendable {
         return (Birthday(month: month, day: day).next(onOrAfter: now, calendar: calendar), 1)
     }
 
-    /// The sentence without the day.
-    private func title(of day: FoundDay, in note: Markdown, _ words: [Word]) -> String {
+    /// The sentence without the day, and all of it.
+    private func title(of day: FoundDay, in note: Markdown, _ words: [Word]) -> (title: String, sentence: String) {
         let text = note.text
         let own = words.filter { $0.sentence == day.sentence }
-        guard let first = own.first, let last = own.last else { return "" }
+        guard let first = own.first, let last = own.last else { return ("", "") }
         let whole = note.plain(in: first.range.lowerBound..<last.range.upperBound)
         var parts = [text[first.range.lowerBound..<max(first.range.lowerBound, day.range.lowerBound)], text[min(day.range.upperBound, last.range.upperBound)..<last.range.upperBound]]
             .map { note.plain(in: $0.startIndex..<$0.endIndex).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)) }.filter { !$0.isEmpty }
         // "Starts, and moves" reads better than "Starts and moves" without it.
         if parts.count == 2, text[..<day.range.lowerBound].last == "," || text[day.range.upperBound...].first == "," { parts = [parts.joined(separator: ", ")] }
-        let rest = parts.joined(separator: " ")
-        let title = rest.split(separator: " ").count > 1 ? rest : whole
-        return String((title.prefix(1).uppercased() + title.dropFirst()).prefix(80))
+        var rest = parts.joined(separator: " ").split(separator: " ")
+        // "Mom’s 70th is on March 13"
+        if parts.count == 1, rest.count > 2, let word = rest.last, Self.copulas.contains(TitleReader.key(String(word))) { rest.removeLast() }
+        let title = rest.count > 1 ? rest.joined(separator: " ") : whole
+        func line(_ text: String) -> String { String((text.prefix(1).uppercased() + text.dropFirst()).prefix(80)) }
+        return (line(title), line(whole))
     }
 
     // MARK: Words, in English and German
@@ -221,6 +243,16 @@ public struct NoteReader: Sendable {
     }()
     private static let before: Set<String> = ["on", "in", "by", "at", "this", "next", "until", "from", "for", "am", "im", "bis", "ab", "zum", "diesen", "nachsten"]
     private static let past: Set<String> = ["since", "last", "seit", "letzten", "letzte", "letztes", "born", "geboren", "ago"]
+    private static let limits: Set<String> = ["until", "by", "from", "bis", "ab"]
+    private static let copulas: Set<String> = ["is", "are", "ist", "sind"]
+    /// Words that tell of something that is over.
+    private static let over: Set<String> = contactVerbs.union([
+        "was", "were", "did", "had", "went", "came", "met", "ran", "moved", "started", "finished", "married", "retired", "spent", "stayed", "died", "born", "hurt",
+        "war", "waren", "hatte", "ging", "kam", "geheiratet", "gestorben", "geboren", "gewesen",
+    ])
+    private static func precision(_ unit: (Calendar.Component, Int)) -> NoteReading.Day.Precision {
+        switch unit { case (.month, _): .month; case (.year, _): .year; case (_, 7): .week; default: .day }
+    }
     private static let units: [String: (Calendar.Component, Int)] = [
         "day": (.day, 1), "days": (.day, 1), "tag": (.day, 1), "tagen": (.day, 1),
         "week": (.day, 7), "weeks": (.day, 7), "woche": (.day, 7), "wochen": (.day, 7),

@@ -13,13 +13,15 @@ enum Route: Hashable {
     static func person(_ id: EntityID) -> Route { .subject(.person(id)) }
 }
 
-/// What Today shows beside its list.
+#if os(iOS)
+/// What a wide Today shows beside its list.
 enum BesideToday: Equatable {
     /// Someone's card among those to get in touch with.
     case card(EntityID)
     /// Someone's page.
     case page(EntityID)
 }
+#endif
 
 #if os(macOS)
 /// Where the window is.
@@ -39,14 +41,12 @@ final class Navigator {
     var place: Place? = .today {
         didSet {
             guard place != oldValue else { return }
-            (path, picked) = ([], nil)
+            path = []
             if place?.isPeople != oldValue?.isPeople { selected = nil }
         }
     }
     /// Shown beside the people, or beside the ones to review.
     var selected: PersonSummary.Subject?
-    /// Whoever was picked on Today, and not who is next.
-    var picked: BesideToday?
     /// The pages on top of the place, the last one in front.
     private(set) var path: [Route] = []
     var event: OpenedEvent?

@@ -35,6 +35,7 @@ A predictable name lets two devices that make the same link while offline end up
 - **`text`** of a note is Markdown, as it was typed. Versions from before that show the marks.
 - **`deathday`** on a person is written like `birthday`: `2023-12-24`, or `--12-24` without the year. Someone who has one keeps `intervalDays` and `circle`, but the app doesn't go by the days any more. Versions from before this ignore it and go on reminding. `birthdayLeadDays` counts for both days.
 - **`goodToKnow`** on a person is text that merges word by word, like a note.
+- **A dismissal** of something that a note says is coming up has the name `news:<note>:<day>`, so it comes back once the note names another day. Versions from before this ignore it.
 - **A reminder to talk again** has `talk` as its `source`. Being in touch settles it. When someone says what it is about, the source goes and it stays until it's done.
 
 ## Conflicts

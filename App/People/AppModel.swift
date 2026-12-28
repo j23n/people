@@ -34,6 +34,8 @@ final class AppModel {
     /// The same people, by who they are.
     private var summaries: [EntityID: PersonSummary] = [:]
     private(set) var daily = Daily()
+    /// What the Mac shows of the day.
+    private(set) var plan = DayPlan()
     /// A note to have in mind for someone you see today.
     private(set) var recall: (event: Event, note: Note)?
     /// How many people could be put in a circle in one go.
@@ -333,7 +335,7 @@ final class AppModel {
                     let daily = try store.daily(now: now)
                     return Loaded(
                         graph: try store.graph(), people: people, byName: PersonSummary.byName(people), ways: try store.ways(now: now), unnamed: try store.unnamed(now: now), openEvents: try store.openEvents(now: now),
-                        daily: daily, recall: try store.noteToRecall(for: daily), toPlace: try store.toPlace(now: now).count,
+                        daily: daily, plan: Self.isMac ? try store.dayPlan(for: daily, now: now) : DayPlan(), recall: try store.noteToRecall(for: daily), toPlace: try store.toPlace(now: now).count,
                         reader: try store.noteReader(now: now), review: try store.reviewItems(), settled: try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)))
                 }.value
                 show(result)
@@ -351,7 +353,7 @@ final class AppModel {
     /// Everything that is read at once.
     private struct Loaded: Sendable {
         var graph: PeopleGraph, people: [PersonSummary], byName: [PersonSummary], ways: [EntityID: [Reaching.Option]], unnamed: [PersonSummary], openEvents: [Event]
-        var daily: Daily, recall: (event: Event, note: Note)?, toPlace: Int
+        var daily: Daily, plan: DayPlan, recall: (event: Event, note: Note)?, toPlace: Int
         var reader: NoteReader, review: [ReviewItem], settled: [SettledChange]
     }
 
@@ -363,7 +365,7 @@ final class AppModel {
         waysToReach = loaded.ways
         allUnnamed = loaded.unnamed
         openEvents = loaded.openEvents
-        (daily, recall, toPlace, noteReader) = (loaded.daily, loaded.recall, loaded.toPlace, loaded.reader)
+        (daily, plan, recall, toPlace, noteReader) = (loaded.daily, loaded.plan, loaded.recall, loaded.toPlace, loaded.reader)
         openReview = loaded.review
         settled = loaded.settled
     }
@@ -813,6 +815,16 @@ final class AppModel {
         default: break
         }
         if UserDefaults.standard.bool(forKey: "placing") { isPlacing = true }
+        // One was called, and another put off.
+        let picks = daily.picks
+        switch UserDefaults.standard.string(forKey: "settled") {
+        case "some" where picks.count > 1:
+            perform { try store.recordOutreach(to: picks[0].id, by: .phone, at: now) }
+            putOff(picks[1].nudge)
+        case "all":
+            for pick in picks { dismiss(pick.nudge) }
+        default: break
+        }
     }
     #endif
 }

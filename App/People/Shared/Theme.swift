@@ -120,7 +120,9 @@ struct Avatar: View {
             .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill().clipShape(.circle) } }
             .accessibilityHidden(true)
             .task(id: photo) {
-                guard let photo, image == nil, let found = await PhotoCache.load(photo, from: model.store.photos) else { return }
+                // Another avatar may have loaded it since this one was drawn, and
+                // only `loaded` draws it again.
+                guard let photo, loaded?.photo != photo, let found = await PhotoCache.load(photo, from: model.store.photos) else { return }
                 if !Task.isCancelled { loaded = (photo, found) }
             }
     }

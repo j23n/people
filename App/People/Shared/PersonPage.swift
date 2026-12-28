@@ -179,8 +179,14 @@ extension Phrases {
 
     /// "7 months since you talked. You wanted every 2 months."
     func reason(_ nudge: Nudge, _ person: Person) -> String {
-        if nudge.kind == .keepInTouch, let days = person.intervalDays { return "\(nudge.detail). You wanted \(every(days: days))." }
-        return "\(nudge.title). \(nudge.detail)."
+        let (why, more) = reasons(nudge, person)
+        return "\(why). \(more)."
+    }
+
+    /// The same in two parts, for a title and a line below it.
+    func reasons(_ nudge: Nudge, _ person: Person) -> (why: String, more: String) {
+        if nudge.kind == .keepInTouch, let days = person.intervalDays { return (nudge.detail, "You wanted \(every(days: days))") }
+        return (nudge.title, nudge.detail)
     }
 }
 

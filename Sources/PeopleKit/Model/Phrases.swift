@@ -84,7 +84,7 @@ public struct Phrases: Sendable {
     /// "Tue"
     public func weekday(_ date: Date) -> String { format(.dateTime.weekday(.abbreviated), date) }
     /// "Wednesday"
-    func weekdayName(_ date: Date) -> String { format(.dateTime.weekday(.wide), date) }
+    public func weekdayName(_ date: Date) -> String { format(.dateTime.weekday(.wide), date) }
     /// "December 2026"
     public func month(_ date: Date) -> String { format(.dateTime.month(.wide).year(), date) }
     /// "10:02"
