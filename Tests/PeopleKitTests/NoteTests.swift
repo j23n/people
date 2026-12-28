@@ -50,7 +50,7 @@ struct NoteReadingTests {
         ("Moves to Turku in 3 weeks", "Moves to Turku: 2027-01-12"),
         ("Exam on Thursday, then home", "Exam, then home: 2026-12-24"),
         ("Half marathon in April", "Half marathon: 2027-04-01"),
-        ("Mom’s 70th is on March 13", "Mom’s 70th is: 2027-03-13"),
+        ("Mom’s 70th is on March 13", "Mom’s 70th: 2027-03-13"),
         ("Zieht am 1. Februar um", "Zieht um: 2027-02-01"),
         ("Back on 3 May 2027 at 5:30 pm", "Back on 3 May 2027 at 5:30 pm: 2027-05-03"),
         ("Presents by 2027-01-03", "Presents by 2027-01-03: 2027-01-03"),
