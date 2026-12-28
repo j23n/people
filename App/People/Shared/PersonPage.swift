@@ -5,8 +5,6 @@ import SwiftUI
 /// between you, and how to reach them.
 struct PersonPage: View {
     let id: EntityID
-    /// Why they are up today, where that is why the page is open.
-    var pick: Daily.Pick?
     @Environment(AppModel.self) private var model
     @State private var nudges: [Nudge] = []
     @State private var sheet: PersonSheet?
@@ -42,7 +40,7 @@ struct PersonPage: View {
     private func page(_ person: Person) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                PersonHeader(person: person, pick: pick, isWide: isWide, sheet: $sheet)
+                PersonHeader(person: person, isWide: isWide, sheet: $sheet)
                 Group {
                     if isWide {
                         HStack(alignment: .top, spacing: Self.gap) {
@@ -80,7 +78,7 @@ struct PersonPage: View {
 
     /// What the app would like to know.
     @ViewBuilder private func questions(_ person: Person) -> some View { PersonQuestions(person: person) }
-    private func next(_ person: Person) -> some View { NextCards(person: person, nudges: nudges.filter { $0.id != pick?.nudge.id || [.plan, .promise, .remembrance].contains($0.kind) }, sheet: $sheet) }
+    private func next(_ person: Person) -> some View { NextCards(person: person, nudges: nudges, sheet: $sheet) }
 
     @ViewBuilder private func rest(_ person: Person) -> some View {
         PersonSection("Contact", action: ("Edit", { sheet = .details })) { PersonDetails(person: person) }
@@ -190,14 +188,11 @@ extension Phrases {
 
 private struct PersonHeader: View {
     let person: Person
-    let pick: Daily.Pick?
     let isWide: Bool
     @Binding var sheet: PersonSheet?
     @Environment(AppModel.self) private var model
 
     private var hue: Hue { Theme.hue(person.id) }
-    /// Someone to get in touch with today.
-    private var open: Nudge? { pick.flatMap { $0.state == .open ? $0.nudge : nil } }
 
     var body: some View {
         Group {
@@ -233,31 +228,23 @@ private struct PersonHeader: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(person.name).font(.system(size: Theme.fit(27, iPad: 25, mac: 23), weight: .bold)).tracking(-0.3).lineLimit(3).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                 if let about = person.about { Text(about).font(.system(size: Theme.text)).lineLimit(2) }
-                Text(open.map { model.phrases.reason($0, person) } ?? person.deathday.map(model.phrases.died) ?? model.phrases.inTouch(model.summary(person.id)?.lastContact))
-                    .font(.system(size: Theme.text, weight: isWide || open != nil ? .semibold : .regular)).fixedSize(horizontal: false, vertical: true)
+                Text(person.deathday.map(model.phrases.died) ?? model.phrases.inTouch(model.summary(person.id)?.lastContact))
+                    .font(.system(size: Theme.text, weight: isWide ? .semibold : .regular)).fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     @ViewBuilder private var buttons: some View {
-        let callsFirst = open?.kind == .keepInTouch
         if !person.hasDied {
-            if callsFirst { call(.filled(hue)) }
-            Button("Message", systemImage: "bubble.left") { sheet = .message }.buttonStyle(.pill(callsFirst ? .raised(hue) : .filled(hue), fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false).reachPopover(.message, person: person, sheet: $sheet)
-            if !callsFirst { call(.raised(hue)) }
+            Button("Message", systemImage: "bubble.left") { sheet = .message }.buttonStyle(.pill(.filled(hue), fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false).reachPopover(.message, person: person, sheet: $sheet)
+            Button("Call", systemImage: "phone") { sheet = .call }.buttonStyle(.pill(.raised(hue), fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false).reachPopover(.call, person: person, sheet: $sheet)
         }
-        if let open {
-            Button("Not today") { model.perform { try model.store.dismiss(open, until: model.tomorrow, at: model.now) } }.buttonStyle(.pill(.raised(hue), fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false)
-        } else if !isWide || person.hasDied {
+        if !isWide || person.hasDied {
             Button("Note", systemImage: "pencil") { model.write(about: person.id) }.buttonStyle(.pill(.raised(hue), fills: true, padding: Self.padding))
         }
     }
 
     private static let padding: CGFloat = Theme.fit(8, iPad: 14, mac: 12)
-
-    private func call(_ weight: PillStyle.Weight) -> some View {
-        Button("Call", systemImage: "phone") { sheet = .call }.buttonStyle(.pill(weight, fills: !isWide, padding: Self.padding)).fixedSize(horizontal: isWide, vertical: false).reachPopover(.call, person: person, sheet: $sheet)
-    }
 }
 
 extension View {

@@ -35,58 +35,115 @@ extension AppModel {
 
 // MARK: One at a time
 
+/// One of the cards side by side.
+private enum DeckPage: Hashable {
+    case person(EntityID)
+    /// After the last one, once everyone is done.
+    case done
+}
+
+/// The cards of whom to get in touch with, side by side. A swipe leads to the
+/// one before or after, and changes nothing about anyone.
+private struct CardDeck: View {
+    let daily: Daily
+    let pages: [DeckPage]
+    @Binding var page: DeckPage
+    /// Where the cards are scrolled to.
+    @State private var position: DeckPage?
+
+    init(daily: Daily, pages: [DeckPage], page: Binding<DeckPage>) {
+        (self.daily, self.pages, _page) = (daily, pages, page)
+        _position = State(initialValue: page.wrappedValue)
+    }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(pages, id: \.self) { one in
+                    card(one)
+                        // What shows of the cards beside it only leads there.
+                        .overlay { if one != page { Color.clear.contentShape(.rect).onTapGesture { page = one } } }
+                        .accessibilityHidden(one != page)
+                        .containerRelativeFrame(.horizontal)
+                        .scrollTransition { card, phase in card.opacity(phase.isIdentity ? 1 : 0.5) }
+                }
+            }.scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, Theme.margin, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+        .scrollPosition(id: $position)
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollClipDisabled()
+        .onChange(of: position) { _, now in if let now, now != page { page = now } }
+        .onChange(of: page) { _, now in if now != position { withAnimation(.snappy) { position = now } } }
+    }
+
+    @ViewBuilder private func card(_ page: DeckPage) -> some View {
+        switch page {
+        case let .person(id): if let pick = daily.picks.first(where: { $0.id == id }) { TodayCard(pick: pick) }
+        case .done: TodayDone(daily: daily)
+        }
+    }
+}
+
 /// On the iPhone, one person fills the screen.
 private struct TodayCards: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
-    /// Whoever was picked from the faces, and not who is next.
-    @State private var shown: EntityID?
+    /// Whoever was swiped to or picked from the faces, and not who is next.
+    @State private var picked: DeckPage?
 
     var body: some View {
-        let daily = model.daily
-        let pick = daily.picks.first { $0.id == shown } ?? daily.current
+        let daily = model.daily, pages = pages(daily), page = page(daily, pages)
         GeometryReader { space in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    header(daily, pick)
+                    header(daily, page)
                     SyncOfferView(model: model.syncModel)
                     SyncProgressView(model: model.syncModel)
                     if !daily.seeing.isEmpty { SeeingPills(events: daily.seeing) }
-                    Group {
-                        if let pick, let person = model.graph.person(pick.id) {
-                            TodayCard(pick: pick, person: person).id(pick.id).transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)).combined(with: .opacity))
-                        } else { TodayDone(daily: daily) }
-                    }.frame(maxHeight: .infinity)
-                    if pick != nil { more(daily) }
+                    CardDeck(daily: daily, pages: pages, page: .init(get: { page }, set: { picked = $0 })).padding(.horizontal, -Theme.margin)
+                    // The last card has them otherwise.
+                    if daily.current != nil { more(daily) }
                 }
                 .padding(.horizontal, Theme.margin).padding(.top, Theme.fit(8, iPad: 8, mac: 16)).padding(.bottom, 12)
                 .frame(maxWidth: 640).frame(maxWidth: .infinity)
-                // The card takes what is left of the screen.
-                .frame(minHeight: pick == nil || !hasMore(daily) ? space.size.height : nil)
-                .animation(.snappy, value: pick?.id)
             }
+            // The card takes what is left of the screen.
             .environment(\.cardHeight, max(420, space.size.height - (daily.seeing.isEmpty ? 90 : 150)))
             .refreshable { await model.sync() }
         }
-        .onChange(of: daily.picks.first { $0.id == shown }?.state) { _, state in if state != .open { shown = nil } }
+        .onChange(of: daily) { before, now in
+            if case let .person(id) = picked, now.hasSettled(id, since: before) { picked = now.next(after: id).map { .person($0.id) } ?? .done }
+        }
         #if DEBUG
         // For Scripts/screenshots.sh.
-        .onAppear { if let name = UserDefaults.standard.string(forKey: "pick") { shown = EntityID(.person, name) } }
+        .onAppear { if let name = UserDefaults.standard.string(forKey: "pick") { picked = .person(EntityID(.person, name)) } }
         #endif
     }
 
-    private func header(_ daily: Daily, _ pick: Daily.Pick?) -> some View {
+    private func pages(_ daily: Daily) -> [DeckPage] { daily.picks.map { .person($0.id) } + (daily.current == nil ? [.done] : []) }
+
+    private func page(_ daily: Daily, _ pages: [DeckPage]) -> DeckPage {
+        if let picked, pages.contains(picked) { return picked }
+        return daily.current.map { .person($0.id) } ?? .done
+    }
+
+    private func header(_ daily: Daily, _ page: DeckPage) -> some View {
         HStack(spacing: 8) {
             PageTitle(title: "Today", subtitle: model.phrases.full(model.now))
             ForEach(daily.picks) { one in
                 if let person = model.graph.person(one.id) {
-                    Button { shown = one.id } label: {
+                    let isShown = page == .person(one.id)
+                    Button { picked = .person(one.id) } label: {
                         Avatar(person, size: 32).padding(3)
-                            .overlay { if one.id == pick?.id { Circle().stroke(Theme.accent, lineWidth: 2) } }
-                            .opacity(one.state == .open || one.id == pick?.id ? 1 : 0.4)
+                            .overlay { if isShown { Circle().stroke(Theme.accent, lineWidth: 2) } }
+                            .opacity(one.state == .open || isShown ? 1 : 0.4)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(person.name + (one.state == .open ? "" : ", done"))
+                    .accessibilityAddTraits(isShown ? .isSelected : [])
                 }
             }
             // The iPad has a tab for them, and room for the pen here.
@@ -152,41 +209,51 @@ private struct SeeingPills: View {
 /// Someone to get in touch with: why, what was last, and how.
 private struct TodayCard: View {
     let pick: Daily.Pick
-    let person: Person
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @Environment(\.cardHeight) private var height
     @State private var sheet: PersonSheet?
 
     private var nudge: Nudge { pick.nudge }
-    private var hue: Hue { Theme.hue(person.id) }
+    private var hue: Hue { Theme.hue(pick.id) }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button { navigator.open(.page(person.id)) } label: {
-                HStack(spacing: 14) {
-                    RingAvatar(person, in: model, size: 94, track: Theme.raised)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(person.name).font(.system(size: 27, weight: .bold)).tracking(-0.3).lineLimit(2).minimumScaleFactor(0.7)
-                        if let about = person.about { Text(about).font(.system(size: 15)).lineLimit(2) }
-                    }.multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                }.contentShape(.rect)
-            }.buttonStyle(.plain).accessibilityHint("Opens their page")
-            Text(model.phrases.reason(nudge, person)).font(.system(size: 20, weight: .semibold)).tracking(-0.2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 4)
+    private static let text: CGFloat = Theme.fit(16, iPad: 16, mac: 13)
+
+    var body: some View { if let person = model.graph.person(pick.id) { card(person) } }
+
+    private func card(_ person: Person) -> some View {
+        VStack(alignment: .leading, spacing: Theme.fit(12, iPad: 12, mac: 10)) {
+            HStack(spacing: 8) {
+                Button { navigator.open(.page(person.id)) } label: {
+                    HStack(spacing: 14) {
+                        RingAvatar(person, in: model, size: Theme.fit(94, iPad: 94, mac: 80), track: Theme.raised)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(person.name).font(.system(size: Theme.fit(27, iPad: 27, mac: 23), weight: .bold)).tracking(-0.3).lineLimit(2).minimumScaleFactor(0.7)
+                            if let about = person.about { Text(about).font(.system(size: Theme.text)).lineLimit(2) }
+                        }.multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }.contentShape(.rect)
+                }.buttonStyle(.plain).accessibilityHint("Opens their page")
+                if AppModel.isMac { Button("Open page") { navigator.open(.page(person.id)) }.buttonStyle(.pill(.raised(hue))).fixedSize() }
+            }
+            Text(model.phrases.reason(nudge, person)).font(.system(size: Theme.fit(20, iPad: 20, mac: 16), weight: .semibold)).tracking(-0.2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 4)
             let last = model.summary(person.id)?.lastContact
             if let last { lastTime(last) }
             if let known = person.goodToKnow { box("Good to know", known) }
             if let note = model.graph.notes[person.id]?.filter({ !$0.text.isEmpty }).max(by: { $0.date < $1.date }), note.plain != last?.headline { box("Your note, \(model.phrases.longDated(note.date))", note.plain) }
+            // It is being written on their page.
+            if let draft = model.drafts[person.id], !draft.isEmpty {
+                Button { navigator.open(.page(person.id)) } label: { box("Unfinished note", draft.text) }.buttonStyle(.plain).accessibilityHint("Opens their page")
+            }
             OthersToWriteTo(nudge: nudge, isOnColor: true)
             Spacer(minLength: 8)
             if model.opened.flatMap({ model.graph.resolve($0.person) }) == person.id { ReachOutcome(person: person) }
-            if pick.state == .open { actions } else { settled }
+            if pick.state == .open { actions(person) } else { settled }
         }
         .foregroundStyle(hue.ink)
-        .padding(18)
+        .padding(Theme.fit(18, iPad: 18, mac: 16))
         .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
-        .onCard(hue.tint, radius: 32, hasShadow: false)
+        .onCard(hue.tint, radius: Theme.fit(32, iPad: 32, mac: 20), hasShadow: false)
         .modifier(PersonSheets(sheet: $sheet, person: person))
     }
 
@@ -203,53 +270,63 @@ private struct TodayCard: View {
 
     private func box(_ title: String?, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let title { Text(title).font(.system(size: 13, weight: .semibold)) }
-            Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 16, weight: title == nil ? .semibold : .regular)).lineLimit(3).multilineTextAlignment(.leading)
+            if let title { Text(title).font(.system(size: Theme.fit(13, iPad: 13, mac: 12), weight: .semibold)) }
+            Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: Self.text, weight: title == nil ? .semibold : .regular)).lineLimit(3).multilineTextAlignment(.leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15).padding(.vertical, 12)
-        .background(Theme.raised.opacity(0.75), in: .rect(cornerRadius: 18))
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.fit(15, iPad: 15, mac: 12)).padding(.vertical, Theme.fit(12, iPad: 12, mac: 9))
+        .background(Theme.raised.opacity(0.75), in: .rect(cornerRadius: Theme.fit(18, iPad: 18, mac: 11)))
     }
 
-    @ViewBuilder private var actions: some View {
+    @ViewBuilder private func actions(_ person: Person) -> some View {
         HStack(spacing: 8) {
             switch nudge.kind {
             case .promise:
                 button("Done", "checkmark", isFirst: true) { model.perform { if let reminder = nudge.reminder { try model.store.finish(reminder, at: model.now) } } }
-                button("Message", "bubble.left") { sheet = .message }
+                message(person)
             case .plan:
                 button("Pick a day", "calendar", isFirst: true) { sheet = .plan(nudge) }
-                button("Message", "bubble.left") { sheet = .message }
+                message(person)
             case .keepInTouch, .afterMeeting:
-                button("Call", "phone", isFirst: true) { sheet = .call }
-                button("Message", "bubble.left") { sheet = .message }
+                call(person, isFirst: true)
+                message(person)
             case .remembrance: button("Done", "checkmark", isFirst: true) { model.dismiss(nudge) }
             case .birthday, .replyOwed:
-                button("Message", "bubble.left", isFirst: true) { sheet = .message }
-                button("Call", "phone") { sheet = .call }
+                message(person, isFirst: true)
+                call(person)
             }
         }
         Button { model.perform { try model.store.dismiss(nudge, until: model.tomorrow, at: model.now) } } label: {
-            Text("Not today").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+            Text("Not today").font(.system(size: Self.text, weight: .semibold)).frame(maxWidth: .infinity, minHeight: Theme.fit(44, iPad: 44, mac: 28)).contentShape(.rect)
         }
         .buttonStyle(.plain).padding(.vertical, -4)
         .contextMenu { Button("Dismiss", systemImage: "bell.slash") { model.dismiss(nudge) } }
     }
 
+    private func message(_ person: Person, isFirst: Bool = false) -> some View {
+        button("Message", "bubble.left", isFirst: isFirst) { sheet = .message }.reachPopover(.message, person: person, sheet: $sheet)
+    }
+
+    private func call(_ person: Person, isFirst: Bool = false) -> some View {
+        button("Call", "phone", isFirst: isFirst) { sheet = .call }.reachPopover(.call, person: person, sheet: $sheet)
+    }
+
+    private static let buttonHeight: CGFloat = Theme.fit(54, iPad: 54, mac: 36)
+
     private func button(_ title: String, _ symbol: String, isFirst: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(title, systemImage: symbol, action: action).buttonStyle(PillStyle(weight: isFirst ? .filled(hue) : .raised(hue), fills: true, padding: 10, height: 54))
+        Button(title, systemImage: symbol, action: action).buttonStyle(PillStyle(weight: isFirst ? .filled(hue) : .raised(hue), fills: true, padding: 10, height: Self.buttonHeight))
     }
 
     /// For someone who was picked from the faces again.
     private var settled: some View {
         HStack {
-            Label(pick.state == .done ? "Done today" : "Another day", systemImage: pick.state == .done ? "checkmark" : "clock").font(.system(size: 17, weight: .semibold))
+            Label(pick.state == .done ? "Done today" : "Another day", systemImage: pick.state == .done ? "checkmark" : "clock").font(.system(size: Theme.sectionTitle, weight: .semibold))
             Spacer()
             if model.graph.dismissals[nudge.id] != nil {
                 Button("Undo") { model.perform { try model.store.undismiss(nudge) } }.buttonStyle(.pill(.raised(hue)))
             } else if let reminder = nudge.reminder {
                 Button("Undo") { model.perform { try model.store.finish(reminder, at: nil) } }.buttonStyle(.pill(.raised(hue)))
             }
-        }.padding(.horizontal, 6).frame(minHeight: 54)
+        }.padding(.horizontal, 6).frame(minHeight: Self.buttonHeight)
     }
 }
 
@@ -257,6 +334,7 @@ private struct TodayCard: View {
 private struct TodayDone: View {
     let daily: Daily
     @Environment(AppModel.self) private var model
+    @Environment(\.cardHeight) private var height
 
     var body: some View {
         VStack(spacing: 18) {
@@ -279,7 +357,7 @@ private struct TodayDone: View {
             }
         }
         .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .top)
         .onCard(radius: 32)
     }
 
@@ -395,7 +473,14 @@ private struct TodayColumns: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     /// Whoever was picked, and not who is next.
-    @State private var picked: EntityID?
+    @State private var picked: Beside?
+
+    private enum Beside: Equatable {
+        /// Someone's card among those to get in touch with.
+        case card(EntityID)
+        /// Someone's page.
+        case page(EntityID)
+    }
 
     var body: some View {
         let daily = model.daily, shown = shown(daily)
@@ -408,13 +493,13 @@ private struct TodayColumns: View {
                 if !daily.picks.isEmpty {
                     title("Get in touch", daily.doneCount == 0 ? "\(daily.picks.count) \(daily.picks.count == 1 ? "person" : "people")" : "\(daily.doneCount) of \(daily.picks.count) done")
                     ForEach(daily.picks) { pick in
-                        row(pick.id, pick.nudge.kind == .keepInTouch ? pick.nudge.detail : pick.nudge.title, isDone: pick.state != .open, shown)
+                        DayRow(person: pick.id, detail: pick.nudge.kind == .keepInTouch ? pick.nudge.detail : pick.nudge.title, isSelected: shown == .card(pick.id), isDone: pick.state != .open) { picked = .card(pick.id) }
                             .contextMenu { if pick.state != .open, model.graph.dismissals[pick.nudge.id] != nil { Button("Undo") { model.perform { try model.store.undismiss(pick.nudge) } } } }
                     }
                 }
                 if !daily.waiting.isEmpty {
                     title("Also today")
-                    ForEach(daily.waiting) { nudge in WaitingRow(nudge: nudge, isSelected: nudge.person == shown) { picked = nudge.person } }
+                    ForEach(daily.waiting) { nudge in WaitingRow(nudge: nudge, isSelected: shown == .page(nudge.person)) { picked = .page(nudge.person) } }
                 }
                 if !daily.seeing.isEmpty {
                     title("Seeing")
@@ -423,8 +508,8 @@ private struct TodayColumns: View {
                 if !model.missingNotes.isEmpty {
                     title("Missing a note")
                     ForEach(model.missingNotes) { nudge in
-                        DayRow(person: nudge.person, detail: nudge.detail, isSelected: nudge.person == shown) {
-                            picked = nudge.person
+                        DayRow(person: nudge.person, detail: nudge.detail, isSelected: shown == .page(nudge.person)) {
+                            picked = .page(nudge.person)
                             if model.drafts[nudge.person] == nil { model.drafts[nudge.person] = model.draft(about: nudge) }
                         }.contextMenu { Button("Nothing to write", systemImage: "xmark") { model.dismiss(meeting: nudge) } }
                     }
@@ -433,7 +518,7 @@ private struct TodayColumns: View {
                     title("Next days")
                     ForEach(daily.next.prefix(14)) { next in
                         DayRow(person: next.person, detail: next.text, day: model.phrases.days(from: model.now, to: next.date) < 7 ? model.phrases.weekday(next.date) : model.phrases.short(next.date),
-                               isSelected: false) { picked = next.person }
+                               isSelected: false) { picked = .page(next.person) }
                     }
                 }
             }
@@ -442,21 +527,43 @@ private struct TodayColumns: View {
                     SyncOfferView(model: model.syncModel)
                     SyncProgressView(model: model.syncModel)
                 }.frame(maxWidth: 640).padding(.horizontal, Theme.margin)
-                if let shown { PersonPage(id: shown, pick: daily.picks.first { $0.id == shown }).id(shown) } else { nobody }
+                switch shown {
+                case let .card(id): cards(daily, id)
+                case let .page(id): PersonPage(id: id).id(id)
+                case nil: nobody
+                }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .onChange(of: daily.picks.first { $0.id == picked }?.state) { old, state in if old == .open, state != .open { picked = nil } }
+        .onChange(of: daily) { before, now in
+            if case let .card(id) = picked, now.hasSettled(id, since: before) { picked = now.next(after: id).map { .card($0.id) } }
+        }
         #if DEBUG
         // For Scripts/screenshots.sh.
-        .onAppear { if let name = UserDefaults.standard.string(forKey: "pick") { picked = EntityID(.person, name) } }
+        .onAppear { if let name = UserDefaults.standard.string(forKey: "pick") { picked = .card(EntityID(.person, name)) } }
         #endif
     }
 
     /// Whoever was picked, or else the next one to get in touch with.
-    private func shown(_ daily: Daily) -> EntityID? {
-        if let person = model.graph.resolve(picked) ?? daily.current?.id { return person }
-        if let person = daily.seeing.compactMap(\.people.first).first ?? daily.next.first?.person ?? daily.picks.first?.id { return person }
-        return model.people.lazy.compactMap { if case let .person(id) = $0.id { id } else { nil } }.first
+    private func shown(_ daily: Daily) -> Beside? {
+        switch picked {
+        case let .card(id) where daily.picks.contains { $0.id == id }: return .card(id)
+        case let .page(id): if let id = model.graph.resolve(id) { return .page(id) }
+        default: break
+        }
+        if let current = daily.current { return .card(current.id) }
+        if let person = daily.seeing.compactMap(\.people.first).first ?? daily.next.first?.person { return .page(person) }
+        if let pick = daily.picks.first { return .card(pick.id) }
+        return model.people.lazy.compactMap { if case let .person(id) = $0.id { .page(id) } else { nil } }.first
+    }
+
+    private func cards(_ daily: Daily, _ shown: EntityID) -> some View {
+        GeometryReader { space in
+            ScrollView {
+                CardDeck(daily: daily, pages: daily.picks.map { .person($0.id) }, page: .init(get: { .person(shown) }, set: { if case let .person(id) = $0 { picked = .card(id) } }))
+                    .frame(maxWidth: 640).frame(maxWidth: .infinity).padding(.vertical, 16)
+            }
+            .environment(\.cardHeight, min(max(420, space.size.height - 32), Theme.fit(700, iPad: 700, mac: 520)))
+        }
     }
 
     private var header: some View {
@@ -474,14 +581,10 @@ private struct TodayColumns: View {
         }.padding(.top, Theme.fit(18, iPad: 18, mac: 14)).padding(.bottom, Theme.fit(4, iPad: 4, mac: 3))
     }
 
-    private func row(_ person: EntityID, _ detail: String, isDone: Bool = false, _ shown: EntityID?) -> some View {
-        DayRow(person: person, detail: detail, isSelected: person == shown, isDone: isDone) { picked = person }
-    }
-
-    @ViewBuilder private func seeing(_ event: Event, _ shown: EntityID?) -> some View {
+    @ViewBuilder private func seeing(_ event: Event, _ shown: Beside?) -> some View {
         let others = event.people.dropFirst().compactMap { model.graph.person($0)?.firstName }
         if let first = event.people.first {
-            DayRow(person: first, detail: model.detail(of: event) + (others.isEmpty ? "" : ", with \(others.formatted(.list(type: .and)))"), isSelected: first == shown) { picked = first }
+            DayRow(person: first, detail: model.detail(of: event) + (others.isEmpty ? "" : ", with \(others.formatted(.list(type: .and)))"), isSelected: shown == .page(first)) { picked = .page(first) }
                 .contextMenu { Button("Who is there", systemImage: "person.2") { navigator.event = OpenedEvent(id: event.id) } }
         } else {
             Button { navigator.event = OpenedEvent(id: event.id) } label: {

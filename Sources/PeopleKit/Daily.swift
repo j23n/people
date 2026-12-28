@@ -40,6 +40,18 @@ public struct Daily: Sendable, Equatable {
     /// The next one to get in touch with.
     public var current: Pick? { picks.first { $0.state == .open } }
     public var doneCount: Int { picks.count { $0.state == .done } }
+
+    /// The next one to get in touch with after someone in the row, or else the first.
+    public func next(after id: EntityID) -> Pick? {
+        guard let index = picks.firstIndex(where: { $0.id == id }) else { return current }
+        return picks[(index + 1)...].first { $0.state == .open } ?? current
+    }
+
+    /// Whether someone was ticked off or put off.
+    public func hasSettled(_ id: EntityID, since before: Daily) -> Bool {
+        func state(_ daily: Daily) -> State? { daily.picks.first { $0.id == id }?.state }
+        return state(before) == .open && state(self) != .open && state(self) != nil
+    }
 }
 
 extension PeopleStore {
