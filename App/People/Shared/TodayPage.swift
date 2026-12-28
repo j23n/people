@@ -70,7 +70,8 @@ private struct CardDeck: View {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(pages, id: \.self) { one in
                         card(one)
-                            // What shows of the cards beside it only leads there.
+                            // What shows of the cards beside it presses nothing on
+                            // them. On iOS, a tap leads there.
                             .overlay { if one != page { Color.clear.contentShape(.rect).onTapGesture { page = one } } }
                             .containerRelativeFrame(.horizontal)
                             .scrollTransition { card, phase in card.opacity(phase.isIdentity ? 1 : 0.5) }
@@ -99,8 +100,8 @@ private struct CardDeck: View {
     @ViewBuilder private func arrow(_ title: String, _ symbol: String, _ step: Int) -> some View {
         if AppModel.isMac, let index = pages.firstIndex(of: page), pages.indices.contains(index + step) {
             Button { page = pages[index + step] } label: {
-                Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.accent)
-                    .frame(width: 30, height: 30).background { Circle().fill(Theme.card).shadow(color: Theme.shadow, radius: 6, y: 2) }.contentShape(.circle)
+                Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(Hue.plum.ink)
+                    .frame(width: 30, height: 30).background(Hue.plum.tint, in: .circle).contentShape(.circle)
             }
             .buttonStyle(.plain).help(title).accessibilityLabel(title)
             .frame(width: max(30, margin))
