@@ -813,6 +813,16 @@ final class AppModel {
         default: break
         }
         if UserDefaults.standard.bool(forKey: "placing") { isPlacing = true }
+        // One was called, and another put off.
+        let picks = daily.picks
+        switch UserDefaults.standard.string(forKey: "settled") {
+        case "some" where picks.count > 1:
+            perform { try store.recordOutreach(to: picks[0].id, by: .phone, at: now) }
+            putOff(picks[1].nudge)
+        case "all":
+            for pick in picks { dismiss(pick.nudge) }
+        default: break
+        }
     }
     #endif
 }
