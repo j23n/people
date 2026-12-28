@@ -388,6 +388,24 @@ struct AgendaTests {
         #expect(try store.search("lunch").events.count == 1 && store.search("lunch").messages.isEmpty)
     }
 
+    @Test func searchFindsPeopleApartFromWhatTheyWrote() throws {
+        let store = try makeStore()
+        let id = try store.addPerson(named: "Inés Cardoso", identities: [ines]), jonas = try store.addPerson(named: "Jonas Meier")
+        try store.edit(jonas) { $0.set(Field.organisation, "Cardoso Boats") }
+        try store.history.save([text("1", ines, "Is Cardoso with one s?", at: date(2026, 12, 20))])
+        store.didChange()
+        let now = date(2026, 12, 22), graph = try store.graph(), everyone = try store.people(now: now)
+        // Nothing but what was read before.
+        #expect(graph.people(matching: " cardoso ", among: everyone).map(\.id) == [.person(id), .person(jonas)])
+        #expect(graph.people(matching: "ines", among: everyone).map(\.id) == [.person(id)])
+        #expect(graph.people(matching: String(ines.value.suffix(5)), among: everyone).map(\.id) == [.person(id)])
+        #expect(graph.people(matching: " ", among: everyone).isEmpty)
+        // The rest comes without them, and a whole search has both.
+        let rest = try store.searchContents("cardoso", now: now), all = try store.search("cardoso", now: now)
+        #expect(rest.people.isEmpty && rest.messages.map(\.id) == ["1"])
+        #expect(all.people.map(\.id) == [.person(id), .person(jonas)] && all.messages == rest.messages)
+    }
+
     @Test func birthdaysAndRecentContact() throws {
         let store = try makeStore()
         let id = try store.addPerson(named: "Ines Cardoso", identities: [ines]), jonas = try store.addPerson(named: "Jonas Meier")

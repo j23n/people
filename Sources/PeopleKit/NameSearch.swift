@@ -23,6 +23,23 @@ extension PeopleGraph {
         }.prefix(limit).map(\.person)
     }
 
+    /// Which of these people and unnamed numbers match a search, in the same
+    /// order: by name, work, address, how you met, group, or a number or account.
+    public func people(matching text: String, among summaries: [PersonSummary]) -> [PersonSummary] {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        func matches(_ text: String?) -> Bool { text.map { Self.contains(query, in: $0) } ?? false }
+        let digits = query.filter(\.isNumber)
+        return summaries.filter { summary in
+            guard case let .person(id) = summary.id, let person = self.person(id) else { return matches(summary.name) }
+            return [person.name, person.organisation, person.jobTitle, person.address, person.howMet].contains(where: matches)
+                || person.tags.contains(where: matches)
+                || person.identities.contains { matches($0.value) || (digits.count >= 4 && $0.value.contains(digits)) }
+        }
+    }
+
+    static func contains(_ query: String, in text: String) -> Bool { text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+
     private static func plain(_ word: Substring) -> String {
         word.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en")).filter { $0.isLetter || $0.isNumber }
     }

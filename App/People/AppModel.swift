@@ -418,9 +418,17 @@ final class AppModel {
     /// The latest between you, or nil without Apple Intelligence.
     func summary(of subject: PersonSummary.Subject) async -> String? { try? await store.summary(of: subject, with: ModelTopicReader(), now: now) }
 
-    func search(_ text: String) async -> SearchResults {
+    /// The people who match. Everyone is in memory, so this doesn't wait for
+    /// the database, which an import or a slower search may be using.
+    func searchPeople(_ text: String) async -> [PersonSummary] {
+        let graph = graph, everyone = people + allUnnamed
+        return await Task.detached { graph.people(matching: text, among: everyone) }.value
+    }
+
+    /// The notes, events and messages that match.
+    func searchContents(_ text: String) async -> SearchResults {
         let store = store, now = now
-        return await Task.detached { (try? store.search(text, now: now)) ?? SearchResults() }.value
+        return await Task.detached { (try? store.searchContents(text, now: now)) ?? SearchResults() }.value
     }
 
     /// "This Mac", "your iPhone" or the device's own name.

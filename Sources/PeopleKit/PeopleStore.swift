@@ -51,6 +51,8 @@ public struct SearchResults: Sendable, Equatable {
     /// Named after the event, with where it was and who was there.
     public var events: [Message] = []
     public var messages: [Message] = []
+    /// False while only the people are known, and the rest is still being looked for.
+    public var isComplete = true
     public init() {}
 }
 
@@ -373,21 +375,23 @@ public final class PeopleStore: Sendable {
         return result + Matching.candidates(in: graph, unlinked: unlinked)
     }
 
+    /// Who matches, and the notes, events and messages that do.
     public func search(_ text: String, now: Date = Date()) throws -> SearchResults {
+        var results = try searchContents(text, now: now)
+        results.people = try graph().people(matching: text, among: people(now: now) + unnamed(now: now))
+        return results
+    }
+
+    /// The notes, events and messages that match, without the people. They take
+    /// longer to find than people, for whom `PeopleGraph.people(matching:among:)`
+    /// needs no database.
+    public func searchContents(_ text: String, now: Date = Date()) throws -> SearchResults {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return SearchResults() }
         let graph = try graph()
         let phrases = Phrases(now: now)
         var results = SearchResults()
-        func matches(_ text: String?) -> Bool { text?.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-        let digits = query.filter(\.isNumber)
-        results.people = try (people(now: now) + unnamed(now: now)).filter { summary in
-            guard case let .person(id) = summary.id, let person = graph.person(id) else { return matches(summary.name) }
-            return [person.name, person.organisation, person.jobTitle, person.address, person.howMet].contains(where: matches)
-                || person.tags.contains(where: matches)
-                || person.identities.contains { matches($0.value) || (digits.count >= 4 && $0.value.contains(digits)) }
-        }
-        results.notes = graph.allNotes.filter { matches($0.plain) }.map {
+        results.notes = graph.allNotes.filter { PeopleGraph.contains(query, in: $0.plain) }.map {
             .init(id: $0.id.rawValue, person: .person($0.person), name: graph.names(of: $0), detail: "Note, \(phrases.short($0.date))", text: $0.plain, date: $0.date)
         }
         let hits = try history.search(query)
