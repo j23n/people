@@ -1,23 +1,25 @@
 import PeopleKit
 import SwiftUI
 
-/// Everyone, by how close they are.
+/// Everyone, as an address book.
 struct PeoplePage: View {
     /// Shows only the people in it. The iPhone and the iPad choose it here.
     var fixedGroup: String?
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @State private var query = ""
-    @State private var isSearching = false
     @State private var results: SearchResults?
     @State private var chosenGroup: String?
     /// Nil for everyone.
     @State private var isWork: Bool?
+    /// The people to change together. Nil while nobody is being selected.
+    @State private var selection: Set<EntityID>?
+    /// Who the search leaves to select from. Nil without one.
+    @State private var found: Set<EntityID>?
     @State private var width: CGFloat = 0
     @State private var isAdding = false
     @State private var newName = ""
     @State private var editing: EditedGroup?
-    @FocusState private var isSearchFocused: Bool
     #if os(macOS)
     @FocusState private var isListFocused: Bool
     #endif
@@ -28,20 +30,22 @@ struct PeoplePage: View {
     }
 
     private var group: String? { fixedGroup ?? chosenGroup }
-    /// Whether there is room for a table.
-    private var isTable: Bool { AppModel.isMac || Theme.isDense && width >= 640 }
+    private var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         let sections = sections
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    header
-                    if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    header(sections)
+                    if isSearching, selection == nil {
+                        if let results { SearchResultList(query: query, results: results, style: .fitting(width)) }
+                    } else {
                         extras
-                        if sections.isEmpty { Text(model.importedSoFar == nil ? "No people yet" : "Loading…").foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 22) }
-                        if isTable { PeopleTable(sections: sections, width: width - 2 * Theme.margin, open: open) } else { Shelves(sections: sections, open: open) }
-                    } else if let results { SearchResultList(query: query, results: results, style: .fitting(width)) }
+                        if let hidden = hiddenText(sections) { Text(hidden).font(.system(size: Theme.text)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.bottom, 10) }
+                        if sections.isEmpty { Text(emptyText).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 12) }
+                        AddressBookList(sections: sections, width: width - 2 * Theme.margin, selection: $selection, select: select, open: open)
+                    }
                 }
                 .pagePadding()
                 .foregroundStyle(Theme.ink)
@@ -58,11 +62,17 @@ struct PeoplePage: View {
             .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "end") ? .bottom : nil)
             #endif
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let selection { SelectionBar(people: selection) { self.selection = [] } }
+        }
         .background(Theme.page)
-        .searchTask(query, results: $results)
+        .searchTask(selection == nil ? query : "", results: $results)
+        .task(id: Finding(query: selection == nil ? "" : query, revision: model.revision)) { found = selection == nil || !isSearching ? nil : model.graph.people(matching: query) }
         .onChange(of: model.revision) {
             // Its last member may have left.
             if let chosenGroup, !model.graph.groups.contains(chosenGroup) { self.chosenGroup = nil }
+            // Someone may be deleted or merged since.
+            if let selection { self.selection = Set(selection.compactMap(model.graph.resolve)) }
         }
         .sheet(item: $editing) { edited in
             GroupEditor(group: edited.name) { name in
@@ -83,65 +93,96 @@ struct PeoplePage: View {
             Button("Cancel", role: .cancel) { newName = "" }
         }
         #if DEBUG
-        .onAppear { if let text = UserDefaults.standard.string(forKey: "query"), query.isEmpty { (query, isSearching) = (text, true) } }
+        .onAppear {
+            if let text = UserDefaults.standard.string(forKey: "query"), query.isEmpty { query = text }
+            if UserDefaults.standard.bool(forKey: "circles") { model.groupsByCircle = true }
+            if UserDefaults.standard.bool(forKey: "select") { selection = [DemoData.ines, DemoData.hanna, DemoData.elise] }
+        }
         #endif
     }
 
-    private var sections: [CircleSection] {
-        let people = model.people.filter { person in
-            group.map(person.groups.contains) ?? true && isWork.map { person.isWork == $0 } ?? true
+    private struct Finding: Equatable { var query: String; var revision: Int }
+
+    private var sections: [AddressBookSection] {
+        let people = model.peopleByName.filter { person in
+            group.map(person.groups.contains) ?? true && isWork.map { person.isWork == $0 } ?? true && (selection == nil ? nil : found).map { person.person.map($0.contains) ?? false } ?? true
         }
-        return CircleSection.sections(people, next: Set(model.nextSteps.keys), now: model.now)
+        return AddressBookSection.sections(people, byCircle: model.groupsByCircle)
+    }
+
+    private var emptyText: String {
+        if !model.people.isEmpty { return "Nobody here" }
+        return model.importedSoFar == nil ? "No people yet" : "Loading…"
+    }
+
+    /// The buttons are about those as well.
+    private func hiddenText(_ sections: [AddressBookSection]) -> String? {
+        guard let selection, !selection.isEmpty else { return nil }
+        let count = selection.subtracting(sections.flatMap(\.rows).compactMap(\.person.person)).count
+        return count == 0 ? nil : "\(count) selected \(count == 1 ? "person isn’t" : "people aren’t") in this list"
     }
 
     // MARK: The top
 
-    private var title: String { group.map(PeopleGraph.title(ofGroup:)) ?? "People" }
-    private var segments: some View { Segments(options: [(nil, "Everyone"), (false, "Personal"), (true, "Work")] as [(Bool?, String)], selection: $isWork) }
+    private var title: String {
+        if let selection { return selection.isEmpty ? "Select people" : "\(selection.count) selected" }
+        let work = isWork.map { $0 ? "Work" : "Personal" }
+        return group.map { group in [PeopleGraph.title(ofGroup: group), work?.lowercased()].compactMap { $0 }.joined(separator: ", ") } ?? work ?? "People"
+    }
 
-    @ViewBuilder private var header: some View {
-        if isTable {
-            let wide: CGFloat = Theme.fit(300, iPad: 300, mac: 250)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    PageTitle(title: title).lineLimit(1)
-                    segments.frame(width: wide)
-                    tools
-                }
-                // Beside a person, there may not be enough room.
-                VStack(alignment: .leading, spacing: 8) {
+    @ViewBuilder private func header(_ sections: [AddressBookSection]) -> some View {
+        let shown = Set(sections.flatMap(\.rows).compactMap(\.person.person))
+        Group {
+            if Theme.isDense {
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) {
                         PageTitle(title: title).lineLimit(1)
-                        tools
+                        searchField.frame(minWidth: 110, idealWidth: 150, maxWidth: 200)
+                        if selection != nil { allButton(shown) }
+                        buttons
                     }
-                    segments.frame(maxWidth: wide)
+                    // Beside a person, there may not be enough room.
+                    twoLines(shown)
                 }
-            }.padding(.bottom, Theme.fit(12, iPad: 12, mac: 10))
-            #if os(macOS)
-            ImportProblems()
-            #endif
-        } else {
+            } else { twoLines(shown) }
+        }.padding(.bottom, 12)
+        #if os(macOS)
+        ImportProblems()
+        #endif
+    }
+
+    private func twoLines(_ shown: Set<EntityID>) -> some View {
+        VStack(spacing: 10) {
             HStack(spacing: 8) {
-                PageTitle(title: title).lineLimit(1)
-                groupMenu
-                RoundButton("Search", symbol: isSearching ? "xmark" : "magnifyingglass") {
-                    isSearching.toggle()
-                    (query, isSearchFocused) = ("", isSearching)
-                }
-                addMenu
+                PageTitle(title: title).lineLimit(1).minimumScaleFactor(0.7)
+                buttons
             }
-            if isSearching { SearchField(prompt: "Search people, notes and messages", text: $query).focused($isSearchFocused).padding(.top, 10) }
-            if query.isEmpty { segments.padding(.top, 12) }
+            HStack(spacing: 8) {
+                searchField
+                if selection != nil { allButton(shown) }
+            }
         }
     }
 
-    /// On the right of a table's title.
-    @ViewBuilder private var tools: some View {
-        SearchField(prompt: "Search", text: $query).frame(minWidth: 110, idealWidth: 150, maxWidth: 200)
-        #if os(iOS)
-        groupMenu
-        #endif
-        addMenu
+    private var searchField: some View {
+        SearchField(prompt: selection != nil ? "Search people" : Theme.isDense ? "Search" : "Search people, notes and messages", text: $query)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        viewMenu
+        if selection == nil {
+            RoundButton("Select", symbol: "checkmark.circle") { select(nil) }.help("Select")
+            addMenu
+        } else {
+            Button("Done") { (selection, query) = (nil, "") }.buttonStyle(.pill()).fixedSize().keyboardShortcut(.cancelAction)
+        }
+    }
+
+    /// Selects everyone in sight, or nobody of them once they all are.
+    private func allButton(_ shown: Set<EntityID>) -> some View {
+        let hasAll = !shown.isEmpty && selection.map(shown.isSubset) ?? false
+        return Button(hasAll ? "None" : "All") { if hasAll { selection?.subtract(shown) } else { selection?.formUnion(shown) } }
+            .buttonStyle(.pill(.quiet)).fixedSize().disabled(shown.isEmpty).accessibilityLabel(hasAll ? "Select none" : "Select all")
     }
 
     private var addMenu: some View {
@@ -154,14 +195,32 @@ struct PeoplePage: View {
         }
     }
 
-    @ViewBuilder private var groupMenu: some View {
-        if !model.graph.groups.isEmpty {
-            round("Groups", group == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") {
+    /// Who is on the page, and in what order.
+    private var viewMenu: some View {
+        @Bindable var model = model
+        let isFiltered = chosenGroup != nil || isWork != nil
+        return round("View", isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease") {
+            Picker("Order", selection: $model.groupsByCircle) {
+                Text("By name").tag(false)
+                Text("By circle").tag(true)
+            }.pickerStyle(.inline).labelsHidden()
+            Picker("Show", selection: $isWork) {
+                Text("Personal and work").tag(Bool?.none)
+                Text("Personal").tag(Bool?.some(false))
+                Text("Work").tag(Bool?.some(true))
+            }.pickerStyle(.inline).labelsHidden()
+            #if os(iOS)
+            if !model.graph.groups.isEmpty {
                 Picker("Group", selection: $chosenGroup) {
-                    Text("Everyone").tag(String?.none)
+                    Text("All groups").tag(String?.none)
                     ForEach(model.graph.groups, id: \.self) { Text(PeopleGraph.title(ofGroup: $0)).tag(String?.some($0)) }
                 }.pickerStyle(.inline).labelsHidden()
                 if let group { Button("Edit group", systemImage: "pencil") { editing = EditedGroup(name: group) } }
+            }
+            #endif
+            if model.toPlace > 0, selection == nil {
+                Divider()
+                Button(placingTitle, systemImage: "circle.dashed") { model.isPlacing = true }
             }
         }
     }
@@ -173,18 +232,20 @@ struct PeoplePage: View {
         }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel(title).help(title)
     }
 
+    private var placingTitle: String { "How close? \(model.toPlace) \(model.toPlace == 1 ? "person" : "people")" }
+
     /// What helps to sort people out.
     @ViewBuilder private var extras: some View {
-        let reviews = !AppModel.isMac && model.toReview > 0
-        if reviews || model.toPlace > 0, group == nil {
+        let reviews = !AppModel.isMac && model.toReview > 0, places = model.groupsByCircle && model.toPlace > 0
+        if reviews || places, group == nil, selection == nil {
             HStack(spacing: 8) {
                 if reviews { Button("\(model.toReview) to review") { navigator.open(.review) }.buttonStyle(.pill(.quiet)) }
-                if model.toPlace > 0 { Button("How close? \(model.toPlace) \(model.toPlace == 1 ? "person" : "people")") { model.isPlacing = true }.buttonStyle(.pill(.quiet)) }
-            }.padding(.top, isTable ? 0 : 12).padding(.bottom, isTable ? 12 : 0)
+                if places { Button(placingTitle) { model.isPlacing = true }.buttonStyle(.pill(.quiet)) }
+            }.padding(.bottom, 12)
         }
     }
 
-    // MARK: Selecting
+    // MARK: Opening and selecting
 
     private func open(_ person: PersonSummary) {
         navigator.open(.subject(person.id))
@@ -193,239 +254,151 @@ struct PeoplePage: View {
         #endif
     }
 
+    /// Starts selecting, with this person if there is one.
+    private func select(_ person: EntityID?) {
+        // The person beside the list isn't what the buttons are about.
+        if navigator.selected != nil { navigator.leave() }
+        selection = Set([person].compactMap { $0 })
+    }
+
     #if os(macOS)
-    private func move(_ direction: MoveCommandDirection, _ sections: [CircleSection], _ proxy: ScrollViewProxy) {
-        guard direction == .up || direction == .down, query.isEmpty else { return }
-        let people = sections.flatMap(\.people)
+    private func move(_ direction: MoveCommandDirection, _ sections: [AddressBookSection], _ proxy: ScrollViewProxy) {
+        guard direction == .up || direction == .down, query.isEmpty, selection == nil else { return }
+        let people = sections.flatMap(\.rows)
         let next = people.firstIndex { $0.id == navigator.selected }.map { $0 + (direction == .down ? 1 : -1) } ?? 0
         guard people.indices.contains(next) else { return }
         navigator.open(.subject(people[next].id))
-        proxy.scrollTo(people[next].id)
+        proxy.scrollTo(AddressBookList.Place(section: sections.first { $0.rows.contains { $0.id == people[next].id } }?.kind ?? .everyone, person: people[next].id))
     }
     #endif
 }
 
 extension AppModel {
-    /// "Inner circle", or "No circle"
-    func title(of circle: SocialCircle?) -> String { circle?.title ?? "No circle" }
     func rhythm(of circle: SocialCircle?) -> String { circle.map { phrases.every(days: $0.intervalDays) } ?? "no reminders" }
+}
 
-    /// "4 days", "Today", or nothing for someone you were never in touch with.
-    func since(_ person: PersonSummary) -> String {
-        guard let last = person.lastContact else { return "Never" }
-        let days = phrases.days(from: last.date, to: now)
-        return days <= 1 ? phrases.ago(last.date) : phrases.span(days: days)
+extension PersonSummary {
+    /// Nil for a number without a name.
+    var person: EntityID? { if case let .person(id) = id { id } else { nil } }
+}
+
+// MARK: The list
+
+/// People below each other, on a card for every section.
+private struct AddressBookList: View {
+    let sections: [AddressBookSection]
+    let width: CGFloat
+    @Binding var selection: Set<EntityID>?
+    /// Starts selecting with someone.
+    let select: (EntityID) -> Void
+    let open: (PersonSummary) -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
+
+    /// Names a row for the scroll view. With the person alone, a row that goes
+    /// to another section would keep the corners it had.
+    struct Place: Hashable {
+        let section: AddressBookSection.Kind
+        let person: PersonSummary.Subject
+    }
+
+    var body: some View {
+        ForEach(sections) { section in
+            if case let .circle(circle) = section.kind {
+                head(circle, count: section.rows.count).onCard(isFirst: true, isLast: false).padding(.top, section.id == sections.first?.id ? 0 : Theme.fit(12, iPad: 12, mac: 10))
+            }
+            ForEach(section.rows) { row in
+                let isFirst = section.kind == .everyone && row.id == section.rows.first?.id
+                AddressBookRow(row: row, isWide: width >= Theme.fit(700, iPad: 560, mac: 480), isOpen: row.id == navigator.selected, isSelected: selection.map { row.person.person.map($0.contains) ?? false }) { tap(row.person) }
+                    .modifier(PersonSummaryMenu(person: row.person, select: selection == nil ? select : nil))
+                    .onCard(isFirst: isFirst, isLast: row.id == section.rows.last?.id)
+                    .id(Place(section: section.kind, person: row.id))
+            }
+        }
+    }
+
+    private func tap(_ person: PersonSummary) {
+        if selection == nil { open(person) } else if let id = person.person { selection?.formSymmetricDifference([id]) }
+    }
+
+    private func head(_ circle: SocialCircle?, count: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(circle?.title ?? "No circle").font(.system(size: Theme.sectionTitle, weight: .bold)).foregroundStyle(Theme.ink)
+            Text(model.rhythm(of: circle)).font(.system(size: Theme.small)).foregroundStyle(Theme.muted)
+            Spacer(minLength: 0)
+            Text("\(count)").font(.system(size: Theme.small)).foregroundStyle(Theme.muted).accessibilityLabel(count == 1 ? "1 person" : "\(count) people")
+        }
+        .lineLimit(1).padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: Theme.fit(44, iPad: 38, mac: 28), alignment: .leading)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 }
 
-extension View {
-    /// What can be done with someone in a list.
-    func personMenu(_ person: PersonSummary) -> some View { modifier(PersonSummaryMenu(person: person)) }
+/// Someone's name and where you know them from. Where there is room, icons for
+/// the apps that reach them.
+private struct AddressBookRow: View {
+    let row: AddressBookSection.Row
+    let isWide: Bool
+    /// Whether they are shown beside the list.
+    let isOpen: Bool
+    /// Nil while nobody is being selected.
+    let isSelected: Bool?
+    let action: () -> Void
+    @Environment(AppModel.self) private var model
+
+    private static let height: CGFloat = Theme.fit(56, iPad: 46, mac: 34)
+    private static let face: CGFloat = Theme.fit(40, iPad: 34, mac: 26)
+    /// Of the column with the letters.
+    private static let letter: CGFloat = Theme.fit(18, iPad: 18, mac: 16)
+
+    var body: some View {
+        let person = row.person, ways = isWide && isSelected == nil ? model.ways(for: person) : [], from = person.from ?? ""
+        Button(action: action) {
+            HStack(spacing: Theme.fit(10, iPad: 10, mac: 8)) {
+                Text(row.letter ?? "").font(.system(size: Theme.small, weight: .bold)).foregroundStyle(Theme.accent).frame(width: Self.letter).accessibilityHidden(true)
+                Avatar(person, size: Self.face)
+                if isWide {
+                    Text(person.name).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(from).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    if isSelected == nil { Color.clear.frame(width: WayIcons.width * CGFloat(WayIcons.most), height: 1) }
+                } else {
+                    TwoLines(title: person.name, detail: from).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let isSelected {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle").font(.system(size: Theme.fit(22, iPad: 20, mac: 16))).foregroundStyle(Theme.accent).accessibilityHidden(true)
+                }
+            }
+            .font(.system(size: Theme.text)).lineLimit(1).foregroundStyle(Theme.ink)
+            .padding(.leading, 4).padding(.trailing, 10).frame(minHeight: Self.height)
+            .background(isOpen ? Theme.hue(person).tint : .clear, in: .rect(cornerRadius: Theme.innerRadius))
+            .contentShape(.rect)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isOpen || isSelected == true ? .isSelected : [])
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) { WayIcons(name: person.name, ways: ways).padding(.trailing, 10) }
+        .padding(.horizontal, 6)
+    }
 }
 
+/// What can be done with someone in the list.
 private struct PersonSummaryMenu: ViewModifier {
     let person: PersonSummary
+    /// Nil while people are being selected.
+    let select: ((EntityID) -> Void)?
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            if case let .person(id) = person.id {
+            if let id = person.person, let select {
                 ForEach(model.ways(for: person)) { way in Button("\(way.channel.name), \(way.identity.formatted)") { model.open(way, with: openURL) } }
                 Button("Write a note", systemImage: "pencil") { model.write(about: id) }
                 Menu("Circle", systemImage: "circle.dashed") {
                     ForEach(SocialCircle.allCases) { circle in Button("\(circle.title), \(model.rhythm(of: circle))") { model.perform { try model.store.setCircle(circle, of: id) } } }
                     Button("No circle") { model.perform { try model.store.setCircle(nil, of: id) } }
                 }
+                Button("Select", systemImage: "checkmark.circle") { select(id) }
             }
         }
-    }
-}
-
-// MARK: Shelves
-
-/// A shelf with faces for every circle.
-private struct Shelves: View {
-    let sections: [CircleSection]
-    let open: (PersonSummary) -> Void
-    @Environment(AppModel.self) private var model
-    @State private var showsRest = false
-
-    var body: some View {
-        ForEach(sections) { section in
-            if let circle = section.circle { shelf(section, circle) } else { rest(section) }
-        }
-    }
-
-    private func shelf(_ section: CircleSection, _ circle: SocialCircle) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(circle.title).font(.system(size: 18, weight: .bold)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Text(model.rhythm(of: circle)).font(.system(size: 14)).foregroundStyle(Theme.muted)
-            }
-            faces(section.people, isSmall: circle == .wider)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 14).onCard(hasShadow: section.people.count < 100).padding(.top, 12)
-    }
-
-    private func faces(_ people: [PersonSummary], isSmall: Bool) -> some View {
-        let size: CGFloat = isSmall ? 56 : 72
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: size, maximum: 110), spacing: 4, alignment: .top)], spacing: 12) {
-            ForEach(people) { person in
-                let isOver = person.ring(at: model.now) == .over
-                Button { open(person) } label: {
-                    VStack(spacing: 1) {
-                        RingAvatar(person, now: model.now, size: size).padding(.bottom, 4)
-                        Text(person.name.split(separator: " ").first.map(String.init) ?? person.name).font(.system(size: 14, weight: .semibold))
-                        Text(model.since(person)).font(.system(size: 13, weight: isOver ? .bold : .regular)).foregroundStyle(isOver ? Theme.hue(person).ink : Theme.muted)
-                    }.lineLimit(1).frame(maxWidth: .infinity).contentShape(.rect)
-                }
-                .buttonStyle(.plain).personMenu(person)
-                .accessibilityLabel("\(person.name), \(model.since(person))")
-            }
-        }
-    }
-
-    @ViewBuilder private func rest(_ section: CircleSection) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button { withAnimation(.snappy) { showsRest.toggle() } } label: {
-                HStack {
-                    Text("No circle").font(.system(size: 18, weight: .bold))
-                    Spacer()
-                    Text("\(section.people.count) \(section.people.count == 1 ? "person" : "people")").font(.system(size: 14)).foregroundStyle(Theme.muted)
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).rotationEffect(.degrees(isOpen ? 90 : 0)).accessibilityHidden(true)
-                }.contentShape(.rect)
-            }.buttonStyle(.plain)
-            if isOpen { faces(section.people, isSmall: true) }
-        }.padding(.horizontal, 14).padding(.vertical, 14).onCard(hasShadow: false).padding(.top, 12)
-    }
-
-    /// Open from the start while nobody has a circle.
-    private var isOpen: Bool { showsRest || sections.count == 1 }
-}
-
-// MARK: The table
-
-/// A table for every circle: when you were last in touch, what is next, and
-/// the latest note.
-private struct PeopleTable: View {
-    let sections: [CircleSection]
-    let width: CGFloat
-    let open: (PersonSummary) -> Void
-    @Environment(AppModel.self) private var model
-    @Environment(Navigator.self) private var navigator
-
-    /// How wide each column is. Those there is no room for are nil.
-    private struct Columns {
-        var name, last: CGFloat
-        var next: CGFloat?, note: CGFloat?, from: CGFloat?
-
-        init(_ width: CGFloat) {
-            last = Theme.fit(130, iPad: 126, mac: 106)
-            let isDense = AppModel.isMac
-            from = width >= (isDense ? 860 : 980) ? (isDense ? 124 : 140) : nil
-            name = max(isDense ? 190 : 220, min(270, width * 0.24))
-            var rest = width - name - last - (from ?? 0) - 24
-            if rest > (isDense ? 330 : 380) { (next, note) = (rest * 0.5, rest * 0.5) } else if rest > 150 { next = rest } else {
-                name += max(0, rest)
-                rest = 0
-            }
-        }
-    }
-
-    static let row: CGFloat = Theme.fit(44, iPad: 42, mac: 30)
-    /// Without a circle, there can be thousands.
-    private static let few = 60
-    @State private var showsAll = false
-
-    var body: some View {
-        let columns = Columns(width)
-        ForEach(sections) { section in
-            let people = section.circle == nil && !showsAll ? Array(section.people.prefix(Self.few)) : section.people
-            let hasMore = people.count < section.people.count
-            head(section, columns).onCard(isFirst: true, isLast: false).padding(.top, section.id == sections.first?.id ? 0 : Theme.fit(12, iPad: 12, mac: 10))
-            ForEach(people) { person in
-                PeopleTableRow(person: person, name: columns.name, last: columns.last, next: columns.next, note: columns.note, from: columns.from, isSelected: person.id == navigator.selected) { open(person) }
-                    .overlay(alignment: .top) { Theme.line.frame(height: 1) }
-                    .onCard(isFirst: false, isLast: !hasMore && person.id == people.last?.id)
-                    .id(person.id)
-            }
-            if hasMore {
-                Button { showsAll = true } label: {
-                    Text("Show all \(section.people.count)").font(.system(size: Theme.text, weight: .semibold)).foregroundStyle(Theme.accent).padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity, minHeight: Self.row, alignment: .leading).contentShape(.rect)
-                }.buttonStyle(.plain).overlay(alignment: .top) { Theme.line.frame(height: 1) }.onCard(isFirst: false, isLast: true)
-            }
-        }
-    }
-
-    private func head(_ section: CircleSection, _ columns: Columns) -> some View {
-        HStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(model.title(of: section.circle)).font(.system(size: Theme.sectionTitle, weight: .bold)).foregroundStyle(Theme.ink)
-                Text(model.rhythm(of: section.circle)).font(.system(size: Theme.small)).foregroundStyle(Theme.muted)
-            }.frame(width: columns.name, alignment: .leading).accessibilityAddTraits(.isHeader)
-            Group {
-                Text("Last in touch").frame(width: columns.last, alignment: .leading)
-                if let next = columns.next { Text("Next").frame(width: next, alignment: .leading) }
-                if let note = columns.note { Text("Latest note").frame(width: note, alignment: .leading) }
-                if let from = columns.from { Text("From").frame(width: from, alignment: .leading) }
-            }.font(.system(size: Theme.small, weight: .semibold)).foregroundStyle(Theme.muted)
-        }.lineLimit(1).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: Self.row - 4, alignment: .leading)
-    }
-}
-
-private struct PeopleTableRow: View {
-    let person: PersonSummary
-    let name, last: CGFloat
-    let next, note, from: CGFloat?
-    let isSelected: Bool
-    let open: () -> Void
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let hue = Theme.hue(person), isOver = person.ring(at: model.now) == .over
-        Button(action: open) {
-            HStack(spacing: 0) {
-                HStack(spacing: Theme.fit(10, iPad: 10, mac: 8)) {
-                    RingAvatar(person, now: model.now, size: PeopleTable.row - 6)
-                    Text(person.name).fontWeight(.semibold).foregroundStyle(Theme.ink)
-                    Spacer(minLength: 0)
-                }
-                .frame(width: name - 8).padding(.leading, 4).frame(height: PeopleTable.row - 2)
-                .background(isSelected ? hue.tint : .clear, in: .rect(cornerRadius: Theme.innerRadius - 1)).padding(.leading, -4).padding(.trailing, 8)
-                HStack(spacing: 6) {
-                    if let channel = person.lastContact?.channel { Image(systemName: TimelineEntry.Kind(channel).symbol).font(.system(size: Theme.fit(13, iPad: 13, mac: 11))).frame(width: Theme.fit(20, iPad: 19, mac: 16)).accessibilityHidden(true) }
-                    Text(model.since(person)).fontWeight(isOver ? .bold : .regular)
-                }.foregroundStyle(isOver ? hue.ink : Theme.muted).frame(width: last, alignment: .leading)
-                if let next { step.frame(width: next, alignment: .leading) }
-                if let note { latestNote.padding(.trailing, 10).frame(width: note, alignment: .leading) }
-                if let from { Text(person.from ?? "").foregroundStyle(Theme.muted).frame(width: from, alignment: .leading) }
-            }
-            .font(.system(size: Theme.text)).lineLimit(1)
-            .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: PeopleTable.row, alignment: .leading)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain).personMenu(person)
-        .accessibilityElement(children: .combine).accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var id: EntityID? { if case let .person(id) = person.id { id } else { nil } }
-
-    @ViewBuilder private var step: some View {
-        if let id, let step = model.nextSteps[id] {
-            HStack(spacing: 8) {
-                Text(step.text).fontWeight(.semibold).foregroundStyle(Theme.ink)
-                if let date = step.date { Text(model.phrases.days(from: model.now, to: date) < 7 ? model.phrases.ahead(date) : model.phrases.short(date)).foregroundStyle(Theme.muted).fixedSize() }
-            }.padding(.trailing, 10)
-        } else { Text("") }
-    }
-
-    @ViewBuilder private var latestNote: some View {
-        if let id, let missing = model.daily.missingNotes.first(where: { $0.person == id }) {
-            // The row is a button already.
-            Text("Write a note").foregroundStyle(Theme.accent).onTapGesture { model.write(about: missing) }
-        } else { Text((person.note ?? "").replacingOccurrences(of: "\n", with: " ")).foregroundStyle(Theme.ink) }
     }
 }

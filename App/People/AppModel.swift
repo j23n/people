@@ -29,10 +29,10 @@ final class AppModel {
     private(set) var graph = PeopleGraph()
     /// Everyone, by when you were last in touch.
     private(set) var people: [PersonSummary] = []
+    /// The same people, by name.
+    private(set) var peopleByName: [PersonSummary] = []
     /// The same people, by who they are.
     private var summaries: [EntityID: PersonSummary] = [:]
-    /// The next step with someone: what is due, or what comes after today.
-    private(set) var nextSteps: [EntityID: NextStep] = [:]
     private(set) var daily = Daily()
     /// A note to have in mind for someone you see today.
     private(set) var recall: (event: Event, note: Note)?
@@ -67,6 +67,9 @@ final class AppModel {
     /// Whether the iPhone asks for a note after a meeting.
     var asksAfterMeetings: Bool { didSet { defaults.set(asksAfterMeetings, forKey: Self.asksAfterMeetingsKey) } }
     private static let asksAfterMeetingsKey = "asksAfterMeetings"
+    /// Whether the People page has a section for each circle.
+    var groupsByCircle: Bool { didSet { defaults.set(groupsByCircle, forKey: Self.groupsByCircleKey) } }
+    private static let groupsByCircleKey = "groupsByCircle"
     /// Whose page has room to write on it.
     @ObservationIgnored var pageWithRoom: EntityID?
     /// The notes that are being written there, by whose page it is.
@@ -138,6 +141,7 @@ final class AppModel {
         #endif
         self.isDemo = isDemo
         asksAfterMeetings = defaults.object(forKey: Self.asksAfterMeetingsKey) as? Bool ?? true
+        groupsByCircle = defaults.bool(forKey: Self.groupsByCircleKey)
         usesPhotos = (try? store.usesPhotos) ?? true
     }
 
@@ -311,10 +315,10 @@ final class AppModel {
             do {
                 let result = try await Task.detached {
                     let people = try store.people(now: now)
-                    let daily = try store.daily(now: now), digest = try store.digest(now: now)
+                    let daily = try store.daily(now: now)
                     return Loaded(
-                        graph: try store.graph(), people: people, ways: try store.ways(now: now), unnamed: try store.unnamed(now: now), openEvents: try store.openEvents(now: now),
-                        daily: daily, recall: try store.noteToRecall(for: daily), nextSteps: NextStep.all(in: digest, daily), toPlace: try store.toPlace(now: now).count,
+                        graph: try store.graph(), people: people, byName: PersonSummary.byName(people), ways: try store.ways(now: now), unnamed: try store.unnamed(now: now), openEvents: try store.openEvents(now: now),
+                        daily: daily, recall: try store.noteToRecall(for: daily), toPlace: try store.toPlace(now: now).count,
                         reader: try store.noteReader(now: now), review: try store.reviewItems(), settled: try store.entities.settled(since: now.addingTimeInterval(-7 * 86400)))
                 }.value
                 show(result)
@@ -331,19 +335,20 @@ final class AppModel {
 
     /// Everything that is read at once.
     private struct Loaded: Sendable {
-        var graph: PeopleGraph, people: [PersonSummary], ways: [EntityID: [Reaching.Option]], unnamed: [PersonSummary], openEvents: [Event]
-        var daily: Daily, recall: (event: Event, note: Note)?, nextSteps: [EntityID: NextStep], toPlace: Int
+        var graph: PeopleGraph, people: [PersonSummary], byName: [PersonSummary], ways: [EntityID: [Reaching.Option]], unnamed: [PersonSummary], openEvents: [Event]
+        var daily: Daily, recall: (event: Event, note: Note)?, toPlace: Int
         var reader: NoteReader, review: [ReviewItem], settled: [SettledChange]
     }
 
     private func show(_ loaded: Loaded) {
         graph = loaded.graph
         people = loaded.people
+        peopleByName = loaded.byName
         summaries = Dictionary(loaded.people.compactMap { summary in if case let .person(id) = summary.id { (id, summary) } else { nil } }, uniquingKeysWith: { a, _ in a })
         waysToReach = loaded.ways
         allUnnamed = loaded.unnamed
         openEvents = loaded.openEvents
-        (daily, recall, nextSteps, toPlace, noteReader) = (loaded.daily, loaded.recall, loaded.nextSteps, loaded.toPlace, loaded.reader)
+        (daily, recall, toPlace, noteReader) = (loaded.daily, loaded.recall, loaded.toPlace, loaded.reader)
         openReview = loaded.review
         settled = loaded.settled
     }
@@ -568,11 +573,12 @@ final class AppModel {
         }
     }
 
-    /// Deletes someone from this app. Contacts keeps them.
-    func delete(_ person: Person) {
+    /// Deletes people from this app. Contacts keeps them.
+    func delete(_ people: [Person]) {
         perform {
-            try store.deletePerson(person.id)
-            decisions.removeAll { $0.addition.map { person.members.contains($0.person) } ?? false }
+            try store.deletePeople(Set(people.map(\.id)))
+            let members = Set(people.flatMap(\.members))
+            decisions.removeAll { $0.addition.map { members.contains($0.person) } ?? false }
         }
     }
 
