@@ -100,6 +100,18 @@ struct DailyTests {
         #expect(daily.current?.id == id("Elise") && daily.waiting.isEmpty)
     }
 
+    @Test func tickingSomeoneOffLeadsToTheNext() throws {
+        let before = try daily()
+        #expect(before.next(after: id("Elise"))?.id == id("Priya") && before.next(after: id("Jonas"))?.id == id("Elise"))
+        try store.finish(try #require(before.picks[1].nudge.reminder), at: now)
+        let after = try daily()
+        #expect(after.hasSettled(id("Priya"), since: before) && !after.hasSettled(id("Elise"), since: before))
+        #expect(!after.hasSettled(id("Priya"), since: after) && !before.hasSettled(id("Priya"), since: after))
+        #expect(after.next(after: id("Priya"))?.id == id("Jonas") && after.next(after: id("Elise"))?.id == id("Jonas"))
+        for pick in after.picks { try store.dismiss(pick.nudge, until: date(2026, 12, 23, 0), at: now) }
+        #expect(try daily().next(after: id("Priya")) == nil)
+    }
+
     @Test func theyStayWhileTheyAreTickedOff() throws {
         try store.recordOutreach(to: id("Elise"), by: .phone, at: now)
         #expect(try daily().picks.map(\.state) == [.done, .open, .open])

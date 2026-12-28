@@ -10,7 +10,7 @@ screens=(
   "today-birthday|-tab today -pick jonas-10"
   "today-death-day|-tab today -remember YES -pick ida-30"
   "after-call|-tab today -write call"
-  "after-call-page|-tab today -called YES"
+  "after-call-page|-tab people -person elise-9000 -page YES -called YES"
   "write|-tab notes -write note"
   "write-new|-tab notes -write empty"
   "after-meeting|-tab today -write meeting"
@@ -79,7 +79,7 @@ screens=(
 [ "$platform" != iPad ] || screens=(
   "today|-tab today"
   "after-call|-tab today -write call"
-  "after-call-page|-tab today -called YES"
+  "after-call-page|-tab today -person elise-9000 -called YES"
   "event|-tab today -event coffee"
   "people|-tab people"
   "people-circles|-tab people -circles YES"
