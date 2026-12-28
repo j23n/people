@@ -50,6 +50,12 @@ private struct CardDeck: View {
     @Binding var page: DeckPage
     /// Where the cards are scrolled to.
     @State private var position: DeckPage?
+    @State private var width: CGFloat = 0
+
+    /// How wide a card gets.
+    private static let widest: CGFloat = 640 - 2 * Theme.margin
+    /// Left and right of the card.
+    private var margin: CGFloat { max(Theme.margin, (width - Self.widest) / 2) }
 
     init(daily: Daily, pages: [DeckPage], page: Binding<DeckPage>) {
         (self.daily, self.pages, _page) = (daily, pages, page)
@@ -57,26 +63,48 @@ private struct CardDeck: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(pages, id: \.self) { one in
-                    card(one)
-                        // What shows of the cards beside it only leads there.
-                        .overlay { if one != page { Color.clear.contentShape(.rect).onTapGesture { page = one } } }
-                        .accessibilityHidden(one != page)
-                        .containerRelativeFrame(.horizontal)
-                        .scrollTransition { card, phase in card.opacity(phase.isIdentity ? 1 : 0.5) }
-                }
-            }.scrollTargetLayout()
+        ScrollViewReader { scroll in
+            // As wide as there is room, so that a swipe can also start on what
+            // shows of the cards beside it.
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(pages, id: \.self) { one in
+                        card(one)
+                            // What shows of the cards beside it only leads there.
+                            .overlay { if one != page { Color.clear.contentShape(.rect).onTapGesture { page = one } } }
+                            .containerRelativeFrame(.horizontal)
+                            .scrollTransition { card, phase in card.opacity(phase.isIdentity ? 1 : 0.5) }
+                    }
+                }.scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, margin, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+            .scrollPosition(id: $position)
+            .scrollIndicators(.never)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .scrollClipDisabled()
+            .onChange(of: position) { _, now in if let now, now != page { page = now } }
+            .onChange(of: page) { _, now in if now != position { withAnimation(.snappy) { position = now } } }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            // The Mac and the iPad start at the first card, and a new width can
+            // leave them at another one.
+            .onChange(of: width) { scroll.scrollTo(page, anchor: .center) }
         }
-        .contentMargins(.horizontal, Theme.margin, for: .scrollContent)
-        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-        .scrollPosition(id: $position)
-        .scrollIndicators(.never)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
-        .onChange(of: position) { _, now in if let now, now != page { page = now } }
-        .onChange(of: page) { _, now in if now != position { withAnimation(.snappy) { position = now } } }
+        // For a mouse, which can't swipe.
+        .overlay(alignment: .leading) { arrow("Previous", "chevron.left", -1) }
+        .overlay(alignment: .trailing) { arrow("Next", "chevron.right", 1) }
+    }
+
+    /// Leads to the card on one side, over the edge that shows of it.
+    @ViewBuilder private func arrow(_ title: String, _ symbol: String, _ step: Int) -> some View {
+        if AppModel.isMac, let index = pages.firstIndex(of: page), pages.indices.contains(index + step) {
+            Button { page = pages[index + step] } label: {
+                Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.accent)
+                    .frame(width: 30, height: 30).background { Circle().fill(Theme.card).shadow(color: Theme.shadow, radius: 6, y: 2) }.contentShape(.circle)
+            }
+            .buttonStyle(.plain).help(title).accessibilityLabel(title)
+            .frame(width: max(30, margin))
+        }
     }
 
     @ViewBuilder private func card(_ page: DeckPage) -> some View {
@@ -171,6 +199,27 @@ private extension EnvironmentValues {
     @Entry var cardHeight: CGFloat = 520
 }
 
+/// Makes a card as high as what is on it, or as `least`, whatever the ones
+/// beside it need. Its buttons are then at the bottom of the screen.
+private struct CardHeight: ViewModifier {
+    let least: CGFloat
+    func body(content: Content) -> some View { OwnHeight(least: least) { content } }
+
+    private struct OwnHeight: Layout {
+        let least: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let card = subviews.first else { return .zero }
+            let size = card.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+            return CGSize(width: proposal.width ?? size.width, height: max(least, size.height))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+}
+
 /// The people you see today, above the card.
 private struct SeeingPills: View {
     let events: [Event]
@@ -252,9 +301,10 @@ private struct TodayCard: View {
         }
         .foregroundStyle(hue.ink)
         .padding(Theme.fit(18, iPad: 18, mac: 16))
-        .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onCard(hue.tint, radius: Theme.fit(32, iPad: 32, mac: 20), hasShadow: false)
         .modifier(PersonSheets(sheet: $sheet, person: person))
+        .modifier(CardHeight(least: height))
     }
 
     /// "Last call, May 12", and what it was, unless that says no more.
@@ -472,15 +522,6 @@ private struct WaitingRow: View {
 private struct TodayColumns: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
-    /// Whoever was picked, and not who is next.
-    @State private var picked: Beside?
-
-    private enum Beside: Equatable {
-        /// Someone's card among those to get in touch with.
-        case card(EntityID)
-        /// Someone's page.
-        case page(EntityID)
-    }
 
     var body: some View {
         let daily = model.daily, shown = shown(daily)
@@ -493,13 +534,13 @@ private struct TodayColumns: View {
                 if !daily.picks.isEmpty {
                     title("Get in touch", daily.doneCount == 0 ? "\(daily.picks.count) \(daily.picks.count == 1 ? "person" : "people")" : "\(daily.doneCount) of \(daily.picks.count) done")
                     ForEach(daily.picks) { pick in
-                        DayRow(person: pick.id, detail: pick.nudge.kind == .keepInTouch ? pick.nudge.detail : pick.nudge.title, isSelected: shown == .card(pick.id), isDone: pick.state != .open) { picked = .card(pick.id) }
+                        DayRow(person: pick.id, detail: pick.nudge.kind == .keepInTouch ? pick.nudge.detail : pick.nudge.title, isSelected: shown == .card(pick.id), isDone: pick.state != .open) { navigator.picked = .card(pick.id) }
                             .contextMenu { if pick.state != .open, model.graph.dismissals[pick.nudge.id] != nil { Button("Undo") { model.perform { try model.store.undismiss(pick.nudge) } } } }
                     }
                 }
                 if !daily.waiting.isEmpty {
                     title("Also today")
-                    ForEach(daily.waiting) { nudge in WaitingRow(nudge: nudge, isSelected: shown == .page(nudge.person)) { picked = .page(nudge.person) } }
+                    ForEach(daily.waiting) { nudge in WaitingRow(nudge: nudge, isSelected: shown == .page(nudge.person)) { navigator.picked = .page(nudge.person) } }
                 }
                 if !daily.seeing.isEmpty {
                     title("Seeing")
@@ -509,7 +550,7 @@ private struct TodayColumns: View {
                     title("Missing a note")
                     ForEach(model.missingNotes) { nudge in
                         DayRow(person: nudge.person, detail: nudge.detail, isSelected: shown == .page(nudge.person)) {
-                            picked = .page(nudge.person)
+                            navigator.picked = .page(nudge.person)
                             if model.drafts[nudge.person] == nil { model.drafts[nudge.person] = model.draft(about: nudge) }
                         }.contextMenu { Button("Nothing to write", systemImage: "xmark") { model.dismiss(meeting: nudge) } }
                     }
@@ -518,7 +559,7 @@ private struct TodayColumns: View {
                     title("Next days")
                     ForEach(daily.next.prefix(14)) { next in
                         DayRow(person: next.person, detail: next.text, day: model.phrases.days(from: model.now, to: next.date) < 7 ? model.phrases.weekday(next.date) : model.phrases.short(next.date),
-                               isSelected: false) { picked = .page(next.person) }
+                               isSelected: false) { navigator.picked = .page(next.person) }
                     }
                 }
             }
@@ -535,17 +576,17 @@ private struct TodayColumns: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: daily) { before, now in
-            if case let .card(id) = picked, now.hasSettled(id, since: before) { picked = now.next(after: id).map { .card($0.id) } }
+            if case let .card(id) = navigator.picked, now.hasSettled(id, since: before) { navigator.picked = now.next(after: id).map { .card($0.id) } }
         }
         #if DEBUG
         // For Scripts/screenshots.sh.
-        .onAppear { if let name = UserDefaults.standard.string(forKey: "pick") { picked = .card(EntityID(.person, name)) } }
+        .onAppear { if let name = UserDefaults.standard.string(forKey: "pick") { navigator.picked = navigator.picked ?? .card(EntityID(.person, name)) } }
         #endif
     }
 
     /// Whoever was picked, or else the next one to get in touch with.
-    private func shown(_ daily: Daily) -> Beside? {
-        switch picked {
+    private func shown(_ daily: Daily) -> BesideToday? {
+        switch navigator.picked {
         case let .card(id) where daily.picks.contains { $0.id == id }: return .card(id)
         case let .page(id): if let id = model.graph.resolve(id) { return .page(id) }
         default: break
@@ -559,8 +600,8 @@ private struct TodayColumns: View {
     private func cards(_ daily: Daily, _ shown: EntityID) -> some View {
         GeometryReader { space in
             ScrollView {
-                CardDeck(daily: daily, pages: daily.picks.map { .person($0.id) }, page: .init(get: { .person(shown) }, set: { if case let .person(id) = $0 { picked = .card(id) } }))
-                    .frame(maxWidth: 640).frame(maxWidth: .infinity).padding(.vertical, 16)
+                CardDeck(daily: daily, pages: daily.picks.map { .person($0.id) }, page: .init(get: { .person(shown) }, set: { if case let .person(id) = $0 { navigator.picked = .card(id) } }))
+                    .padding(.vertical, 16)
             }
             .environment(\.cardHeight, min(max(420, space.size.height - 32), Theme.fit(700, iPad: 700, mac: 520)))
         }
@@ -581,10 +622,10 @@ private struct TodayColumns: View {
         }.padding(.top, Theme.fit(18, iPad: 18, mac: 14)).padding(.bottom, Theme.fit(4, iPad: 4, mac: 3))
     }
 
-    @ViewBuilder private func seeing(_ event: Event, _ shown: Beside?) -> some View {
+    @ViewBuilder private func seeing(_ event: Event, _ shown: BesideToday?) -> some View {
         let others = event.people.dropFirst().compactMap { model.graph.person($0)?.firstName }
         if let first = event.people.first {
-            DayRow(person: first, detail: model.detail(of: event) + (others.isEmpty ? "" : ", with \(others.formatted(.list(type: .and)))"), isSelected: shown == .page(first)) { picked = .page(first) }
+            DayRow(person: first, detail: model.detail(of: event) + (others.isEmpty ? "" : ", with \(others.formatted(.list(type: .and)))"), isSelected: shown == .page(first)) { navigator.picked = .page(first) }
                 .contextMenu { Button("Who is there", systemImage: "person.2") { navigator.event = OpenedEvent(id: event.id) } }
         } else {
             Button { navigator.event = OpenedEvent(id: event.id) } label: {
