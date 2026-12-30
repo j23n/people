@@ -94,6 +94,7 @@ private struct Pages<Content: View>: View {
             navigator.hasRoomBeside = showsBeside && $0 >= 800
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id).coveredWhileLocked() }
+        .onOpenURL { url in if let person = LocalcalLink.person(url) { navigator.open(.person(person)) } }
         .denseText()
         .environment(navigator)
         #if DEBUG

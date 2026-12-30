@@ -14,8 +14,25 @@ PEOPLE_CLOUD_CONTAINER = iCloud.$(PEOPLE_BUNDLE_ID)
 // Scripts/test-apps.sh sets it.
 PEOPLE_SYNC_FOLDER =
 
+// What this app shares with Localcal, which reads it (its docs/PEOPLE.md):
+// the App Group of the sealed file, and the Keychain access group of its key.
+// Both need a team, so without one they are empty and sharing stays off.
+SIGNED_ = unsigned
+SIGNING = $(SIGNED_$(DEVELOPMENT_TEAM):default=signed)
+
+PEOPLE_LOCALCAL_GROUP_signed = group.$(PEOPLE_BUNDLE_ID)
+PEOPLE_LOCALCAL_GROUP_unsigned =
+PEOPLE_LOCALCAL_GROUP = $(PEOPLE_LOCALCAL_GROUP_$(SIGNING))
+PEOPLE_LOCALCAL_KEYCHAIN_signed = $(DEVELOPMENT_TEAM).$(PEOPLE_BUNDLE_ID).shared
+PEOPLE_LOCALCAL_KEYCHAIN_unsigned =
+PEOPLE_LOCALCAL_KEYCHAIN = $(PEOPLE_LOCALCAL_KEYCHAIN_$(SIGNING))
+
 PRODUCT_BUNDLE_IDENTIFIER = $(PEOPLE_BUNDLE_ID)
-CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = App/Config/Mac-cloud-$(PEOPLE_CLOUD).entitlements
+// Without a team the Mac is signed to run locally, without the entitlements
+// that need one: App Groups and shared Keychains, and iCloud neither.
+CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = $(MAC_ENTITLEMENTS_$(SIGNING))
+MAC_ENTITLEMENTS_signed = App/Config/Mac-cloud-$(PEOPLE_CLOUD).entitlements
+MAC_ENTITLEMENTS_unsigned = App/Config/Mac-unsigned.entitlements
 CODE_SIGN_ENTITLEMENTS[sdk=iphone*] = App/Config/iPhone-cloud-$(PEOPLE_CLOUD).entitlements
 
 #include? "Local.xcconfig"
