@@ -61,7 +61,6 @@ struct MacRoot: View {
             .toolbarBackground(Theme.page, for: .windowToolbar)
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id) }
-        .onOpenURL { url in if let person = LocalcalLink.person(url) { navigator.open(.person(person)) } }
         .sheet(item: $model.writing) { NoteWriter(draft: $0) }
         .sheet(isPresented: $model.isPlacing) { PlacingPage() }
         .environment(navigator)

@@ -16,14 +16,5 @@
 	<true/>
 	<key>com.apple.security.personal-information.calendars</key>
 	<true/>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<string>$(PEOPLE_LOCALCAL_GROUP)</string>
-	</array>
-	<key>keychain-access-groups</key>
-	<array>
-		<string>$(AppIdentifierPrefix)$(PEOPLE_BUNDLE_ID)</string>
-		<string>$(PEOPLE_LOCALCAL_KEYCHAIN)</string>
-	</array>
 </dict>
 </plist>

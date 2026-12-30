@@ -41,7 +41,6 @@ struct SettingsPage: View {
                 #endif
                 ContactsSection { place = .missing }
                 PhotosSection()
-                LocalcalSection()
                 #if os(iOS)
                 NotificationsSection()
                 #endif
@@ -126,29 +125,6 @@ private struct PhotosSection: View {
             .toggleStyle(.switch)
             #endif
         }
-    }
-}
-
-private struct LocalcalSection: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        SectionTitle("Localcal")
-        Card {
-            Toggle(isOn: .init(get: { model.sharesWithLocalcal }, set: { model.sharesWithLocalcal = $0 })) {
-                TwoLines(title: "Share who you know", detail: "So guests can show what you wrote and who is due").frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .tint(Theme.accent).padding(.horizontal, 16).padding(Theme.row(10))
-            if model.sharesWithLocalcal {
-                Divider().padding(.horizontal, 16)
-                Toggle(isOn: .init(get: { model.sharesLocalcalNotes }, set: { model.sharesLocalcalNotes = $0 })) {
-                    TwoLines(title: "Include the latest note", detail: "About each person, as plain text").frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
-            }
-        }
-        Text("Localcal keeps its own copy of what it is given, and never changes anything here. Turning this off takes it away.")
-            .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
     }
 }
 
