@@ -143,6 +143,8 @@ final class AppModel {
         self.isDemo = isDemo
         noticeKinds = Set(Notice.Kind.allCases.filter { defaults.object(forKey: Self.key($0)) as? Bool ?? true })
         groupsByCircle = defaults.bool(forKey: Self.groupsByCircleKey)
+        sharesWithLocalcal = defaults.bool(forKey: Self.sharesWithLocalcalKey)
+        sharesLocalcalNotes = defaults.bool(forKey: Self.sharesLocalcalNotesKey)
         usesPhotos = (try? store.usesPhotos) ?? true
     }
 
@@ -341,6 +343,7 @@ final class AppModel {
                 show(result)
                 loadedAt = now
                 revision += 1
+                if sharesWithLocalcal { await shareWithLocalcal() }
                 await refreshDevices()
                 await contacts.compare()
                 #if os(iOS)
@@ -696,6 +699,41 @@ final class AppModel {
             // Nothing was read while they were off.
             if isOn { Task { await importNow() } }
         }
+    }
+
+    /// Whether what this app knows goes to Localcal (its docs/PEOPLE.md).
+    /// Off is where it starts, and off takes the file away.
+    var sharesWithLocalcal = false {
+        didSet {
+            guard sharesWithLocalcal != oldValue, !isDemo else { return }
+            defaults.set(sharesWithLocalcal, forKey: Self.sharesWithLocalcalKey)
+            Task { await shareWithLocalcal() }
+        }
+    }
+    private static let sharesWithLocalcalKey = "sharesWithLocalcal"
+
+    /// Whether the latest note about each person goes to Localcal too.
+    var sharesLocalcalNotes = false {
+        didSet {
+            guard sharesLocalcalNotes != oldValue, !isDemo else { return }
+            defaults.set(sharesLocalcalNotes, forKey: Self.sharesLocalcalNotesKey)
+            if sharesWithLocalcal { Task { await shareWithLocalcal() } }
+        }
+    }
+    private static let sharesLocalcalNotesKey = "sharesLocalcalNotes"
+
+    /// Writes what Localcal may show, or takes it away when sharing is off.
+    func shareWithLocalcal() async {
+        guard !isDemo else { return }
+        do {
+            if sharesWithLocalcal {
+                let store = store, now = now, notes = sharesLocalcalNotes
+                let snapshot = try await Task.detached { try store.localcalSnapshot(now: now, notes: notes) }.value
+                try LocalcalShare.write(snapshot)
+            } else {
+                try LocalcalShare.remove()
+            }
+        } catch { problem = "Couldn’t share with Localcal. \(error)" }
     }
 
     /// Runs an edit, and shows a message if it fails.
