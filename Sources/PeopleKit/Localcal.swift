@@ -53,10 +53,14 @@ extension PeopleStore {
             if case let .person(id) = summary.id, let last = summary.lastContact { (id, last.date) } else { nil }
         }, uniquingKeysWith: { a, _ in a })
         let notesByPerson = notes ? graph.notes : [:]
+        // The graph gives someone without a name one ("No name"), which is of
+        // no use as a guest.
+        var named: Set<EntityID> = []
+        for person in graph.people.values where try entities.record(person.id)?[string: Field.name] != nil { named.insert(person.id) }
         return LocalcalSnapshot(
             madeAt: now,
             people: graph.people.values
-                .filter { !$0.name.isEmpty && !$0.hasDied }
+                .filter { named.contains($0.id) && !$0.hasDied }
                 .map { person in
                     let due = person.intervalDays.flatMap { interval in
                         lastContact[person.id].map { calendar.date(byAdding: .day, value: interval, to: $0) ?? $0 }

@@ -38,9 +38,10 @@ struct LocalcalTests {
         #expect(elise.detail == "Renner & Co")
         #expect(elise.birthday == Birthday(year: 1986, month: 2, day: 14))
         #expect(elise.circle == "Close")
-        #expect(elise.lastContact == now.addingTimeInterval(-90 * 86400))
-        // Close means every 60 days.
-        #expect(elise.dueSince == now.addingTimeInterval(-30 * 86400))
+        let last = now.addingTimeInterval(-90 * 86400)
+        #expect(elise.lastContact == last)
+        // Close means every 60 days, and days go by the calendar, not by hours.
+        #expect(elise.dueSince == berlin.date(byAdding: .day, value: 60, to: last))
         #expect(elise.note == nil)
     }
 
