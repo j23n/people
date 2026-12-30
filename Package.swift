@@ -25,7 +25,8 @@ let package = Package(
         .executable(name: "people-scan", targets: ["people-scan"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/j23n/synckit.git", revision: "643ae54edb4697fbbc5e548135b9bbac8a111d4f"),
+        // The first commit with `bookmark()`, and the one Localcal and LocalGallery have.
+        .package(url: "https://github.com/j23n/synckit.git", revision: "5ba607fa3802dff9ecbcf669b3632bd5b194519d"),
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.4.0"),
         .package(url: "https://github.com/automerge/automerge-swift.git", exact: "0.7.2"),
         .package(url: "https://github.com/sqlcipher/SQLCipher.swift.git", from: "4.22.0"),

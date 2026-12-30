@@ -56,6 +56,10 @@ On the Mac, ⌘, opens Settings in a window of its own, with a tab for the accou
 
 The icons open Messages, Signal, Phone, FaceTime, email or LinkedIn. A phone number doesn't tell whether someone has Signal or FaceTime, so those two appear once you have used them with that person.
 
+### Sharing with Localcal
+
+[Localcal](https://github.com/j23n/localcal) shows who you are seeing, and can show what you wrote about a guest and whether it's time to see them. Under Localcal in Settings, turn on Share who you know to leave that for it, encrypted, where only the two apps can read it. The latest note about each person goes too only when you also turn that on. Turning either off takes the file away, and Localcal keeps working with your contacts instead.
+
 ## Build it
 
 You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). In a clone of this repository, the first time and after every pull:
