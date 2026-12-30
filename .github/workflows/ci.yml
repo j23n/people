@@ -10,25 +10,20 @@ on: workflow_dispatch
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linux:
-    concurrency:
-      group: ci-${{ github.ref }}-${{ github.job }}
-      cancel-in-progress: true
     uses: j23n/apple-ci/.github/workflows/linux.yml@main
     with:
       apt-packages: libsqlcipher-dev libsqlite3-dev zlib1g-dev
 
   macos:
-    concurrency:
-      group: ci-${{ github.ref }}-${{ github.job }}
-      cancel-in-progress: true
     uses: j23n/apple-ci/.github/workflows/macos.yml@main
 
   screenshots:
-    concurrency:
-      group: ci-${{ github.ref }}-${{ github.job }}
-      cancel-in-progress: true
     uses: j23n/apple-ci/.github/workflows/macos.yml@main
     with:
       name: Screenshots
