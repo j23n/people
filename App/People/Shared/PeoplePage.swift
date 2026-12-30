@@ -86,12 +86,11 @@ struct PeoplePage: View {
         }
         .alert("New person", isPresented: $isAdding) {
             TextField("Name", text: $newName)
+            let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
             Button("Add") {
-                let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty else { return }
                 model.perform { navigator.open(.person(try model.store.addPerson(named: name))) }
                 newName = ""
-            }.disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }.disabled(name.isEmpty)
             Button("Cancel", role: .cancel) { newName = "" }
         }
         #if DEBUG
