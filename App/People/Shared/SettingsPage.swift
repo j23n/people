@@ -44,6 +44,7 @@ struct SettingsPage: View {
                 if model.canShareWithDays { DaysSection() }
                 #if os(iOS)
                 NotificationsSection()
+                LockSection()
                 #endif
                 SectionTitle("About")
                 Card { LinkRow(title: "Acknowledgments", value: "") { place = .acknowledgments } }
@@ -56,6 +57,10 @@ struct SettingsPage: View {
             #endif
             .frame(maxWidth: .infinity)
         }
+        #if DEBUG
+        // For Scripts/screenshots.sh.
+        .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "end") ? .bottom : nil)
+        #endif
         .background(Theme.page)
         .denseText()
         .task { await model.contacts.refresh() }
@@ -178,6 +183,29 @@ private struct NotificationsSection: View {
                     TwoLines(title: kind.title, detail: kind.detail).frame(maxWidth: .infinity, alignment: .leading)
                 }.tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
             }
+        }
+    }
+}
+
+private struct LockSection: View {
+    @Environment(AppModel.self) private var model
+    /// Moves the switch right away, and back if the owner doesn't confirm.
+    @State private var isTurningOff = false
+
+    var body: some View {
+        SectionTitle("Privacy")
+        Card {
+            Toggle(isOn: .init(get: { model.usesLock && !isTurningOff }, set: set)) {
+                TwoLines(title: "Lock People", detail: "Opens with \(DeviceOwner.method)").frame(maxWidth: .infinity, alignment: .leading)
+            }.tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
+        }
+    }
+
+    private func set(_ isOn: Bool) {
+        isTurningOff = !isOn
+        Task {
+            await model.setUsesLock(isOn)
+            isTurningOff = false
         }
     }
 }

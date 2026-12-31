@@ -16,12 +16,25 @@ enum DeviceOwner {
 }
 
 #if os(iOS)
-/// Hides everything until the owner unlocks it, and covers the app in the
-/// app switcher.
+extension DeviceOwner {
+    /// "Face ID or the passcode"
+    static var method: String {
+        let context = LAContext()
+        // The type is only known after this, whatever it returns.
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return switch context.biometryType {
+        case .faceID: "Face ID or the passcode"
+        case .touchID: "Touch ID or the passcode"
+        default: "the passcode"
+        }
+    }
+}
+
+/// Hides everything until the owner unlocks it, unless the lock is off, and
+/// covers the app in the app switcher.
 struct AppLock: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
-    @State private var isAsking = false
     @State private var leftAt: Date?
 
     /// Long enough to look something up in another app and come back.
@@ -29,40 +42,34 @@ struct AppLock: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay {
-                if model.isLocked { LockCover { Button("Unlock") { Task { await unlock() } }.buttonStyle(.pill()) } } else if phase == .inactive && !isAsking { LockCover { EmptyView() } }
-            }
-            .onAppear {
-                if !model.isDemo { model.isLocked = true }
-                model.unlock = unlock
-            }
+            .overlay { if model.isLocked || phase == .inactive && !model.isAskingOwner { LockCover() } }
+            .onAppear { model.lock() }
             .onChange(of: phase, initial: true) { _, phase in
                 switch phase {
                 case .background: leftAt = Date()
                 case .active:
-                    if let leftAt, Date().timeIntervalSince(leftAt) > Self.graceSeconds { model.isLocked = !model.isDemo }
+                    if let leftAt, Date().timeIntervalSince(leftAt) > Self.graceSeconds { model.lock() }
                     leftAt = nil
-                    if model.isLocked { Task { await unlock() } }
+                    if model.isLocked { Task { await model.unlock() } }
                 default: break
                 }
             }
     }
-
-    private func unlock() async {
-        guard !isAsking, !model.isDemo else { return }
-        isAsking = true
-        if await DeviceOwner.confirm("Unlock People") { model.isLocked = false }
-        isAsking = false
-    }
 }
 
-private struct LockCover<Content: View>: View {
-    @ViewBuilder let button: Content
+/// What is over the app while it's locked, and in the app switcher. iOS keeps
+/// a picture of it on the disk, so it's there without the lock too.
+private struct LockCover: View {
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(spacing: 20) {
-            Image(systemName: "lock").font(.system(size: 34, weight: .medium)).foregroundStyle(Theme.ink)
-            button
+            if model.usesLock {
+                Image(systemName: "lock").font(.system(size: 34, weight: .medium)).foregroundStyle(Theme.ink)
+            } else {
+                Image("Icon").resizable().scaledToFit().frame(width: 72, height: 72).accessibilityHidden(true)
+            }
+            if model.isLocked { Button("Unlock") { Task { await model.unlock() } }.buttonStyle(.pill()) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.page)
@@ -75,9 +82,7 @@ private struct SheetLock: ViewModifier {
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
-        content.overlay {
-            if model.isLocked { LockCover { Button("Unlock") { Task { await model.unlock?() } }.buttonStyle(.pill()) }.ignoresSafeArea() } else if phase == .background { LockCover { EmptyView() }.ignoresSafeArea() }
-        }
+        content.overlay { if model.isLocked || phase == .background { LockCover().ignoresSafeArea() } }
     }
 }
 #endif
