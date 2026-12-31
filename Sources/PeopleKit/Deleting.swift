@@ -40,6 +40,7 @@ extension PeopleStore {
                 for identity in person.identities { try ignore(identity) }
                 for member in person.members {
                     try photos.unpick(member)
+                    try photos.removePortrait(of: member)
                     try entities.delete(member)
                 }
             }

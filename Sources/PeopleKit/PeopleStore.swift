@@ -181,7 +181,7 @@ public final class PeopleStore: Sendable {
         let (known, generation) = cache.lock.withLock { (cache.graph, cache.generation) }
         if let known { return known }
         let records = try entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach, .event)
-        let graph = try PeopleGraph(records: records, names: history.names(), photos: usesPhotos ? photos.picked(of: records) + photos.all() : [], picked: photos.waitingPeople())
+        let graph = try PeopleGraph(records: records, names: history.names(), photos: usesPhotos ? photos.picked(of: records) + photos.portraits() + photos.all() : [], picked: photos.waitingPeople())
         // A change may have landed while this was being built.
         cache.lock.withLock { if cache.generation == generation { cache.graph = graph } }
         return graph

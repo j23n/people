@@ -9,6 +9,8 @@ public struct PellicolaNames: Codable, Sendable, Equatable {
     public var version = Self.version
     public var madeAt: Date
     public var people: [Person]
+    /// Whether Pellicola may leave its pictures of them. Otherwise nil.
+    public var portraits: Bool?
 
     public struct Person: Codable, Sendable, Equatable {
         public var id: EntityID
@@ -36,8 +38,13 @@ public struct PellicolaPhotos: Decodable, Sendable, Equatable {
         public var photos: Int
         /// Opens them in Pellicola.
         public var link: URL
+        /// The version of the picture that Pellicola shows for them, which is in a
+        /// file of its own.
+        var portrait: String?
+        /// Whether someone chose that picture. Otherwise Pellicola did.
+        var chosen: Bool?
 
-        public init(id: EntityID, photos: Int, link: URL) { (self.id, self.photos, self.link) = (id, photos, link) }
+        public init(id: EntityID, photos: Int, link: URL, portrait: String? = nil, chosen: Bool? = nil) { (self.id, self.photos, self.link, self.portrait, self.chosen) = (id, photos, link, portrait, chosen) }
     }
 
     /// A version of Pellicola that is newer than this app wrote the file.
@@ -60,7 +67,13 @@ public struct PellicolaPhotos: Decodable, Sendable, Equatable {
         self = photos
         // Nothing but one of these apps is opened from here.
         people.removeAll { $0.photos < 1 || $0.link.scheme?.lowercased().hasPrefix("com.j23n.") != true }
+        // It becomes part of a file's name.
+        for index in people.indices where people[index].portrait.map(Self.isVersion) == false { people[index].portrait = nil }
     }
+
+    private static func isVersion(_ text: String) -> Bool { text.utf8.count == 32 && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
+
+    static func portraitFile(_ version: String) -> String { "portrait-\(version).sealed" }
 
     /// How many people have photos there.
     public var count: Int { people.count }
@@ -72,11 +85,12 @@ public struct PellicolaPhotos: Decodable, Sendable, Equatable {
 
 extension PeopleStore {
     /// Everyone with a name, also those who died: there are still photos of them.
-    public func pellicolaNames(now: Date = Date()) throws -> PellicolaNames {
+    /// - Parameter portraits: whether to ask for Pellicola's pictures of them.
+    public func pellicolaNames(now: Date = Date(), portraits: Bool = false) throws -> PellicolaNames {
         let people = try graph().people.values.filter(\.isNamed).map { person in
             PellicolaNames.Person(id: person.id, joined: person.members.filter { $0 != person.id }, name: person.name, contactNames: person.contactNames)
         }
-        return PellicolaNames(madeAt: now, people: people.sorted { ($0.name, $0.id) < ($1.name, $1.id) })
+        return PellicolaNames(madeAt: now, people: people.sorted { ($0.name, $0.id) < ($1.name, $1.id) }, portraits: portraits ? true : nil)
     }
 }
 
@@ -99,6 +113,14 @@ public enum PellicolaShare {
         guard let folder, let sealed = try folder.read(PellicolaPhotos.fileName) else { return nil }
         guard let key = try folder.existingKey("people") else { throw PellicolaPhotos.Damaged() }
         return try PellicolaPhotos(sealed: sealed, key: key)
+    }
+
+    /// The picture of an album's `portrait`. Nil when it isn't there.
+    public static func portrait(_ version: String) throws -> Data? {
+        let name = PellicolaPhotos.portraitFile(version)
+        guard let folder, let sealed = try folder.read(name) else { return nil }
+        guard let key = try folder.existingKey("people") else { throw PellicolaPhotos.Damaged() }
+        do { return try SealedFile.open(sealed, as: name, with: key) } catch { throw PellicolaPhotos.Damaged() }
     }
 
     /// When Pellicola wrote them last. Nil when there are none.

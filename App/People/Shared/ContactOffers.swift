@@ -37,7 +37,8 @@ private struct ContactOffer: View {
         let hue = Theme.hue(person.id)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                Avatar(person)
+                // The photo that Contacts would get, which may not be the one shown elsewhere.
+                Avatar(initials: person.initials, hue: hue, photo: addition.details.photo ?? person.photo)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(person.name).fontWeight(.semibold)
                     Text(model.phrases.details(addition.details, isPlain: true)).font(.system(size: Theme.small))

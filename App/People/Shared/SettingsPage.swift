@@ -175,10 +175,20 @@ private struct PellicolaSection: View {
             if model.sharesWithPellicola {
                 Divider().padding(.horizontal, 16)
                 TwoLines(title: "Photos in Pellicola", detail: photos).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
+                if model.usesPhotos {
+                    Divider().padding(.horizontal, 16)
+                    SwitchRow("Use photos from Pellicola", "The picture it shows for each linked person", $model.usesPellicolaPhotos)
+                }
             }
         }
-        Text(model.pellicolaProblem ?? "Pellicola gets only names, also those in Contacts. They’re encrypted, and only Pellicola on this \(AppModel.device) can read them. Pellicola has no lock of its own.")
+        Text(model.pellicolaProblem ?? about)
             .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
+    }
+
+    private var about: String {
+        let names = "Pellicola gets only names, also those in Contacts. They’re encrypted, and only Pellicola on this \(AppModel.device) can read them. Pellicola has no lock of its own."
+        guard model.sharesWithPellicola, model.usesPhotos else { return names }
+        return names + "\n\nA picture that you chose in Pellicola goes before the photo from Contacts. One that Pellicola picked shows only for people without a photo. They stay on this \(AppModel.device), and never go to Contacts."
     }
 
     private var photos: String {
@@ -430,7 +440,10 @@ struct MissingContactsPage: View {
         return VStack(alignment: .leading, spacing: 8) {
             Button { toggle(change, isOn) } label: {
                 HStack(spacing: 12) {
-                    if let person = model.graph.person(change.person) { Avatar(person) }
+                    if let person = model.graph.person(change.person) {
+                        // The photo that Contacts would get, which may not be the one shown elsewhere.
+                        Avatar(initials: person.initials, hue: Theme.hue(person.id), photo: change.details.photo ?? person.photo)
+                    }
                     TwoLines(title: change.name, detail: detail(change))
                     Spacer(minLength: 0)
                     Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 24)).foregroundStyle(isOn ? Theme.accent : Theme.muted).accessibilityHidden(true)

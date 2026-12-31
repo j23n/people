@@ -70,7 +70,9 @@ Both apps have to be signed by the same team, and People needs a build with iClo
 
 [Pellicola](https://github.com/j23n/localgallery), a photo library, can offer the people here when you name a face. Turn on "Share people with Pellicola" in Settings on each device, and People in Pellicola's settings. Pellicola gets only names, also those in Contacts. Once you say there who someone is, their page here has a row with the number of their photos, which opens them in Pellicola.
 
-As with Days, the file is encrypted, goes when you turn sharing off, and needs builds signed by the same team. Neither app can read the other's file. [docs/pellicola.md](docs/pellicola.md) describes both files.
+"Use photos from Pellicola", off at first, also gives them the picture that Pellicola shows for them. One that you chose there goes before the photo from Contacts. One that Pellicola picked by itself shows only for someone without a photo. These pictures stay on the device and never go to Contacts. Turn the option off, and the photos from before are back.
+
+As with Days, the files are encrypted, go when you turn sharing off, and need builds signed by the same team. Days can't read them, and Pellicola can't read what Days gets. [docs/pellicola.md](docs/pellicola.md) describes them.
 
 ## Build it
 
