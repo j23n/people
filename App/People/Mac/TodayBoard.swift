@@ -367,7 +367,7 @@ private struct MissingNote: View {
     private var field: some View {
         HStack(spacing: 8) {
             Image(systemName: "pencil").font(.system(size: 12, weight: .semibold)).foregroundStyle(Hue.plum.ink).accessibilityHidden(true)
-            TextField(isNarrow ? "Write a note" : "What do you want to remember?", text: .init(get: { draft?.text ?? "" }, set: write), axis: .vertical)
+            TextField(isNarrow ? "Write a note" : "What do you want to remember?", text: .init(get: { draft?.text ?? "" }, set: { write($0) }), axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(1...5).font(.system(size: Theme.text)).foregroundStyle(Theme.ink).onSubmit(save)
             if draft?.isReady == true { Button("Save", action: save).buttonStyle(PillStyle(padding: 10, height: 22)) }
         }
