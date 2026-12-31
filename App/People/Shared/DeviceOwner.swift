@@ -68,7 +68,7 @@ private struct LockCover: View {
             if model.usesLock {
                 Image(systemName: "lock").font(.system(size: 34, weight: .medium)).foregroundStyle(Theme.ink)
             } else {
-                Image("Icon").resizable().scaledToFit().frame(width: 72, height: 72).accessibilityHidden(true)
+                Image("Icon").resizable().scaledToFit().frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 16)).accessibilityHidden(true)
             }
             if model.isLocked { Button("Unlock") { Task { await model.unlock() } }.buttonStyle(.pill()) }
         }
