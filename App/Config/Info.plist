@@ -9,7 +9,7 @@
 			<string>com.j23n.people.person</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>people</string>
+				<string>com.j23n.people</string>
 			</array>
 		</dict>
 	</array>

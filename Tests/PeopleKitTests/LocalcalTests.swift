@@ -81,8 +81,8 @@ struct LocalcalTests {
     }
 
     @Test(arguments: [
-        ("people://person?id=person:abc", "abc"), ("people://person?id=person%3Aabc", "abc"),
-        ("people://person", nil), ("people://person?id=person:", nil), ("people://person?id=note:abc", nil), ("people://note?id=person:abc", nil), ("localcal://person?id=person:abc", nil),
+        ("com.j23n.people://person?id=person:abc", "abc"), ("com.j23n.people://person?id=person%3Aabc", "abc"),
+        ("com.j23n.people://person", nil), ("com.j23n.people://person?id=person:", nil), ("com.j23n.people://person?id=note:abc", nil), ("com.j23n.people://note?id=person:abc", nil), ("people://person?id=person:abc", nil), ("localcal://person?id=person:abc", nil),
     ] as [(String, String?)])
     func linksNameAPerson(_ link: String, _ name: String?) throws {
         #expect(LocalcalLink.person(try #require(URL(string: link))) == name.map { EntityID(.person, $0) })

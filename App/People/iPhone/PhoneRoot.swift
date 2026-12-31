@@ -105,9 +105,12 @@ private struct Pages<Content: View>: View {
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id).coveredWhileLocked() }
         .onChange(of: model.linked, initial: true) { _, person in
-            guard opensLinks, let person else { return }
+            guard let person else { return }
+            // A meeting that any tab shows would cover the person.
+            navigator.event = nil
+            guard opensLinks else { return }
             model.linked = nil
-            (navigator.event, navigator.path) = (nil, [])
+            navigator.path = []
             navigator.open(.person(person))
         }
         .denseText()

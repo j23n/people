@@ -58,10 +58,11 @@ extension PeopleStore {
     }
 }
 
-/// The link with which Localcal opens someone here: `people://person?id=person:…`.
+/// The link with which Localcal opens someone here: `com.j23n.people://person?id=person:…`.
+/// iOS has an app of its own for `people:`.
 public enum LocalcalLink {
     public static func person(_ url: URL) -> EntityID? {
-        guard url.scheme?.lowercased() == "people", let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.host == "person",
+        guard url.scheme?.lowercased() == "com.j23n.people", let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.host == "person",
               let id = parts.queryItems?.first(where: { $0.name == "id" })?.value.map(EntityID.init(rawValue:)), id.kind == .person, !id.name.isEmpty else { return nil }
         return id
     }
@@ -88,7 +89,8 @@ public enum LocalcalShare {
     }()
 
     public static func write(_ snapshot: LocalcalSnapshot) throws {
-        guard var (file, keychain) = place else { return }
+        guard let (place, keychain) = place else { return }
+        var file = place
         let sealed = try snapshot.sealed(with: key(in: keychain))
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         #if os(iOS)
