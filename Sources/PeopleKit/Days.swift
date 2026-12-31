@@ -1,8 +1,4 @@
-import Crypto
 import Foundation
-#if canImport(Security)
-import Security
-#endif
 
 /// What Days, the calendar app, may show about the people here. It reads this as its
 /// `PeopleSnapshot`, and its docs/PEOPLE.md is the specification.
@@ -30,14 +26,7 @@ public struct DaysSnapshot: Codable, Sendable, Equatable {
         public var note: String?
     }
 
-    /// The file: JSON, sealed with AES-GCM. Its name goes into the seal.
-    func sealed(with key: Data) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = .sortedKeys
-        guard let box = try AES.GCM.seal(encoder.encode(self), using: SymmetricKey(data: key), authenticating: Data(Self.fileName.utf8)).combined else { throw CocoaError(.fileWriteUnknown) }
-        return box
-    }
+    func sealed(with key: Data) throws -> Data { try SealedFile.seal(self, as: Self.fileName, with: key) }
 }
 
 extension PeopleStore {
@@ -81,88 +70,28 @@ public enum DaysLink {
 /// Each has a key of its own, in a Keychain access group that both are in.
 public enum DaysShare {
     /// Whether this build is in those groups.
-    public static var isAvailable: Bool { place != nil }
-
-    #if canImport(Security)
-    public struct Failure: Error, CustomStringConvertible {
-        public let status: OSStatus
-        public var description: String { SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error \(status)" }
-    }
+    public static var isAvailable: Bool { folder != nil }
 
     /// Days made its file and the key for it is gone.
     public struct NoKey: Error, CustomStringConvertible {
         public var description: String { "Their key is missing. Turn sharing off and on again in Days’ settings." }
     }
 
-    private static let place: (folder: URL, keychain: String)? = {
-        func setting(_ name: String) -> String? { (Bundle.main.object(forInfoDictionaryKey: name) as? String).flatMap { $0.isEmpty ? nil : $0 } }
-        // Without a team, the access group starts with the dot after it.
-        guard let group = setting("PeopleDaysGroup"), let keychain = setting("PeopleDaysKeychain"), !keychain.hasPrefix("."),
-              let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        return (folder.appending(path: "Shared", directoryHint: .isDirectory), keychain)
-    }()
+    private static let folder = SharedFolder(group: "PeopleDaysGroup", keychain: "PeopleDaysKeychain")
 
     public static func write(_ snapshot: DaysSnapshot) throws {
-        guard let (folder, keychain) = place else { return }
-        var file = folder.appending(path: DaysSnapshot.fileName)
-        let sealed = try snapshot.sealed(with: key(in: keychain))
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        #if os(iOS)
-        // Sync also changes people while the device is locked.
-        try sealed.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        #else
-        try sealed.write(to: file, options: .atomic)
-        #endif
-        // A backup doesn't have the key.
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try file.setResourceValues(values)
+        try folder?.write(DaysSnapshot.fileName, key: "days") { try snapshot.sealed(with: $0) }
     }
 
-    public static func remove() throws {
-        guard let file = place?.folder.appending(path: DaysSnapshot.fileName), FileManager.default.fileExists(atPath: file.path) else { return }
-        try FileManager.default.removeItem(at: file)
-    }
+    public static func remove() throws { try folder?.remove(DaysSnapshot.fileName) }
 
     /// The events that Days shares. Nil when it doesn't.
     public static func events() throws -> DaysEvents? {
-        guard let (folder, keychain) = place else { return nil }
-        let sealed: Data
-        do { sealed = try Data(contentsOf: folder.appending(path: DaysEvents.fileName)) } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
-        guard let key = try existingKey(item(in: keychain, service: "people")) else { throw NoKey() }
+        guard let folder, let sealed = try folder.read(DaysEvents.fileName) else { return nil }
+        guard let key = try folder.existingKey("people") else { throw NoKey() }
         return try DaysEvents(sealed: sealed, key: key)
     }
 
     /// When Days wrote them last. Nil when there are none.
-    public static var eventsChangedAt: Date? {
-        guard let file = place?.folder.appending(path: DaysEvents.fileName) else { return nil }
-        return try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
-    }
-
-    /// The key of an app's file: `days` for the one that Days reads, `people` for
-    /// the one from Days.
-    private static func item(in group: String, service: String) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "key", kSecAttrAccessGroup: group, kSecUseDataProtectionKeychain: true]
-    }
-
-    private static func existingKey(_ item: [CFString: Any]) throws -> Data? {
-        var found: CFTypeRef?
-        let status = SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let key = found as? Data else { throw Failure(status: status) }
-        return key
-    }
-
-    /// The key for the file for Days, or a new one the first time.
-    private static func key(in group: String) throws -> Data {
-        let item = item(in: group, service: "days")
-        if let key = try existingKey(item) { return key }
-        let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-        let added = SecItemAdd(item.merging([kSecValueData: key, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
-        guard added == errSecSuccess else { throw Failure(status: added) }
-        return key
-    }
-    #else
-    private static let place: URL? = nil
-    #endif
+    public static var eventsChangedAt: Date? { folder?.changedAt(DaysEvents.fileName) }
 }
