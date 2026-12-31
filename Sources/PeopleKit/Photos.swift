@@ -5,11 +5,19 @@ import Foundation
 /// from, so it goes to whoever has that account, and leaves them with it.
 public struct Photo: Hashable, Sendable, Identifiable {
     /// Where it came from. The first that has one is shown. `picked` is one that
-    /// was chosen in this app (`PickedPhotos.swift`).
-    public enum Source: String, Sendable, CaseIterable { case picked, contacts, signal, linkedin }
+    /// was chosen in this app (`PickedPhotos.swift`), and `pellicola` one
+    /// that was chosen in Pellicola (`PellicolaPortraits.swift`). One that
+    /// Pellicola picked by itself often changes, so it comes last.
+    public enum Source: String, Sendable, CaseIterable {
+        case picked, pellicola, contacts, signal, linkedin, pellicolaAutomatic
+
+        /// Whether it stays on this device, and out of Contacts.
+        var isFromPellicola: Bool { self == .pellicola || self == .pellicolaAutomatic }
+    }
 
     public let source: Source
-    /// The account it is of. For one from Contacts or picked here, the person.
+    /// The account it is of. For one from Contacts or Pellicola, or picked here,
+    /// the person.
     public let identity: Identity
     /// Changes with the picture.
     public let version: String
@@ -85,6 +93,7 @@ public final class PhotoStore: Sendable {
         CREATE TABLE IF NOT EXISTS photos_dropped(entity TEXT PRIMARY KEY) WITHOUT ROWID;
         """)
         try createPicked()
+        try createPortraits()
     }
 
     // MARK: Reading
@@ -92,6 +101,7 @@ public final class PhotoStore: Sendable {
     public func all() throws -> [Photo] { try db.query("SELECT source, identity, version, look FROM photos ORDER BY id", [], Self.photo).compactMap { $0 } }
     public func data(_ photo: Photo) throws -> Data? {
         if photo.source == .picked { return try pickedData(photo.version) }
+        if photo.source.isFromPellicola { return try portraitData(photo) }
         return try db.query("SELECT data FROM photos WHERE id = ?", [.text(photo.id)]) { $0.data(0) }.first
     }
 
@@ -203,7 +213,7 @@ public final class PhotoStore: Sendable {
         }
     }
 
-    func deleteAll() throws { try db.transaction { try db.executeScript("DELETE FROM photos; DELETE FROM photos_dropped; DELETE FROM picked_photos;") } }
+    func deleteAll() throws { try db.transaction { try db.executeScript("DELETE FROM photos; DELETE FROM photos_dropped; DELETE FROM picked_photos; DELETE FROM pellicola_photos;") } }
 
     /// Has all of them written again, for when SyncKit's copy is gone.
     func forgetEntities() throws { try db.transaction { try db.executeScript("UPDATE photos SET entity = NULL, reference = NULL; DELETE FROM photos_dropped;") } }

@@ -79,4 +79,101 @@ struct PellicolaTests {
         #expect(throws: PellicolaPhotos.Damaged.self) { try photos(#"{"version":1}"#) }
         #expect(throws: PellicolaPhotos.Damaged.self) { try photos(#"{"version":1,"people":[]}"#, as: "names-1.sealed") }
     }
+
+    @Test func asksForPicturesOnlyWhenTheyAreWanted() throws {
+        let store = try makeStore()
+        func json(portraits: Bool) throws -> String {
+            let sealed = try store.pellicolaNames(now: now, portraits: portraits).sealed(with: key)
+            return String(decoding: try SealedFile.open(sealed, as: "names-1.sealed", with: key), as: UTF8.self)
+        }
+        #expect(try json(portraits: false) == #"{"madeAt":"2026-12-22T09:00:00Z","people":[],"version":1}"#)
+        #expect(try json(portraits: true) == #"{"madeAt":"2026-12-22T09:00:00Z","people":[],"portraits":true,"version":1}"#)
+    }
+
+    /// It becomes part of a file's name.
+    @Test(arguments: [("5f0a3c9d1b7e42688c1d0e9f3a7b2c46", true), ("../../../../../../../etc/passwd", false), ("5F0A3C9D1B7E42688C1D0E9F3A7B2C46", false), ("", false)])
+    func aVersionIsOnlyDigits(_ version: String, _ isOne: Bool) throws {
+        let shared = try photos(#"{"version":1,"people":[{"id":"person:abc","photos":3,"link":"com.j23n.x://a","portrait":"\#(version)","chosen":true}]}"#)
+        #expect(shared.people.map(\.portrait) == [isOne ? version : nil])
+        #expect(shared.people.first?.chosen == true)
+    }
+}
+
+struct PellicolaPortraitTests {
+    private let mobile = phone("0171 2345678")
+
+    private func album(_ id: EntityID, _ portrait: String?, chosen: Bool? = true) throws -> PellicolaPhotos.Album {
+        .init(id: id, photos: 3, link: try #require(URL(string: "com.j23n.x://a")), portrait: portrait, chosen: chosen)
+    }
+    private func pictures(_ version: String) -> Data? { Int(version).flatMap { TestPicture.data(UInt8($0)) } }
+    private func source(_ store: PeopleStore, _ id: EntityID) throws -> Photo.Source? { try store.graph().person(id)?.photo?.source }
+
+    @Test func goesBeforeContactsOnlyWhenChosen() throws {
+        let store = try makeStore()
+        let ines = try store.addPerson(named: "Ines Cardoso", identities: [mobile]), jonas = try store.addPerson(named: "Jonas Weber")
+        try store.photos.save(.contacts, of: Identity(person: ines), version: "a") { TestPicture.data(1) }
+
+        try store.takePortraits(.init([album(ines, "2"), album(jonas, "3", chosen: nil)]), reading: pictures)
+        #expect(try source(store, ines) == .pellicola)
+        #expect(try source(store, jonas) == .pellicolaAutomatic)
+        // The same picture, but nobody chose it any more.
+        try store.takePortraits(.init([album(ines, "2", chosen: nil)]), reading: { _ in Issue.record("read again"); return nil })
+        #expect(try source(store, ines) == .contacts)
+        #expect(try source(store, jonas) == nil)
+
+        try store.takePortraits(.init([album(ines, "2")]), reading: pictures)
+        try store.setPhoto(#require(PreparedPhoto(TestPicture.data(4))), of: ines)
+        #expect(try source(store, ines) == .picked)
+    }
+
+    @Test func turningItOffBringsBackThePhotoFromBefore() throws {
+        let store = try makeStore()
+        let ines = try store.addPerson(named: "Ines Cardoso", identities: [mobile])
+        try store.photos.save(.signal, of: mobile, version: "a") { TestPicture.data(1) }
+        try store.takePortraits(.init([album(ines, "2")]), reading: pictures)
+        let photo = try #require(try store.graph().person(ines)?.photo)
+        #expect(photo.source == .pellicola)
+        #expect(try store.photos.data(photo) != nil)
+
+        try store.takePortraits(nil, reading: pictures)
+        #expect(try source(store, ines) == .signal)
+        #expect(try store.photos.data(photo) == nil)
+    }
+
+    @Test func whatCannotBeReadChangesNothing() throws {
+        let store = try makeStore()
+        let ines = try store.addPerson(named: "Ines Cardoso"), jonas = try store.addPerson(named: "Jonas Weber")
+        try store.takePortraits(.init([album(ines, "2")]), reading: pictures)
+        #expect(throws: PeopleStore.MissingPortraits.self) {
+            try store.takePortraits(.init([album(ines, "5"), album(jonas, "3")])) { $0 == "5" ? nil : pictures($0) }
+        }
+        #expect(try store.graph().person(ines)?.photo?.version == "2")
+        #expect(try store.graph().person(jonas)?.photo?.version == "3")
+    }
+
+    @Test func neverGoesToContactsOrOtherDevices() throws {
+        let store = try makeStore()
+        let ines = try store.addPerson(named: "Ines Cardoso", identities: [mobile])
+        try store.takePortraits(.init([album(ines, "2")]), reading: pictures)
+        #expect(try store.graph().person(ines)?.ownPhoto == nil)
+        try store.photos.save(.signal, of: mobile, version: "a") { TestPicture.data(1) }
+        store.didChange()
+        #expect(try store.graph().person(ines)?.ownPhoto?.source == .signal)
+        // What sync writes.
+        #expect(try store.photos.all().map(\.source) == [.signal])
+        #expect(try store.photos.nextPicked() == nil)
+    }
+
+    @Test func goesWithWhoeverIsDeleted() throws {
+        let store = try makeStore()
+        let ines = try store.addPerson(named: "Ines Cardoso"), kept = try store.addPerson(named: "Ines C.")
+        try store.takePortraits(.init([album(ines, "2")]), reading: pictures)
+        try store.merge(ines, into: kept)
+        #expect(try source(store, kept) == .pellicola)
+        try store.deletePeople([kept])
+        #expect(try store.photos.portraits().isEmpty)
+        // Pellicola hasn't noticed yet.
+        try store.takePortraits(.init([album(ines, "2")]), reading: pictures)
+        #expect(try store.photos.portraits().isEmpty)
+    }
 }

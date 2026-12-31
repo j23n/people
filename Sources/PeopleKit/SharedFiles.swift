@@ -4,8 +4,8 @@ import Foundation
 import Security
 #endif
 
-/// A file that one app leaves for another: JSON, sealed with AES-GCM. Its name
-/// goes into the seal.
+/// A file that one app leaves for another, sealed with AES-GCM. Most hold JSON.
+/// The file's name goes into the seal.
 enum SealedFile {
     private struct Version: Decodable { var version: Int }
 
@@ -22,9 +22,13 @@ enum SealedFile {
     static func open<Content: Decodable>(_ sealed: Data, as name: String, with key: Data, version: Int) throws -> Content? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let json = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: SymmetricKey(data: key), authenticating: Data(name.utf8))
+        let json = try open(sealed, as: name, with: key)
         guard try decoder.decode(Version.self, from: json).version == version else { return nil }
         return try decoder.decode(Content.self, from: json)
+    }
+
+    static func open(_ sealed: Data, as name: String, with key: Data) throws -> Data {
+        try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: SymmetricKey(data: key), authenticating: Data(name.utf8))
     }
 }
 

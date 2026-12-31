@@ -108,6 +108,8 @@ The Mac that imports also writes the photos, each as an entity of its own. A pho
 
 A photo that someone chose in the app is part of the person instead, because any device can choose one. SyncKit attaches it as `blob.photo` and deletes the one it replaces. It shows before any other, and no import changes it. The store shows it at once and keeps it in a queue of its own, which `handOver()` passes to SyncKit after the edits. If two devices choose one at the same time, both stay until the person picks one on the person's page.
 
+The pictures from Pellicola aren't synced. Each device takes in those that Pellicola leaves there ([pellicola.md](pellicola.md)).
+
 What the app puts on a contact is noted on the person: a photo by its look and its account, or the person if it was chosen here, and a LinkedIn profile by its name. When Contacts is read again, the app knows its own photo by that and doesn't take it for the person's own.
 
 ## Edits that Contacts lacks

@@ -1,6 +1,6 @@
 # What People and Pellicola share
 
-[Pellicola](https://github.com/j23n/localgallery), the photo library, can name faces after the people in People, and People can open someone's photos there. People can also use Pellicola's featured photos of them. On each device, the apps leave encrypted files for each other. `Sources/PeopleKit/Pellicola.swift` is People's side of it.
+[Pellicola](https://github.com/j23n/localgallery), the photo library, can name faces after the people in People, and People can open someone's photos there. People can also use the pictures that Pellicola shows for them. On each device, the apps leave encrypted files for each other. `Sources/PeopleKit/Pellicola.swift` is People's side of it.
 
 Sharing is off until you turn on "Share people with Pellicola" in People's settings. Pellicola has a switch of its own, also off at first. Without it, Pellicola reads nothing and leaves no file.
 
@@ -51,7 +51,7 @@ Everyone in People who has a name, also those who died.
 | `contactNames` | The names of their cards in Apple Contacts, as `CNContactFormatter` writes the full name. Empty for someone who isn't there |
 | `detail` | A few words that tell two people with one name apart. Optional, and People doesn't write it: it shares only names |
 
-`portraits`, next to `people`, says that People wants the featured photos. It's left out while "Use photos from Pellicola" is off, which it is at first.
+`portraits`, next to `people`, says that People wants the pictures. It's left out while "Use photos from Pellicola" is off, which it is at first. This is the only switch for them, so Pellicola needs none of its own.
 
 People writes the file when anyone changes and at every launch, and deletes it when sharing is turned off.
 
@@ -68,7 +68,8 @@ The people in People who are matched to someone in Pellicola.
       "id": "person:3f0c1c1e-6a0b-4a53-9d0e-0d9a5b3f7c21",
       "photos": 128,
       "link": "com.j23n.localgallery.next://person?people=person:3f0c1c1e-6a0b-4a53-9d0e-0d9a5b3f7c21",
-      "portrait": "5f0a3c9d1b7e42688c1d0e9f3a7b2c46"
+      "portrait": "5f0a3c9d1b7e42688c1d0e9f3a7b2c46",
+      "chosen": true
     }
   ]
 }
@@ -79,20 +80,21 @@ The people in People who are matched to someone in Pellicola.
 | `id` | The person's `id` in `names-1.sealed`, not one of `joined` |
 | `photos` | How many photos they are on. A photo with two people who are both this person counts once |
 | `link` | What People opens. Its scheme starts with `com.j23n.` |
-| `portrait` | The version of their featured photo. Optional |
+| `portrait` | The version of their picture. Optional |
+| `chosen` | True when the person chose that picture in Pellicola, and it didn't pick one by itself. Otherwise left out |
 
 Pellicola writes it when a match or a number changes and at every launch, and deletes it when its switch is turned off or `names-1.sealed` isn't there. It leaves out hidden people, and people without photos. People ignores the file while sharing is off, and shows a number that may be old until Pellicola runs again.
 
 ## `portrait-<version>.sealed`
 
-The featured photo of someone, in a file of its own, so that a new number doesn't write the photos again. Pellicola writes them only while `names-1.sealed` says `portraits`.
+The picture that Pellicola shows for someone, in a file of its own, so that a new number doesn't write the pictures again. Pellicola writes them only while `names-1.sealed` says `portraits`.
 
-- **Picture:** a square JPEG in sRGB of the face with some room around it, the right way up, 512 pixels wide or less, and at most 1 MB. It has no metadata, so no place either.
-- **Which one:** the featured photo that Pellicola shows for the person, as it was edited. If several people in Pellicola have the same ID, it's from the one with the most photos.
+- **Picture:** a square JPEG in sRGB of the face with some room around it, the right way up, 512 pixels wide or less, never enlarged, and at most 1 MB. It has no metadata, so no place either.
+- **Which one:** the one that was chosen in Pellicola, or else the newest photo with their face, as it was edited. Never from a hidden or deleted photo, or from a face that Pellicola only guessed. Someone without a marked face has none. If several people in Pellicola have the same ID, a chosen one goes first, and then the one with the most photos.
 - **Version:** the first 16 bytes of the JPEG's SHA-256, as 32 lowercase hexadecimal digits. A file never changes: another picture has another version, and that is how People notices it.
 - **Order:** Pellicola writes the new portraits, then `photos-1.sealed`, and then deletes the portraits that it no longer names. It deletes all of them when it deletes `photos-1.sealed`, or when `portraits` is gone.
 
-People copies each into its encrypted database, once for each version. It shows after a photo that was chosen in People, and before the ones from Contacts, Signal and LinkedIn. The copy stays on the device: it isn't synced, exported or saved to Contacts. It goes, and the photo from before shows again, when the option or sharing is turned off, when Pellicola no longer names it, or when `photos-1.sealed` isn't there. A portrait that can't be read changes nothing.
+People copies each into its encrypted database, once for each version. A photo that was chosen in People always goes first. Then comes a picture that was `chosen` in Pellicola, and then the ones from Contacts, Signal and LinkedIn. A picture that Pellicola picked by itself changes as photos come in, so it's only for someone who has no other. The copy stays on the device: it isn't synced, exported or saved to Contacts. It goes, and the photo from before shows again, when the option or sharing is turned off, when Pellicola no longer names it, or when `photos-1.sealed` isn't there. A portrait that can't be read changes nothing.
 
 ## The match
 
