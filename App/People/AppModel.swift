@@ -118,7 +118,11 @@ final class AppModel {
         var channel: Channel
     }
 
+    /// The person that a link from another app names, until a screen opens them.
+    var linked: EntityID?
+
     private var reloading: Task<Void, Never>?
+    private var sharing: Task<Void, Never>?
     private var loadedAt = Date.distantPast
     private let defaults: UserDefaults
     /// Set once the first launch's screen was answered, or wasn't needed.
@@ -143,6 +147,8 @@ final class AppModel {
         self.isDemo = isDemo
         noticeKinds = Set(Notice.Kind.allCases.filter { defaults.object(forKey: Self.key($0)) as? Bool ?? true })
         groupsByCircle = defaults.bool(forKey: Self.groupsByCircleKey)
+        sharesWithDays = defaults.bool(forKey: Self.sharesWithDaysKey)
+        sharesNotesWithDays = defaults.bool(forKey: Self.sharesNotesWithDaysKey)
         usesPhotos = (try? store.usesPhotos) ?? true
     }
 
@@ -341,6 +347,7 @@ final class AppModel {
                 show(result)
                 loadedAt = now
                 revision += 1
+                shareWithDays()
                 await refreshDevices()
                 await contacts.compare()
                 #if os(iOS)
@@ -695,6 +702,55 @@ final class AppModel {
             perform { try store.setUsesPhotos(isOn) }
             // Nothing was read while they were off.
             if isOn { Task { await importNow() } }
+        }
+    }
+
+    // MARK: Days
+
+    /// Whether this build can share with Days. The demo only shows how.
+    var canShareWithDays: Bool { isDemo || DaysShare.isAvailable }
+
+    /// Whether Days gets the people. It's off at first, and turning it off
+    /// takes away what Days got.
+    var sharesWithDays = false {
+        didSet {
+            guard sharesWithDays != oldValue, !isDemo else { return }
+            defaults.set(sharesWithDays, forKey: Self.sharesWithDaysKey)
+            shareWithDays()
+        }
+    }
+    private static let sharesWithDaysKey = "sharesWithDays"
+
+    /// Whether it also gets the latest note about each of them.
+    var sharesNotesWithDays = false {
+        didSet {
+            guard sharesNotesWithDays != oldValue, !isDemo else { return }
+            defaults.set(sharesNotesWithDays, forKey: Self.sharesNotesWithDaysKey)
+            shareWithDays()
+        }
+    }
+    private static let sharesNotesWithDaysKey = "sharesNotesWithDays"
+
+    /// Why Days doesn't have the latest, or still has what it shouldn't.
+    private(set) var daysProblem: String?
+
+    /// Writes the file for Days, or removes it. One at a time and in order,
+    /// so the file is never older than the settings. It also runs at every
+    /// launch, because the app can stop before a file is gone.
+    private func shareWithDays() {
+        guard !isDemo, DaysShare.isAvailable else { return }
+        let before = sharing
+        sharing = Task {
+            await before?.value
+            let store = store, now = now, isOn = sharesWithDays, notes = sharesNotesWithDays
+            do {
+                try await Task.detached {
+                    if isOn { try DaysShare.write(store.daysSnapshot(now: now, notes: notes)) } else { try DaysShare.remove() }
+                }.value
+                daysProblem = nil
+            } catch {
+                daysProblem = isOn ? "Couldn’t update what Days has. \(error)" : "Couldn’t take away what Days has. \(error)"
+            }
         }
     }
 

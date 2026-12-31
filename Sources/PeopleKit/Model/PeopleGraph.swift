@@ -41,6 +41,8 @@ public struct Person: Identifiable, Sendable, Hashable {
     /// This person and everyone merged into them.
     public var members: [EntityID]
     public var name: String
+    /// Whether that is a name, and not only a number, an address or "No name".
+    public var isNamed: Bool
     public var organisation: String?
     public var jobTitle: String?
     public var address: String?
@@ -364,9 +366,10 @@ public struct PeopleGraph: Sendable {
         let days = placed?[int: Field.intervalDays].flatMap { $0 > 0 ? $0 : nil }
         let deathday = first(Field.deathday).flatMap(Birthday.init)
         let good = ordered.compactMap { $0[string: Field.goodToKnow] }.joined(separator: "\n")
+        let name = first(Field.name) ?? organisation
         return Person(
             id: id, members: ordered.map(\.id),
-            name: first(Field.name) ?? organisation ?? sorted.first?.0.formatted ?? "No name",
+            name: name ?? sorted.first?.0.formatted ?? "No name", isNamed: name != nil,
             organisation: organisation, jobTitle: jobTitle, address: first(Field.address),
             birthday: first(Field.birthday).flatMap(Birthday.init), deathday: deathday, howMet: first(Field.howMet),
             metThrough: ordered.lazy.compactMap { $0[entity: Field.metThrough] }.first,

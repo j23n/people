@@ -2,6 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.j23n.people.person</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.j23n.people</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Shows your meetings with people.</string>
 	<key>NSCameraUsageDescription</key>
@@ -14,6 +25,10 @@
 	<string>$(PEOPLE_CLOUD)</string>
 	<key>PeopleCloudContainer</key>
 	<string>$(PEOPLE_CLOUD_CONTAINER)</string>
+	<key>PeopleDaysGroup</key>
+	<string>$(PEOPLE_DAYS_GROUP)</string>
+	<key>PeopleDaysKeychain</key>
+	<string>$(PEOPLE_DAYS_KEYCHAIN)</string>
 	<key>PeopleSyncFolder</key>
 	<string>$(PEOPLE_SYNC_FOLDER)</string>
 	<key>UIBackgroundModes</key>
