@@ -60,7 +60,7 @@ The icons open Messages, Signal, Phone, FaceTime, email or LinkedIn. A phone num
 
 ### Sharing with Days
 
-[Days](https://github.com/j23n/localcal), a calendar app, can show your circles, who is due and your latest note about each guest, and open their page here. Turn on "Share people with Days" in Settings on each device. Days gets names, emails, birthdays, circles, a group or company, when you were last in touch and who is due. Notes need a switch of their own. The app then leaves an encrypted file that only Days on that device can read, and removes it when you turn sharing off.
+[Days](https://github.com/j23n/localcal), a calendar app, can show a photo of each guest, your circles, who is due and your latest note about them, and open their page here. Turn on "Share people with Days" in Settings on each device. Days gets names, photos, emails, birthdays, circles, a group or company, when you were last in touch and who is due. The photos are small versions of the ones you see here. Notes need a switch of their own. The app then leaves encrypted files that only Days on that device can read, and removes them when you turn sharing off. [docs/days.md](docs/days.md) describes them.
 
 The other way around, People can know about the events in Days: you see them here, someone you just met isn't due, and the app asks for a note afterwards. Turn on "Share your events with People" in Days' settings on each device. A guest that you picked in Days is the same person here. Others are found by their email address, and a name alone is a question under To review. An event that is also in Apple's calendar shows once. When you turn sharing off, events still to come go, and those that are over stay.
 
@@ -70,9 +70,9 @@ Both apps have to be signed by the same team, and People needs a build with iClo
 
 [Pellicola](https://github.com/j23n/localgallery), a photo library, can offer the people here when you name a face. Turn on "Share people with Pellicola" in Settings on each device, and People in Pellicola's settings. Pellicola gets only names, also those in Contacts. Once you say there who someone is, their page here has a row with the number of their photos, which opens them in Pellicola.
 
-"Use photos from Pellicola", off at first, also gives them the picture that Pellicola shows for them. One that you chose there goes before the photo from Contacts. One that Pellicola picked by itself shows only for someone without a photo. These pictures stay on the device and never go to Contacts. Turn the option off, and the photos from before are back.
+"Use photos from Pellicola", off at first, also gives them the picture that Pellicola shows for them. One that you chose there goes before the photo from Contacts. One that Pellicola picked by itself shows only for someone without a photo. These pictures stay on the device and never go to Contacts. Days shows them too, if you share people with it. Turn the option off, and the photos from before are back.
 
-As with Days, the files are encrypted, go when you turn sharing off, and need builds signed by the same team. Days can't read them, and Pellicola can't read what Days gets. [docs/pellicola.md](docs/pellicola.md) describes them.
+As with Days, the files are encrypted, go when you turn sharing off, and need builds signed by the same team. Days can't read Pellicola's files, and Pellicola can't read what Days gets. [docs/pellicola.md](docs/pellicola.md) describes them.
 
 ## Build it
 

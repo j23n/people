@@ -1,7 +1,7 @@
 import Foundation
 
 /// What Days, the calendar app, may show about the people here. It reads this as its
-/// `PeopleSnapshot`, and its docs/PEOPLE.md is the specification.
+/// `PeopleSnapshot`. docs/days.md describes the file.
 public struct DaysSnapshot: Codable, Sendable, Equatable {
     /// Days leaves other versions alone.
     public static let version = 1
@@ -24,9 +24,11 @@ public struct DaysSnapshot: Codable, Sendable, Equatable {
         /// Since when it's time to be in touch again. Nil until then.
         public var dueSince: Date?
         public var note: String?
+        /// The name of the file with their picture (`DaysPhotos.swift`).
+        public var photo: String?
     }
 
-    func sealed(with key: Data) throws -> Data { try SealedFile.seal(self, as: Self.fileName, with: key) }
+    func sealed(with key: Data) throws -> Data { try SealedFile.seal(json: self, as: Self.fileName, with: key) }
 }
 
 extension PeopleStore {
@@ -79,11 +81,14 @@ public enum DaysShare {
 
     private static let folder = SharedFolder(group: "PeopleDaysGroup", keychain: "PeopleDaysKeychain")
 
-    public static func write(_ snapshot: DaysSnapshot) throws {
-        try folder?.write(DaysSnapshot.fileName, key: "days") { try snapshot.sealed(with: $0) }
+    /// - Parameters:
+    ///   - photos: whose pictures go with it.
+    ///   - read: gives a picture. It's only asked for those that Days doesn't have.
+    public static func write(_ snapshot: DaysSnapshot, photos: [EntityID: Photo], reading read: (Photo) throws -> Data?) throws {
+        try folder?.write(snapshot, photos: photos, reading: read)
     }
 
-    public static func remove() throws { try folder?.remove(DaysSnapshot.fileName) }
+    public static func remove() throws { try folder?.removeDaysSnapshot() }
 
     /// The events that Days shares. Nil when it doesn't.
     public static func events() throws -> DaysEvents? {

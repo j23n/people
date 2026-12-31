@@ -9,11 +9,15 @@ import Security
 enum SealedFile {
     private struct Version: Decodable { var version: Int }
 
-    static func seal(_ content: some Encodable, as name: String, with key: Data) throws -> Data {
+    static func seal(json content: some Encodable, as name: String, with key: Data) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = .sortedKeys
-        guard let box = try AES.GCM.seal(encoder.encode(content), using: SymmetricKey(data: key), authenticating: Data(name.utf8)).combined else { throw CocoaError(.fileWriteUnknown) }
+        return try seal(encoder.encode(content), as: name, with: key)
+    }
+
+    static func seal(_ content: Data, as name: String, with key: Data) throws -> Data {
+        guard let box = try AES.GCM.seal(content, using: SymmetricKey(data: key), authenticating: Data(name.utf8)).combined else { throw CocoaError(.fileWriteUnknown) }
         return box
     }
 
@@ -32,45 +36,52 @@ enum SealedFile {
     }
 }
 
-/// A folder in an App Group that this app is in with one other app. The keys for
-/// the files are in a Keychain access group that only these two are in.
+/// A folder in an App Group that this app is in with one other app.
 struct SharedFolder: Sendable {
-    #if canImport(Security)
-    struct Failure: Error, CustomStringConvertible {
-        let status: OSStatus
-        var description: String { SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error \(status)" }
+    /// Where the keys for the files are.
+    protocol Keys: Sendable {
+        /// Nil when there is none by that name.
+        func existing(_ service: String) throws -> Data?
+        func add(_ key: Data, _ service: String) throws
     }
 
     private let folder: URL
-    private let keychain: String
+    private let keys: any Keys
+
+    init(folder: URL, keys: any Keys) { (self.folder, self.keys) = (folder, keys) }
 
     /// Takes the names of the Info.plist's settings that hold the groups. Nil
     /// when this build isn't in them.
     init?(group: String, keychain: String) {
+        #if canImport(Security)
         func setting(_ name: String) -> String? { (Bundle.main.object(forInfoDictionaryKey: name) as? String).flatMap { $0.isEmpty ? nil : $0 } }
         // Without a team, the access group starts with the dot after it.
         guard let group = setting(group), let keychain = setting(keychain), !keychain.hasPrefix("."),
               let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        self.folder = folder.appending(path: "Shared", directoryHint: .isDirectory)
-        self.keychain = keychain
+        self.init(folder: folder.appending(path: "Shared", directoryHint: .isDirectory), keys: SharedKeychain(group: keychain))
+        #else
+        return nil
+        #endif
     }
 
-    /// `key` is the Keychain's service for the file's key, which is made the
-    /// first time.
+    /// `key` is the name of the file's key, which is made the first time. `name`
+    /// may be in a folder.
     func write(_ name: String, key service: String, _ seal: (Data) throws -> Data) throws {
         var file = folder.appending(path: name)
         let sealed = try seal(key(service))
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         #if os(iOS)
         // Sync also changes people while the device is locked.
         try sealed.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
         try sealed.write(to: file, options: .atomic)
         #endif
+        #if canImport(Darwin)
         // A backup doesn't have the key.
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try file.setResourceValues(values)
+        #endif
     }
 
     func remove(_ name: String) throws {
@@ -84,16 +95,45 @@ struct SharedFolder: Sendable {
         do { return try Data(contentsOf: folder.appending(path: name)) } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
     }
 
+    /// The names of what is in a folder in here. Empty when there is no such one.
+    func names(in name: String) throws -> Set<String> {
+        let path = folder.appending(path: name).path
+        guard FileManager.default.fileExists(atPath: path) else { return [] }
+        return Set(try FileManager.default.contentsOfDirectory(atPath: path))
+    }
+
     /// Nil when there is no such file.
     func changedAt(_ name: String) -> Date? {
         try? FileManager.default.attributesOfItem(atPath: folder.appending(path: name).path)[.modificationDate] as? Date
     }
 
-    private func item(_ service: String) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "key", kSecAttrAccessGroup: keychain, kSecUseDataProtectionKeychain: true]
+    func existingKey(_ service: String) throws -> Data? { try keys.existing(service) }
+
+    /// Makes it the first time.
+    func key(_ service: String) throws -> Data {
+        if let key = try existingKey(service) { return key }
+        let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        try keys.add(key, service)
+        return key
+    }
+}
+
+#if canImport(Security)
+/// The keys in a Keychain access group that only this app and one other are in.
+/// Each has a service of its own.
+private struct SharedKeychain: SharedFolder.Keys {
+    struct Failure: Error, CustomStringConvertible {
+        let status: OSStatus
+        var description: String { SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error \(status)" }
     }
 
-    func existingKey(_ service: String) throws -> Data? {
+    let group: String
+
+    private func item(_ service: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "key", kSecAttrAccessGroup: group, kSecUseDataProtectionKeychain: true]
+    }
+
+    func existing(_ service: String) throws -> Data? {
         var found: CFTypeRef?
         let status = SecItemCopyMatching(item(service).merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
         if status == errSecItemNotFound { return nil }
@@ -101,19 +141,9 @@ struct SharedFolder: Sendable {
         return key
     }
 
-    private func key(_ service: String) throws -> Data {
-        if let key = try existingKey(service) { return key }
-        let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-        let added = SecItemAdd(item(service).merging([kSecValueData: key, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
-        guard added == errSecSuccess else { throw Failure(status: added) }
-        return key
+    func add(_ key: Data, _ service: String) throws {
+        let status = SecItemAdd(item(service).merging([kSecValueData: key, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
+        guard status == errSecSuccess else { throw Failure(status: status) }
     }
-    #else
-    init?(group: String, keychain: String) { nil }
-    func write(_ name: String, key service: String, _ seal: (Data) throws -> Data) throws {}
-    func remove(_ name: String) throws {}
-    func read(_ name: String) throws -> Data? { nil }
-    func changedAt(_ name: String) -> Date? { nil }
-    func existingKey(_ service: String) throws -> Data? { nil }
-    #endif
 }
+#endif

@@ -18,14 +18,14 @@ public enum PhotoImage {
         ] as CFDictionary)
     }
 
-    static func prepare(_ data: Data) -> PreparedPhoto? {
+    static func prepare(_ data: Data, side: Int = side) -> PreparedPhoto? {
         // Twice the size, so that the middle of a wide one is still sharp.
         guard let image = read(data, side: side * 2) else { return nil }
-        return prepare(image, in: PhotoFrame(CGSize(width: image.width, height: image.height)).square)
+        return prepare(image, in: PhotoFrame(CGSize(width: image.width, height: image.height)).square, side: side)
     }
 
     /// The part of a picture that is in `square`, counted from its top left.
-    public static func prepare(_ image: CGImage, in square: CGRect) -> PreparedPhoto? {
+    public static func prepare(_ image: CGImage, in square: CGRect, side: Int = side) -> PreparedPhoto? {
         guard let part = image.cropping(to: square.integral) else { return nil }
         let length = min(part.width, part.height)
         guard length > 0, let drawn = draw(part, min(length, side)), let look = look(drawn) else { return nil }

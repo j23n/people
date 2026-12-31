@@ -74,6 +74,15 @@ public struct PreparedPhoto: Sendable {
         #endif
     }
 
+    /// The same picture, no wider than `side`.
+    static func small(_ data: Data, side: Int) -> Data? {
+        #if canImport(ImageIO)
+        PhotoImage.prepare(data, side: side)?.data
+        #else
+        PreparedPhoto(data)?.data
+        #endif
+    }
+
     init(data: Data, look: String) { (self.data, self.look) = (data, look) }
 }
 

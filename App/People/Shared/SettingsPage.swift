@@ -150,7 +150,7 @@ private struct DaysSection: View {
             Divider().padding(.horizontal, 16)
             TwoLines(title: "Events from Days", detail: events).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
         }
-        Text(model.daysProblem ?? "Days gets names, emails, birthdays, circles, a group or company, when you were last in touch and who is due. It’s encrypted, and only Days on this \(AppModel.device) can read it.")
+        Text(model.daysProblem ?? "Days gets names, photos, emails, birthdays, circles, a group or company, when you were last in touch and who is due. It’s encrypted, and only Days on this \(AppModel.device) can read it.")
             .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
     }
 
@@ -188,7 +188,7 @@ private struct PellicolaSection: View {
     private var about: String {
         let names = "Pellicola gets only names, also those in Contacts. They’re encrypted, and only Pellicola on this \(AppModel.device) can read them. Pellicola has no lock of its own."
         guard model.sharesWithPellicola, model.usesPhotos else { return names }
-        return names + "\n\nA picture that you chose in Pellicola goes before the photo from Contacts. One that Pellicola picked shows only for people without a photo. They stay on this \(AppModel.device), and never go to Contacts."
+        return names + "\n\nA picture that you chose in Pellicola goes before the photo from Contacts. One that Pellicola picked shows only for people without a photo. They stay on this \(AppModel.device), and never go to Contacts.\(model.sharesWithDays ? " Days gets them too." : "")"
     }
 
     private var photos: String {
