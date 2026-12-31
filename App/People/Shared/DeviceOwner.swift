@@ -42,7 +42,8 @@ struct AppLock: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay { if model.isLocked || phase == .inactive && !model.isAskingOwner { LockCover() } }
+            // iOS takes the app switcher's picture in the background.
+            .overlay { if model.isLocked || phase == .background || phase == .inactive && !model.isAskingOwner { LockCover() } }
             .onAppear { model.lock() }
             .onChange(of: phase, initial: true) { _, phase in
                 switch phase {
