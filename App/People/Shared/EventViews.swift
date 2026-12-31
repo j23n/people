@@ -157,10 +157,12 @@ private struct EventFacts: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.phrases.when(event) + (event.recurrence.flatMap { $0 == .other ? nil : ", \(model.phrases.every($0, from: event.date))" } ?? ""))
                 if let place = event.place { Text(place).lineLimit(2) }
-                if !event.unknown.isEmpty { Text("Invited: \(unknown)").lineLimit(3) }
+                if !event.unknown.isEmpty { Text("\(label): \(unknown)").lineLimit(3) }
             }.font(.system(size: Theme.text)).foregroundStyle(Theme.muted)
         }
     }
+
+    private var label: String { !event.isFromDays ? "Invited" : event.unknown.count == 1 ? "Guest" : "Guests" }
 
     private var unknown: String {
         let names = event.unknown.map { model.graph.givenName(of: $0) ?? model.graph.name(of: $0) }
@@ -261,7 +263,7 @@ struct EventSheet: View {
                     Button {
                         dismiss()
                         navigator.open(.person(person.id))
-                    } label: { line(Avatar(person, size: 38), person.name, event.invited.contains(id) ? "Invited" : lastContacted(id)) }.buttonStyle(.plain)
+                    } label: { line(Avatar(person, size: 38), person.name, !event.invited.contains(id) ? lastContacted(id) : event.isFromDays ? "Guest" : "Invited") }.buttonStyle(.plain)
                     remove(guest, person.name)
                 }.padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 5)
             }
