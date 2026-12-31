@@ -2,7 +2,7 @@
 
 [Pellicola](https://github.com/j23n/localgallery), the photo library, can name faces after the people in People, and People can open someone's photos there. On each device, each app leaves one encrypted file for the other. `Sources/PeopleKit/Pellicola.swift` is People's side of it.
 
-Sharing is off until you turn on "Share people with Pellicola" in People's settings. There is no switch in Pellicola.
+Sharing is off until you turn on "Share people with Pellicola" in People's settings. Pellicola has a switch of its own, also off at first. Without it, Pellicola reads nothing and leaves no file.
 
 ## The files
 
@@ -36,8 +36,7 @@ Everyone in People who has a name, also those who died.
       "id": "person:3f0c1c1e-6a0b-4a53-9d0e-0d9a5b3f7c21",
       "joined": ["person:b7d2f6a4-1c55-4e0f-8a37-52f1c9e0ab10"],
       "name": "Ines Cardoso",
-      "contactNames": ["Inês Cardoso"],
-      "detail": "Choir"
+      "contactNames": ["Inês Cardoso"]
     }
   ]
 }
@@ -49,7 +48,7 @@ Everyone in People who has a name, also those who died.
 | `joined` | The IDs of those who were joined into this person. Empty for most |
 | `name` | The name in People |
 | `contactNames` | The names of their cards in Apple Contacts, as `CNContactFormatter` writes the full name. Empty for someone who isn't there |
-| `detail` | A group or company that tells two people with one name apart. Optional |
+| `detail` | A few words that tell two people with one name apart. Optional, and People doesn't write it: it shares only names |
 
 People writes it when anyone changes and at every launch, and deletes it when sharing is turned off.
 
@@ -77,7 +76,7 @@ The people in People who are matched to someone in Pellicola.
 | `photos` | How many photos they are on. A photo with two people who are both this person counts once |
 | `link` | What People opens. Its scheme starts with `com.j23n.` |
 
-Pellicola writes it when a match or a number changes and at every launch, and deletes it when `names-1.sealed` isn't there. It leaves out hidden people, and people without photos. People ignores the file while sharing is off, and shows a number that may be old until Pellicola runs again.
+Pellicola writes it when a match or a number changes and at every launch, and deletes it when its switch is turned off or `names-1.sealed` isn't there. It leaves out hidden people, and people without photos. People ignores the file while sharing is off, and shows a number that may be old until Pellicola runs again.
 
 ## The match
 
