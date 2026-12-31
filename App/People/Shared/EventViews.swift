@@ -181,6 +181,8 @@ struct EventSheet: View {
     @State private var event: Event?
     @State private var guests: [Guest] = []
     @State private var everyTime = true
+    /// How many were added in the field.
+    @State private var added = 0
     @FocusState private var isNaming: Bool
 
     /// The part to keep in sight while someone types in it.
@@ -248,8 +250,9 @@ struct EventSheet: View {
                     ForEach(suggestions, id: \.self) { suggestion($0) }
                 }.padding(.bottom, 10)
             }
-            // A new field for the next name.
-            PersonField(prompt: "Add a name", excluding: Set(known)) { guests.append(.known($0)) } add: { guests.append(.new($0)) }.id(guests)
+            // A new field for the next name, but not when the calendar changes
+            // while someone types.
+            PersonField(prompt: "Add a name", excluding: Set(known)) { add(.known($0)) } add: { add(.new($0)) }.id(added)
                 .focused($isNaming).id(Self.name)
             if let recurrence = event.recurrence {
                 let title = "Same \(model.phrases.every(recurrence, from: event.date))"
@@ -261,6 +264,11 @@ struct EventSheet: View {
                 .padding(.horizontal, 16).frame(minHeight: 50).onCard(radius: 16).padding(.top, 14)
             }
         }
+    }
+
+    private func add(_ guest: Guest) {
+        guests.append(guest)
+        added += 1
     }
 
     private var known: [EntityID] { guests.compactMap { if case let .known(id) = $0 { id } else { nil } } }
