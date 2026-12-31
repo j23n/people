@@ -66,7 +66,7 @@ enum DemoData {
         return model
     }
 
-    static let pellicolaPhotos = PellicolaPhotos([(owen, 128, "6"), (ines, 64, "7")].compactMap { person, photos, portrait in
+    static let pellicolaPhotos = PellicolaPhotos([(owen, 128, "6"), (ines, 64, "4")].compactMap { person, photos, portrait in
         URL(string: "com.j23n.localgallery.next://person?people=\(person)").map { .init(id: person, photos: photos, link: $0, portrait: portrait, chosen: true) }
     })
     static func portrait(_ version: String) -> Data? { Int(version).flatMap(DemoPicture.data) }

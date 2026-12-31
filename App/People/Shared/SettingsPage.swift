@@ -440,7 +440,10 @@ struct MissingContactsPage: View {
         return VStack(alignment: .leading, spacing: 8) {
             Button { toggle(change, isOn) } label: {
                 HStack(spacing: 12) {
-                    if let person = model.graph.person(change.person) { Avatar(person) }
+                    if let person = model.graph.person(change.person) {
+                        // The photo that Contacts would get, which may not be the one shown elsewhere.
+                        Avatar(initials: person.initials, hue: Theme.hue(person.id), photo: change.details.photo ?? person.photo)
+                    }
                     TwoLines(title: change.name, detail: detail(change))
                     Spacer(minLength: 0)
                     Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 24)).foregroundStyle(isOn ? Theme.accent : Theme.muted).accessibilityHidden(true)
