@@ -57,6 +57,10 @@ struct SettingsPage: View {
             #endif
             .frame(maxWidth: .infinity)
         }
+        #if DEBUG
+        // For Scripts/screenshots.sh.
+        .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "end") ? .bottom : nil)
+        #endif
         .background(Theme.page)
         .denseText()
         .task { await model.contacts.refresh() }

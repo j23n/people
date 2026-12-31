@@ -868,6 +868,13 @@ final class AppModel {
     }
 
     func openPhotos(_ link: URL, with openURL: OpenURLAction) {
+        #if os(macOS)
+        // Without this, macOS shows a message of its own as well.
+        guard NSWorkspace.shared.urlForApplication(toOpen: link) != nil else {
+            problem = "Couldn’t open Pellicola"
+            return
+        }
+        #endif
         // macOS answers on a background thread.
         openURL(link) { @Sendable accepted in
             Task { @MainActor in if !accepted { self.problem = "Couldn’t open Pellicola" } }
