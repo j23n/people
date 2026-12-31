@@ -179,6 +179,15 @@ struct ImporterTests {
         #expect(try store.agenda(now: now).events.isEmpty)
     }
 
+    /// They were never in Apple's calendar.
+    @Test func eventsFromDaysStay() throws {
+        let series = StableID.make("calendar", "a@days")
+        func event(_ id: String) -> HistoryItem { HistoryItem(id: id, channel: .meeting, direction: .none, date: now - 3600, participants: [], title: "Dinner", duration: 1800, series: series) }
+        try store.history.save([event("days:event:a")])
+        _ = importer(meetings: [event("apple")]).run(now: now)
+        #expect(try store.history.search("dinner").map(\.id) == ["days:event:a"])
+    }
+
     @Test func excludedPeopleAreNeverRead() throws {
         try messages.add(1, "Hello", at: now)
         try store.exclude(owen)

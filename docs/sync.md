@@ -62,6 +62,14 @@ The other devices load the packs newest month first. They delete what is in no p
 
 The names that sources gave to numbers and addresses are a pack of their own.
 
+### Events from Days
+
+Every device reads the events that Days shares there, not only the one that imports. They are history items whose ID is `days:` and what Days calls the event, so they are the same on all devices. The Mac that imports puts its own into the packs. The others keep theirs, and don't write them anywhere.
+
+Days on one device may not have all that it has on another. So a device deletes an event only when it was in its own file before and now isn't. It goes on deleting it when a pack brings it back, until the Mac that imports knows too. A missing file means that Days doesn't share there: events still to come that only this device had are deleted, and the others stay.
+
+`series` is made from the event's `UID`, as for Apple's calendar. On the same day, the one from Days replaces Apple's, and an answer to who was there counts for both.
+
 A message disappears here when you delete or unsend it, but not when macOS cleans up old messages by itself.
 
 ## The screens

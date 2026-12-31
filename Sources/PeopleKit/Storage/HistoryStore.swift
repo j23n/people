@@ -43,6 +43,9 @@ public struct HistoryItem: Sendable, Equatable, Identifiable {
         self.recurrence = recurrence
     }
 
+    /// More people than this makes a meeting an event, not contact with each of them.
+    public static let largeMeeting = 6
+
     /// Whether this is contact with one person, in either direction.
     public var isDirect: Bool { group == nil && !missed }
 
@@ -129,6 +132,7 @@ public final class HistoryStore: Sendable {
         END;
         CREATE TABLE IF NOT EXISTS history_packs(
             name TEXT PRIMARY KEY, month TEXT NOT NULL, reference TEXT, bytes INTEGER NOT NULL, loaded INTEGER NOT NULL, listed INTEGER NOT NULL, stale INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS days_events(id TEXT PRIMARY KEY) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS answers(event TEXT NOT NULL, identity TEXT NOT NULL, there INTEGER NOT NULL, PRIMARY KEY(event, identity)) WITHOUT ROWID;
         """)
         // Added after the first version.
@@ -187,7 +191,7 @@ public final class HistoryStore: Sendable {
 
     /// Empties it, as before anything was imported.
     func deleteAll() throws {
-        try db.transaction { try db.executeScript("DELETE FROM items; DELETE FROM names; DELETE FROM history_packs;") }
+        try db.transaction { try db.executeScript("DELETE FROM items; DELETE FROM names; DELETE FROM history_packs; DELETE FROM days_events;") }
     }
 
     /// Forgets which packs the items are in, for when SyncKit's copy is gone.

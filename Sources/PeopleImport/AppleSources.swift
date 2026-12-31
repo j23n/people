@@ -80,9 +80,6 @@ public enum AppleContacts {
 }
 
 enum AppleCalendar {
-    /// More people than this makes it an event, not contact with each of them.
-    static let largeMeeting = 6
-
     static func read(from start: Date, to end: Date) throws -> ImportedMeetings {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { throw ImportProblem.notAllowed }
         let store = EKEventStore()
@@ -107,7 +104,7 @@ enum AppleCalendar {
                 let id = StableID.make("calendar", identifier, String(Int(event.occurrenceDate.timeIntervalSince1970)))
                 result.items.append(HistoryItem(
                     id: id, channel: .meeting, direction: .none, date: event.startDate, participants: people.map(\.0),
-                    group: people.count > largeMeeting ? "event:\(id)" : nil, title: event.title,
+                    group: people.count > HistoryItem.largeMeeting ? "event:\(id)" : nil, title: event.title,
                     text: event.location.flatMap { $0.isEmpty ? nil : $0.replacingOccurrences(of: "\n", with: ", ") },
                     duration: event.isAllDay ? nil : event.endDate.timeIntervalSince(event.startDate),
                     series: identifier.isEmpty ? nil : StableID.make("calendar", identifier), recurrence: recurrence(of: event)
