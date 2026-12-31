@@ -1,22 +1,22 @@
 # What People and Pellicola share
 
-[Pellicola](https://github.com/j23n/localgallery), the photo library, can name faces after the people in People, and People can open someone's photos there. On each device, each app leaves one encrypted file for the other. `Sources/PeopleKit/Pellicola.swift` is People's side of it.
+[Pellicola](https://github.com/j23n/localgallery), the photo library, can name faces after the people in People, and People can open someone's photos there. People can also use Pellicola's featured photos of them. On each device, the apps leave encrypted files for each other. `Sources/PeopleKit/Pellicola.swift` is People's side of it.
 
 Sharing is off until you turn on "Share people with Pellicola" in People's settings. Pellicola has a switch of its own, also off at first. Without it, Pellicola reads nothing and leaves no file.
 
 ## The files
 
-Both are in the folder `Shared` of an App Group, and each has a key of its own in a Keychain access group. Only People and Pellicola are in these groups. Days has others, so neither app can read what is meant for the other.
+All are in the folder `Shared` of an App Group. Each app has a key for its files in a Keychain access group. Only People and Pellicola are in these groups. Days has others, so neither app can read what is meant for the other.
 
 | | From People | From Pellicola |
 | --- | --- | --- |
-| File | `names-1.sealed` | `photos-1.sealed` |
-| `kSecAttrService` of its key | `pellicola` | `people` |
+| Files | `names-1.sealed` | `photos-1.sealed`, `portrait-<version>.sealed` |
+| `kSecAttrService` of their key | `pellicola` | `people` |
 
 - App Group: `group.com.j23n.people.pellicola`
 - Keychain access group: `<team>.com.j23n.people.pellicola`. It comes after the app's own group in the entitlements, so the app's other keys stay where they are.
-- Key: 32 random bytes, a generic password with the account `key`, in the data protection Keychain (`kSecUseDataProtectionKeychain`), `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. The app that writes a file makes its key, and the other one only reads it.
-- File: JSON in UTF-8, sealed with AES-GCM with a 256-bit key. It holds the nonce, the ciphertext and the tag, as CryptoKit's `combined` does. The authenticated data is the file's name in UTF-8.
+- Key: 32 random bytes, a generic password with the account `key`, in the data protection Keychain (`kSecUseDataProtectionKeychain`), `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. The app that writes the files makes their key, and the other one only reads it.
+- Content: JSON in UTF-8, or a JPEG in a portrait, sealed with AES-GCM with a 256-bit key. A file holds the nonce, the ciphertext and the tag, as CryptoKit's `combined` does. The authenticated data is the file's name in UTF-8.
 - On iPhone and iPad, a file is written with `completeFileProtectionUntilFirstUserAuthentication`. It is replaced as a whole, and isn't in backups.
 - Dates are ISO 8601 in UTC, without fractions of a second.
 - `version` is 1. An app leaves a file with another version alone. A new field doesn't need a new version: an app ignores the ones it doesn't know, and leaves out one that has no value.
@@ -38,7 +38,8 @@ Everyone in People who has a name, also those who died.
       "name": "Ines Cardoso",
       "contactNames": ["Inês Cardoso"]
     }
-  ]
+  ],
+  "portraits": true
 }
 ```
 
@@ -50,7 +51,9 @@ Everyone in People who has a name, also those who died.
 | `contactNames` | The names of their cards in Apple Contacts, as `CNContactFormatter` writes the full name. Empty for someone who isn't there |
 | `detail` | A few words that tell two people with one name apart. Optional, and People doesn't write it: it shares only names |
 
-People writes it when anyone changes and at every launch, and deletes it when sharing is turned off.
+`portraits`, next to `people`, says that People wants the featured photos. It's left out while "Use photos from Pellicola" is off, which it is at first.
+
+People writes the file when anyone changes and at every launch, and deletes it when sharing is turned off.
 
 ## `photos-1.sealed`
 
@@ -64,7 +67,8 @@ The people in People who are matched to someone in Pellicola.
     {
       "id": "person:3f0c1c1e-6a0b-4a53-9d0e-0d9a5b3f7c21",
       "photos": 128,
-      "link": "com.j23n.localgallery.next://person?people=person:3f0c1c1e-6a0b-4a53-9d0e-0d9a5b3f7c21"
+      "link": "com.j23n.localgallery.next://person?people=person:3f0c1c1e-6a0b-4a53-9d0e-0d9a5b3f7c21",
+      "portrait": "5f0a3c9d1b7e42688c1d0e9f3a7b2c46"
     }
   ]
 }
@@ -75,8 +79,20 @@ The people in People who are matched to someone in Pellicola.
 | `id` | The person's `id` in `names-1.sealed`, not one of `joined` |
 | `photos` | How many photos they are on. A photo with two people who are both this person counts once |
 | `link` | What People opens. Its scheme starts with `com.j23n.` |
+| `portrait` | The version of their featured photo. Optional |
 
 Pellicola writes it when a match or a number changes and at every launch, and deletes it when its switch is turned off or `names-1.sealed` isn't there. It leaves out hidden people, and people without photos. People ignores the file while sharing is off, and shows a number that may be old until Pellicola runs again.
+
+## `portrait-<version>.sealed`
+
+The featured photo of someone, in a file of its own, so that a new number doesn't write the photos again. Pellicola writes them only while `names-1.sealed` says `portraits`.
+
+- **Picture:** a square JPEG in sRGB of the face with some room around it, the right way up, 512 pixels wide or less, and at most 1 MB. It has no metadata, so no place either.
+- **Which one:** the featured photo that Pellicola shows for the person, as it was edited. If several people in Pellicola have the same ID, it's from the one with the most photos.
+- **Version:** the first 16 bytes of the JPEG's SHA-256, as 32 lowercase hexadecimal digits. A file never changes: another picture has another version, and that is how People notices it.
+- **Order:** Pellicola writes the new portraits, then `photos-1.sealed`, and then deletes the portraits that it no longer names. It deletes all of them when it deletes `photos-1.sealed`, or when `portraits` is gone.
+
+People copies each into its encrypted database, once for each version. It shows after a photo that was chosen in People, and before the ones from Contacts, Signal and LinkedIn. The copy stays on the device: it isn't synced, exported or saved to Contacts. It goes, and the photo from before shows again, when the option or sharing is turned off, when Pellicola no longer names it, or when `photos-1.sealed` isn't there. A portrait that can't be read changes nothing.
 
 ## The match
 
