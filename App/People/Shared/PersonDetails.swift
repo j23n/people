@@ -6,6 +6,7 @@ struct PersonDetails: View {
     let person: Person
     @Environment(AppModel.self) private var model
     @Environment(\.isInColumn) private var isInColumn
+    @Environment(\.openURL) private var openURL
     /// What is about to go to someone else.
     @State private var moving: Identity?
     /// The number or address that is about to be replaced.
@@ -33,6 +34,11 @@ struct PersonDetails: View {
             field("Birthday", Field.birthday, person.birthday.map(model.phrases.date))
             field("Died", Field.deathday, person.deathday.map(model.phrases.date))
             field("How you met", Field.howMet, person.howMet)
+            if let album = model.pellicolaPhotos?.album(of: person) {
+                FactRow(label: "Photos", value: "\(album.photos.formatted()) in Pellicola", url: album.link)
+                    // Says so when Pellicola is gone.
+                    .environment(\.openURL, OpenURLAction { model.openPhotos($0, with: openURL); return .handled })
+            }
             if let through = model.graph.person(person.metThrough) { FactRow(label: "Met through", value: through.name) }
             ForEach(model.graph.relationships[person.id] ?? []) { relationship in
                 if let other = model.graph.person(relationship.other) { FactRow(label: relationship.type.capitalized, value: other.name) }

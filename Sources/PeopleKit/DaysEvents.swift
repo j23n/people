@@ -1,4 +1,3 @@
-import Crypto
 import Foundation
 
 /// The events that Days, the calendar app, shares. It writes this as its
@@ -76,14 +75,10 @@ public struct DaysEvents: Decodable, Sendable, Equatable {
 
     /// Opens the file that Days sealed.
     init(sealed: Data, key: Data) throws {
-        struct Version: Decodable { var version: Int }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do {
-            let json = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: SymmetricKey(data: key), authenticating: Data(Self.fileName.utf8))
-            guard try decoder.decode(Version.self, from: json).version == Self.version else { throw Newer() }
-            self = try decoder.decode(Self.self, from: json)
-        } catch let error as Newer { throw error } catch { throw Damaged() }
+        let events: Self?
+        do { events = try SealedFile.open(sealed, as: Self.fileName, with: key, version: Self.version) } catch { throw Damaged() }
+        guard let events else { throw Newer() }
+        self = events
     }
 }
 
