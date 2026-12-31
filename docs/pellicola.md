@@ -82,6 +82,7 @@ The people in People who are matched to someone in Pellicola.
 | `link` | What People opens. Its scheme starts with `com.j23n.` |
 | `portrait` | The version of their picture. Optional |
 | `chosen` | True when the person chose that picture in Pellicola, and it didn't pick one by itself. Otherwise left out |
+| `source` | Pellicola's own note about the picture. People ignores it |
 
 Pellicola writes it when a match or a number changes and at every launch, and deletes it when its switch is turned off or `names-1.sealed` isn't there. It leaves out hidden people, and people without photos. People ignores the file while sharing is off, and shows a number that may be old until Pellicola runs again.
 
@@ -90,7 +91,7 @@ Pellicola writes it when a match or a number changes and at every launch, and de
 The picture that Pellicola shows for someone, in a file of its own, so that a new number doesn't write the pictures again. Pellicola writes them only while `names-1.sealed` says `portraits`.
 
 - **Picture:** a square JPEG in sRGB of the face with some room around it, the right way up, 512 pixels wide or less, never enlarged, and at most 1 MB. It has no metadata, so no place either.
-- **Which one:** the one that was chosen in Pellicola, or else the newest photo with their face, as it was edited. Never from a hidden or deleted photo, or from a face that Pellicola only guessed. Someone without a marked face has none. If several people in Pellicola have the same ID, a chosen one goes first, and then the one with the most photos.
+- **Which one:** the one that was chosen in Pellicola, if their face is marked on it, or else the newest photo with their face, as it was edited. Never from a hidden or deleted photo, or from a face that Pellicola only guessed. Someone without a marked face has none. If several people in Pellicola have the same ID, a chosen one goes first, and then the one with the most photos.
 - **Version:** the first 16 bytes of the JPEG's SHA-256, as 32 lowercase hexadecimal digits. A file never changes: another picture has another version, and that is how People notices it.
 - **Order:** Pellicola writes the new portraits, then `photos-1.sealed`, and then deletes the portraits that it no longer names. It deletes all of them when it deletes `photos-1.sealed`, or when `portraits` is gone.
 
