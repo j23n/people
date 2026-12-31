@@ -76,7 +76,7 @@ struct InterruptionTests {
             let place = Int.random(in: 0..<3, using: &random), device = installed[place].device, store = device.store
             let graph = try store.graph(), one = graph.people.keys.sorted().randomElement(using: &random)
             let note = graph.notes.values.joined().map(\.id).sorted().randomElement(using: &random)
-            switch Int.random(in: 0..<19, using: &random) {
+            switch Int.random(in: 0..<21, using: &random) {
             case 0, 1: fresh[place].insert(try store.addPerson(named: "Person \(step)").rawValue)
             case 2, 3:
                 if let one {
@@ -108,6 +108,12 @@ struct InterruptionTests {
                     _ = try await installed[0].device.sync.engine.attach(data, to: id, as: "image")
                 }
                 try installed[0].reopen(vault)
+            case 18: if let one { try store.setPhoto(#require(PreparedPhoto(TestPicture.data(UInt8(100 + step)))), of: one) }
+            case 19:
+                if let one, step.isMultiple(of: 3) { try store.removePhoto(of: one) }
+                // Stops after SyncKit has a photo and before the store knows.
+                if await device.sync.engine.phase != .catchingUp, let (_, person, data) = try store.nextPicked() { _ = try? await device.sync.engine.attach(data, to: person.synced, as: Field.photoBlob) }
+                try installed[place].reopen(vault)
             case 9:
                 try await stopWhileHandingOver(device)
                 try installed[place].reopen(vault)
@@ -152,13 +158,19 @@ struct InterruptionTests {
             try one.device.store.history.forEach { items.insert($0.id) }
             return items
         }
+        func picked(_ one: Installed) throws -> [Photo] { try one.device.store.photos.picked(of: one.device.store.entities.records(.person)) }
         for (place, one) in installed.enumerated() {
             let found = histories[place].union(shown[place].map(\.id.rawValue))
             #expect(safe.subtracting(deleted).subtracting(found).isEmpty, "\(one.device.name) lost something")
             #expect(shown[place] == shown[0], "\(one.device.name) shows something else")
             #expect(histories[place] == histories[0], "\(one.device.name) has another history")
             #expect(try one.device.store.photos.all() == installed[0].device.store.photos.all(), "\(one.device.name) has other photos")
-            #expect(try one.device.store.entities.waitingEdits == 0)
+            #expect(try picked(one) == picked(installed[0]), "\(one.device.name) has other photos that were chosen")
+            // One that hadn't gone up when its device went back is lost.
+            let missing = try one.device.store.missingPicked()
+            #expect(try await one.device.sync.engine.blobsInStore(missing.compactMap(BlobReference.init)).isEmpty, "\(one.device.name) lacks a photo that is in the store")
+            #expect(goingBack || missing.isEmpty)
+            #expect(try one.device.store.waitingEdits == 0)
             #expect(try await one.device.sync.historyProgress().isReady)
         }
     }

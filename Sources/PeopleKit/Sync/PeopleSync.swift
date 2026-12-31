@@ -48,7 +48,11 @@ public actor PeopleSync {
     private func handOverAll() async throws {
         // Until this device has read what the vault has, it can't edit it.
         guard await engine.phase != .catchingUp else { return }
-        while let batch = try store.entities.nextBatch() {
+        while true {
+            guard let batch = try store.entities.nextBatch() else {
+                guard try await attachNextPhoto() else { return }
+                continue
+            }
             var gone: Set<SyncKit.EntityID> = []
             while true {
                 do {
@@ -89,7 +93,7 @@ public actor PeopleSync {
         guard await engine.phase == .on else { return report }
         try await chooseImporter(report)
         try store.applyExclusions()
-        return try store.entities.waitingEdits > 0 ? await exchange() : report
+        return try store.waitingEdits > 0 ? await exchange() : report
     }
 
     /// Sends and fetches the imported history and the photos. The first time
@@ -153,7 +157,7 @@ public actor PeopleSync {
         return try await entity(id).content?.record
     }
 
-    private func entity(_ id: SyncKit.EntityID) async throws -> SyncedEntity {
+    func entity(_ id: SyncKit.EntityID) async throws -> SyncedEntity {
         let revival = id.isRandom ? try await engine.revival(of: id) : nil
         let content = try await engine.read(id) { try EntityDocument.content(of: id, in: $0, revival: revival) }
         return SyncedEntity(id: id, content: content ?? nil)

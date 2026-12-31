@@ -38,8 +38,12 @@ extension PeopleStore {
             }
             for person in people {
                 for identity in person.identities { try ignore(identity) }
-                for member in person.members { try entities.delete(member) }
+                for member in person.members {
+                    try photos.unpick(member)
+                    try entities.delete(member)
+                }
             }
+            try dropUnusedPhotos()
         }
     }
 }

@@ -39,7 +39,7 @@ struct PhotoTests {
         #expect(try store.photo(of: mara)?.source == .signal)
         try store.importContacts([ImportedContact(name: "Mara Lind", identities: [(mobile, nil)], photo: picture(3))])
         #expect(try store.photo(of: mara)?.source == .contacts)
-        #expect(try store.graph().person(mara)?.accountPhoto?.source == .signal)
+        #expect(try store.graph().person(mara)?.ownPhoto?.source == .signal)
         // Merging keeps it.
         let kept = try store.addPerson(named: "Mara")
         try store.merge(mara, into: kept)

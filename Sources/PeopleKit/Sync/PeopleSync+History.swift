@@ -110,7 +110,9 @@ extension PeopleSync {
                 return
             } catch let SyncKit.SyncError.contentLost(reference) {
                 if let pack = try packs.pack(reference: reference.description) { try await drop(pack) } else {
-                    guard try await rewritePhoto(reference) else { return }
+                    var isWrittenAgain = try await rewritePhoto(reference)
+                    if !isWrittenAgain { isWrittenAgain = try await attachAgain(reference) }
+                    guard isWrittenAgain else { return }
                 }
             }
         }

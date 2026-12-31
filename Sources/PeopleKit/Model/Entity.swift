@@ -122,6 +122,13 @@ public enum Field {
     static let savedPhoto = "savedPhoto"
     /// The LinkedIn profile that the app put on a contact.
     static let savedProfile = "savedProfile"
+    /// The picture that was chosen for someone here: what SyncKit calls its
+    /// content. SyncKit sets it (`PeopleSync/attachNextPhoto()`), and an edit
+    /// only takes it out or puts another device's in its place.
+    public static let photo = blob + photoBlob
+    /// SyncKit's fields start with this.
+    static let blob = "blob."
+    static let photoBlob = "photo"
 
     /// Set on the link of an old number or address, to the one that is used now.
     static let replacedBy = "replacedBy"
