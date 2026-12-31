@@ -175,10 +175,20 @@ private struct PellicolaSection: View {
             if model.sharesWithPellicola {
                 Divider().padding(.horizontal, 16)
                 TwoLines(title: "Photos in Pellicola", detail: photos).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
+                if model.usesPhotos {
+                    Divider().padding(.horizontal, 16)
+                    SwitchRow("Use photos from Pellicola", "The picture it shows for each linked person", $model.usesPellicolaPhotos)
+                }
             }
         }
-        Text(model.pellicolaProblem ?? "Pellicola gets only names, also those in Contacts. They’re encrypted, and only Pellicola on this \(AppModel.device) can read them. Pellicola has no lock of its own.")
+        Text(model.pellicolaProblem ?? about)
             .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
+    }
+
+    private var about: String {
+        let names = "Pellicola gets only names, also those in Contacts. They’re encrypted, and only Pellicola on this \(AppModel.device) can read them. Pellicola has no lock of its own."
+        guard model.sharesWithPellicola, model.usesPhotos else { return names }
+        return names + "\n\nA picture that you chose in Pellicola goes before the photo from Contacts. One that Pellicola picked shows only for people without a photo. They stay on this \(AppModel.device), and never go to Contacts."
     }
 
     private var photos: String {

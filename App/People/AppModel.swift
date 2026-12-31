@@ -157,6 +157,7 @@ final class AppModel {
         sharesWithDays = defaults.bool(forKey: Self.sharesWithDaysKey)
         sharesNotesWithDays = defaults.bool(forKey: Self.sharesNotesWithDaysKey)
         sharesWithPellicola = defaults.bool(forKey: Self.sharesWithPellicolaKey)
+        usesPellicolaPhotos = defaults.bool(forKey: Self.usesPellicolaPhotosKey)
         usesPhotos = (try? store.usesPhotos) ?? true
     }
 
@@ -290,7 +291,7 @@ final class AppModel {
                 // A new day has other events, birthdays and reminders.
                 if !Calendar.current.isDate(loadedAt, inSameDayAs: now) { reload() }
                 if DaysShare.eventsChangedAt != daysEventsReadAt { await readDaysEvents() }
-                if PellicolaShare.photosChangedAt != pellicolaPhotosReadAt { await readPellicolaPhotos() }
+                if sharesWithPellicola, PellicolaShare.photosChangedAt != pellicolaPhotosReadAt { await readPellicolaPhotos() }
                 #if os(iOS)
                 await readSignals()
                 #endif
@@ -774,6 +775,7 @@ final class AppModel {
             perform { try store.setUsesPhotos(isOn) }
             // Nothing was read while they were off.
             if isOn { Task { await importNow() } }
+            changePellicola()
         }
     }
 
@@ -868,14 +870,29 @@ final class AppModel {
     var sharesWithPellicola = false {
         didSet {
             guard sharesWithPellicola != oldValue else { return }
-            if !isDemo {
-                defaults.set(sharesWithPellicola, forKey: Self.sharesWithPellicolaKey)
-                shareWithPellicola()
-            }
-            Task { await readPellicolaPhotos() }
+            if !isDemo { defaults.set(sharesWithPellicola, forKey: Self.sharesWithPellicolaKey) }
+            changePellicola()
         }
     }
     private static let sharesWithPellicolaKey = "sharesWithPellicola"
+
+    /// Whether people get the pictures that Pellicola shows for them. It's off at
+    /// first, and turning it off brings back the photos from before.
+    var usesPellicolaPhotos = false {
+        didSet {
+            guard usesPellicolaPhotos != oldValue else { return }
+            if !isDemo { defaults.set(usesPellicolaPhotos, forKey: Self.usesPellicolaPhotosKey) }
+            changePellicola()
+        }
+    }
+    private static let usesPellicolaPhotosKey = "usesPellicolaPhotos"
+
+    private var wantsPortraits: Bool { sharesWithPellicola && usesPellicolaPhotos && usesPhotos }
+
+    private func changePellicola() {
+        shareWithPellicola()
+        Task { await readPellicolaPhotos() }
+    }
 
     /// Why Pellicola doesn't have the latest, or still has what it shouldn't.
     private(set) var pellicolaProblem: String?
@@ -886,10 +903,10 @@ final class AppModel {
         let before = sharingWithPellicola
         sharingWithPellicola = Task {
             await before?.value
-            let store = store, now = now, isOn = sharesWithPellicola
+            let store = store, now = now, isOn = sharesWithPellicola, portraits = wantsPortraits
             do {
                 try await Task.detached {
-                    if isOn { try PellicolaShare.write(store.pellicolaNames(now: now)) } else { try PellicolaShare.remove() }
+                    if isOn { try PellicolaShare.write(store.pellicolaNames(now: now, portraits: portraits)) } else { try PellicolaShare.remove() }
                 }.value
                 pellicolaProblem = nil
             } catch {
@@ -903,25 +920,36 @@ final class AppModel {
     /// Why the photos from Pellicola aren't up to date.
     private(set) var pellicolaPhotosProblem: String?
     private var pellicolaPhotosReadAt: Date?
+    private var readingPellicola: Task<Void, Never>?
 
-    /// What can't be read changes nothing here.
+    /// Reads whom Pellicola has photos of, and its pictures of them. One at a time
+    /// and in order, so the settings always win. What can't be read changes
+    /// nothing here.
     private func readPellicolaPhotos() async {
-        // Pellicola removes its file only when it runs next.
-        guard sharesWithPellicola else {
-            (pellicolaPhotos, pellicolaPhotosProblem, pellicolaPhotosReadAt) = (nil, nil, nil)
-            return
+        let before = readingPellicola
+        let task = Task {
+            await before?.value
+            guard opening == .app else { return }
+            let store = store, isOn = sharesWithPellicola, portraits = wantsPortraits
+            #if DEBUG
+            if isDemo {
+                pellicolaPhotos = isOn ? DemoData.pellicolaPhotos : nil
+                perform { try store.takePortraits(portraits ? DemoData.pellicolaPhotos : nil, reading: DemoData.portrait) }
+                return
+            }
+            #endif
+            guard !isDemo else { return }
+            // Pellicola removes its files only when it runs next.
+            let changedAt = isOn ? PellicolaShare.photosChangedAt : nil
+            do {
+                let photos = try await Task.detached { isOn ? try PellicolaShare.photos() : nil }.value
+                pellicolaPhotos = photos
+                try await Task.detached { try store.takePortraits(portraits ? photos : nil, reading: PellicolaShare.portrait) }.value
+                (pellicolaPhotosProblem, pellicolaPhotosReadAt) = (nil, changedAt)
+            } catch { pellicolaPhotosProblem = "Couldn’t read the photos from Pellicola. \(error)" }
         }
-        #if DEBUG
-        if isDemo { pellicolaPhotos = DemoData.pellicolaPhotos }
-        #endif
-        guard !isDemo, opening == .app, PellicolaShare.isAvailable else { return }
-        let changedAt = PellicolaShare.photosChangedAt
-        do {
-            let photos = try await Task.detached { try PellicolaShare.photos() }.value
-            // It may have been turned off meanwhile.
-            guard sharesWithPellicola else { return }
-            (pellicolaPhotos, pellicolaPhotosProblem, pellicolaPhotosReadAt) = (photos, nil, changedAt)
-        } catch { pellicolaPhotosProblem = "Couldn’t read the photos from Pellicola. \(error)" }
+        readingPellicola = task
+        await task.value
     }
 
     func openPhotos(_ link: URL, with openURL: OpenURLAction) {
@@ -1059,6 +1087,7 @@ final class AppModel {
         }
         if UserDefaults.standard.bool(forKey: "placing") { isPlacing = true }
         if UserDefaults.standard.bool(forKey: "pellicola") { sharesWithPellicola = true }
+        if UserDefaults.standard.bool(forKey: "portraits") { usesPellicolaPhotos = true }
         // One was called, and another put off.
         let picks = daily.picks
         switch UserDefaults.standard.string(forKey: "settled") {

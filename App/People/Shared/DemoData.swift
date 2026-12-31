@@ -66,9 +66,10 @@ enum DemoData {
         return model
     }
 
-    static let pellicolaPhotos = PellicolaPhotos([(owen, 128), (ines, 64)].compactMap { person, photos in
-        URL(string: "com.j23n.localgallery.next://person?people=\(person)").map { .init(id: person, photos: photos, link: $0) }
+    static let pellicolaPhotos = PellicolaPhotos([(owen, 128, "6"), (ines, 64, "7")].compactMap { person, photos, portrait in
+        URL(string: "com.j23n.localgallery.next://person?people=\(person)").map { .init(id: person, photos: photos, link: $0, portrait: portrait, chosen: true) }
     })
+    static func portrait(_ version: String) -> Data? { Int(version).flatMap(DemoPicture.data) }
 
     /// What is being written after a call.
     static let callNote = "The bakery has been open since September 4. Up at 3, and loves it.\n\nTwo people work there now. Wants us to come by in spring."
