@@ -7,6 +7,8 @@ import Security
 /// A file that one app leaves for another: JSON, sealed with AES-GCM. Its name
 /// goes into the seal.
 enum SealedFile {
+    private struct Version: Decodable { var version: Int }
+
     static func seal(_ content: some Encodable, as name: String, with key: Data) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -18,7 +20,6 @@ enum SealedFile {
     /// Nil when it has another version than `version`. Throws when it's damaged,
     /// or sealed with another key.
     static func open<Content: Decodable>(_ sealed: Data, as name: String, with key: Data, version: Int) throws -> Content? {
-        struct Version: Decodable { var version: Int }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let json = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: SymmetricKey(data: key), authenticating: Data(name.utf8))
