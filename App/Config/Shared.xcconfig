@@ -14,15 +14,15 @@ PEOPLE_CLOUD_CONTAINER = iCloud.$(PEOPLE_BUNDLE_ID)
 // Scripts/test-apps.sh sets it.
 PEOPLE_SYNC_FOLDER =
 
-// What Localcal reads (its docs/PEOPLE.md): the App Group of the file, and the
+// What Days, the calendar app, reads (its docs/PEOPLE.md): the App Group of the file, and the
 // Keychain access group of its key. They need a provisioning profile, as iCloud
 // does, so a build without iCloud has neither and doesn't offer to share.
-PEOPLE_LOCALCAL_GROUP_YES = group.$(PEOPLE_BUNDLE_ID)
-PEOPLE_LOCALCAL_GROUP_NO =
-PEOPLE_LOCALCAL_GROUP = $(PEOPLE_LOCALCAL_GROUP_$(PEOPLE_CLOUD))
-PEOPLE_LOCALCAL_KEYCHAIN_YES = $(DEVELOPMENT_TEAM).$(PEOPLE_BUNDLE_ID).shared
-PEOPLE_LOCALCAL_KEYCHAIN_NO =
-PEOPLE_LOCALCAL_KEYCHAIN = $(PEOPLE_LOCALCAL_KEYCHAIN_$(PEOPLE_CLOUD))
+PEOPLE_DAYS_GROUP_YES = group.$(PEOPLE_BUNDLE_ID)
+PEOPLE_DAYS_GROUP_NO =
+PEOPLE_DAYS_GROUP = $(PEOPLE_DAYS_GROUP_$(PEOPLE_CLOUD))
+PEOPLE_DAYS_KEYCHAIN_YES = $(DEVELOPMENT_TEAM).$(PEOPLE_BUNDLE_ID).shared
+PEOPLE_DAYS_KEYCHAIN_NO =
+PEOPLE_DAYS_KEYCHAIN = $(PEOPLE_DAYS_KEYCHAIN_$(PEOPLE_CLOUD))
 
 PRODUCT_BUNDLE_IDENTIFIER = $(PEOPLE_BUNDLE_ID)
 CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = App/Config/Mac-cloud-$(PEOPLE_CLOUD).entitlements

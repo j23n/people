@@ -147,8 +147,8 @@ final class AppModel {
         self.isDemo = isDemo
         noticeKinds = Set(Notice.Kind.allCases.filter { defaults.object(forKey: Self.key($0)) as? Bool ?? true })
         groupsByCircle = defaults.bool(forKey: Self.groupsByCircleKey)
-        sharesWithLocalcal = defaults.bool(forKey: Self.sharesWithLocalcalKey)
-        sharesNotesWithLocalcal = defaults.bool(forKey: Self.sharesNotesWithLocalcalKey)
+        sharesWithDays = defaults.bool(forKey: Self.sharesWithDaysKey)
+        sharesNotesWithDays = defaults.bool(forKey: Self.sharesNotesWithDaysKey)
         usesPhotos = (try? store.usesPhotos) ?? true
     }
 
@@ -347,7 +347,7 @@ final class AppModel {
                 show(result)
                 loadedAt = now
                 revision += 1
-                shareWithLocalcal()
+                shareWithDays()
                 await refreshDevices()
                 await contacts.compare()
                 #if os(iOS)
@@ -705,51 +705,51 @@ final class AppModel {
         }
     }
 
-    // MARK: Localcal
+    // MARK: Days
 
-    /// Whether this build can share with Localcal. The demo only shows how.
-    var canShareWithLocalcal: Bool { isDemo || LocalcalShare.isAvailable }
+    /// Whether this build can share with Days. The demo only shows how.
+    var canShareWithDays: Bool { isDemo || DaysShare.isAvailable }
 
-    /// Whether Localcal gets the people. It's off at first, and turning it off
-    /// takes away what Localcal got.
-    var sharesWithLocalcal = false {
+    /// Whether Days gets the people. It's off at first, and turning it off
+    /// takes away what Days got.
+    var sharesWithDays = false {
         didSet {
-            guard sharesWithLocalcal != oldValue, !isDemo else { return }
-            defaults.set(sharesWithLocalcal, forKey: Self.sharesWithLocalcalKey)
-            shareWithLocalcal()
+            guard sharesWithDays != oldValue, !isDemo else { return }
+            defaults.set(sharesWithDays, forKey: Self.sharesWithDaysKey)
+            shareWithDays()
         }
     }
-    private static let sharesWithLocalcalKey = "sharesWithLocalcal"
+    private static let sharesWithDaysKey = "sharesWithDays"
 
     /// Whether it also gets the latest note about each of them.
-    var sharesNotesWithLocalcal = false {
+    var sharesNotesWithDays = false {
         didSet {
-            guard sharesNotesWithLocalcal != oldValue, !isDemo else { return }
-            defaults.set(sharesNotesWithLocalcal, forKey: Self.sharesNotesWithLocalcalKey)
-            shareWithLocalcal()
+            guard sharesNotesWithDays != oldValue, !isDemo else { return }
+            defaults.set(sharesNotesWithDays, forKey: Self.sharesNotesWithDaysKey)
+            shareWithDays()
         }
     }
-    private static let sharesNotesWithLocalcalKey = "sharesNotesWithLocalcal"
+    private static let sharesNotesWithDaysKey = "sharesNotesWithDays"
 
-    /// Why Localcal doesn't have the latest, or still has what it shouldn't.
-    private(set) var localcalProblem: String?
+    /// Why Days doesn't have the latest, or still has what it shouldn't.
+    private(set) var daysProblem: String?
 
-    /// Writes the file for Localcal, or removes it. One at a time and in order,
+    /// Writes the file for Days, or removes it. One at a time and in order,
     /// so the file is never older than the settings. It also runs at every
     /// launch, because the app can stop before a file is gone.
-    private func shareWithLocalcal() {
-        guard !isDemo, LocalcalShare.isAvailable else { return }
+    private func shareWithDays() {
+        guard !isDemo, DaysShare.isAvailable else { return }
         let before = sharing
         sharing = Task {
             await before?.value
-            let store = store, now = now, isOn = sharesWithLocalcal, notes = sharesNotesWithLocalcal
+            let store = store, now = now, isOn = sharesWithDays, notes = sharesNotesWithDays
             do {
                 try await Task.detached {
-                    if isOn { try LocalcalShare.write(store.localcalSnapshot(now: now, notes: notes)) } else { try LocalcalShare.remove() }
+                    if isOn { try DaysShare.write(store.daysSnapshot(now: now, notes: notes)) } else { try DaysShare.remove() }
                 }.value
-                localcalProblem = nil
+                daysProblem = nil
             } catch {
-                localcalProblem = isOn ? "Couldn’t update what Localcal has. \(error)" : "Couldn’t take away what Localcal has. \(error)"
+                daysProblem = isOn ? "Couldn’t update what Days has. \(error)" : "Couldn’t take away what Days has. \(error)"
             }
         }
     }

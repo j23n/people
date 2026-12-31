@@ -25,10 +25,10 @@
 	<string>$(PEOPLE_CLOUD)</string>
 	<key>PeopleCloudContainer</key>
 	<string>$(PEOPLE_CLOUD_CONTAINER)</string>
-	<key>PeopleLocalcalGroup</key>
-	<string>$(PEOPLE_LOCALCAL_GROUP)</string>
-	<key>PeopleLocalcalKeychain</key>
-	<string>$(PEOPLE_LOCALCAL_KEYCHAIN)</string>
+	<key>PeopleDaysGroup</key>
+	<string>$(PEOPLE_DAYS_GROUP)</string>
+	<key>PeopleDaysKeychain</key>
+	<string>$(PEOPLE_DAYS_KEYCHAIN)</string>
 	<key>PeopleSyncFolder</key>
 	<string>$(PEOPLE_SYNC_FOLDER)</string>
 	<key>UIBackgroundModes</key>

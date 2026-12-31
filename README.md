@@ -56,9 +56,9 @@ On the Mac, ⌘, opens Settings in a window of its own, with a tab for the accou
 
 The icons open Messages, Signal, Phone, FaceTime, email or LinkedIn. A phone number doesn't tell whether someone has Signal or FaceTime, so those two appear once you have used them with that person.
 
-### Sharing with Localcal
+### Sharing with Days
 
-[Localcal](https://github.com/j23n/localcal), a calendar app, can show your circles, who is due and your latest note about each guest, and open their page here. Turn on "Share people with Localcal" in Settings on each device. Notes need a switch of their own. The app then leaves an encrypted file that only Localcal on that device can read, and removes it when you turn sharing off. Both apps have to be signed by the same team, and People needs a build with iCloud.
+[Days](https://github.com/j23n/localcal), a calendar app, can show your circles, who is due and your latest note about each guest, and open their page here. Turn on "Share people with Days" in Settings on each device. Days gets names, emails, birthdays, circles, a group or company, when you were last in touch and who is due. Notes need a switch of their own. The app then leaves an encrypted file that only Days on that device can read, and removes it when you turn sharing off. Both apps have to be signed by the same team, and People needs a build with iCloud.
 
 ## Build it
 

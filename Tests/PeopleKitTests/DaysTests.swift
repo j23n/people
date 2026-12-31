@@ -3,14 +3,14 @@ import Foundation
 import Testing
 @testable import PeopleKit
 
-struct LocalcalTests {
+struct DaysTests {
     private let now = date(2026, 12, 22, 10)
     private let elise = phone("0171 2345678")
 
-    private func snapshot(_ store: PeopleStore, notes: Bool = false) throws -> LocalcalSnapshot { try store.localcalSnapshot(now: now, calendar: berlin, notes: notes) }
+    private func snapshot(_ store: PeopleStore, notes: Bool = false) throws -> DaysSnapshot { try store.daysSnapshot(now: now, calendar: berlin, notes: notes) }
     private func daysAgo(_ days: Double) -> Date { now.addingTimeInterval(-days * 86400) }
 
-    @Test func sharesWhatLocalcalShows() throws {
+    @Test func sharesWhatDaysShows() throws {
         let store = try makeStore()
         let id = try store.addPerson(named: "Elise Fontaine", identities: [Identity("elise@fontaine.example", region: "DE")!, elise])
         try store.edit(id) {
@@ -42,7 +42,7 @@ struct LocalcalTests {
         #expect(try snapshot(store).people.isEmpty)
     }
 
-    /// Localcal suggests seeing whoever is due, so it has to be who this app
+    /// Days suggests seeing whoever is due, so it has to be who this app
     /// would suggest.
     @Test func whoWasPutOffIsNotDue() throws {
         let store = try makeStore()
@@ -69,11 +69,11 @@ struct LocalcalTests {
         #expect(try snapshot(store, notes: true).people.first?.note == "Allergic to nuts")
     }
 
-    /// What Localcal's `SealedFile` and `PeopleSnapshot` read. A change here
+    /// What the `SealedFile` and `PeopleSnapshot` of Days read. A change here
     /// needs one there.
-    @Test func writesWhatLocalcalReads() throws {
+    @Test func writesWhatDaysReads() throws {
         let key = Data(repeating: 7, count: 32), day = date(2026, 12, 1, 10)
-        let shared = LocalcalSnapshot(madeAt: now, people: [.init(
+        let shared = DaysSnapshot(madeAt: now, people: [.init(
             id: EntityID(.person, "abc"), name: "Elise", emails: ["elise@fontaine.example"], detail: "Choir", birthday: Birthday(month: 2, day: 14), circle: "Close", lastContact: day, dueSince: day, note: "Likes tea")])
         let box = try AES.GCM.SealedBox(combined: shared.sealed(with: key))
         let json = try AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: Data("people-1.sealed".utf8))
@@ -82,9 +82,9 @@ struct LocalcalTests {
 
     @Test(arguments: [
         ("com.j23n.people://person?id=person:abc", "abc"), ("com.j23n.people://person?id=person%3Aabc", "abc"),
-        ("com.j23n.people://person", nil), ("com.j23n.people://person?id=person:", nil), ("com.j23n.people://person?id=note:abc", nil), ("com.j23n.people://note?id=person:abc", nil), ("people://person?id=person:abc", nil), ("localcal://person?id=person:abc", nil),
+        ("com.j23n.people://person", nil), ("com.j23n.people://person?id=person:", nil), ("com.j23n.people://person?id=note:abc", nil), ("com.j23n.people://note?id=person:abc", nil), ("people://person?id=person:abc", nil), ("days://person?id=person:abc", nil),
     ] as [(String, String?)])
     func linksNameAPerson(_ link: String, _ name: String?) throws {
-        #expect(LocalcalLink.person(try #require(URL(string: link))) == name.map { EntityID(.person, $0) })
+        #expect(DaysLink.person(try #require(URL(string: link))) == name.map { EntityID(.person, $0) })
     }
 }

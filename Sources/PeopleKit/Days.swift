@@ -4,10 +4,10 @@ import Foundation
 import Security
 #endif
 
-/// What Localcal may show about the people here. It reads this as its
+/// What Days, the calendar app, may show about the people here. It reads this as its
 /// `PeopleSnapshot`, and its docs/PEOPLE.md is the specification.
-public struct LocalcalSnapshot: Codable, Sendable, Equatable {
-    /// Localcal leaves other versions alone.
+public struct DaysSnapshot: Codable, Sendable, Equatable {
+    /// Days leaves other versions alone.
     public static let version = 1
     public static let fileName = "people-1.sealed"
 
@@ -43,24 +43,24 @@ public struct LocalcalSnapshot: Codable, Sendable, Equatable {
 extension PeopleStore {
     /// Everyone with a name who is alive.
     /// - Parameter notes: whether the latest note about each of them goes in.
-    public func localcalSnapshot(now: Date = Date(), calendar: Calendar = .current, notes: Bool) throws -> LocalcalSnapshot {
+    public func daysSnapshot(now: Date = Date(), calendar: Calendar = .current, notes: Bool) throws -> DaysSnapshot {
         let graph = try graph(), engine = try nudgeEngine(graph, now: now, calendar: calendar)
         // The same people that this app says to get in touch with, so nobody
         // who was put off.
         let due = Dictionary(engine.digest().nudges.filter { $0.kind == .keepInTouch }.map { ($0.person, $0.date) }, uniquingKeysWith: { a, _ in a })
         let people = graph.people.values.filter { $0.isNamed && !$0.hasDied }.map { person in
-            LocalcalSnapshot.Person(
+            DaysSnapshot.Person(
                 id: person.id, name: person.name, emails: person.identities(.email).map(\.value), detail: person.from, birthday: person.birthday, circle: person.circle?.title,
                 lastContact: engine.lastContact[person.id]?.date, dueSince: due[person.id],
                 note: notes ? graph.notes[person.id]?.filter { !$0.plain.isEmpty }.max { $0.date < $1.date }?.plain : nil)
         }
-        return LocalcalSnapshot(madeAt: now, people: people.sorted { ($0.name, $0.id) < ($1.name, $1.id) })
+        return DaysSnapshot(madeAt: now, people: people.sorted { ($0.name, $0.id) < ($1.name, $1.id) })
     }
 }
 
-/// The link with which Localcal opens someone here: `com.j23n.people://person?id=person:…`.
+/// The link with which Days opens someone here: `com.j23n.people://person?id=person:…`.
 /// iOS has an app of its own for `people:`.
-public enum LocalcalLink {
+public enum DaysLink {
     public static func person(_ url: URL) -> EntityID? {
         guard url.scheme?.lowercased() == "com.j23n.people", let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.host == "person",
               let id = parts.queryItems?.first(where: { $0.name == "id" })?.value.map(EntityID.init(rawValue:)), id.kind == .person, !id.name.isEmpty else { return nil }
@@ -68,9 +68,9 @@ public enum LocalcalLink {
     }
 }
 
-/// The file for Localcal, in an App Group that both apps are in. Its key is in
+/// The file for Days, in an App Group that both apps are in. Its key is in
 /// a Keychain access group that both are in.
-public enum LocalcalShare {
+public enum DaysShare {
     /// Whether this build is in those groups.
     public static var isAvailable: Bool { place != nil }
 
@@ -83,12 +83,12 @@ public enum LocalcalShare {
     private static let place: (file: URL, keychain: String)? = {
         func setting(_ name: String) -> String? { (Bundle.main.object(forInfoDictionaryKey: name) as? String).flatMap { $0.isEmpty ? nil : $0 } }
         // Without a team, the access group starts with the dot after it.
-        guard let group = setting("PeopleLocalcalGroup"), let keychain = setting("PeopleLocalcalKeychain"), !keychain.hasPrefix("."),
+        guard let group = setting("PeopleDaysGroup"), let keychain = setting("PeopleDaysKeychain"), !keychain.hasPrefix("."),
               let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        return (folder.appending(path: "Shared", directoryHint: .isDirectory).appending(path: LocalcalSnapshot.fileName), keychain)
+        return (folder.appending(path: "Shared", directoryHint: .isDirectory).appending(path: DaysSnapshot.fileName), keychain)
     }()
 
-    public static func write(_ snapshot: LocalcalSnapshot) throws {
+    public static func write(_ snapshot: DaysSnapshot) throws {
         guard let (place, keychain) = place else { return }
         var file = place
         let sealed = try snapshot.sealed(with: key(in: keychain))
@@ -113,7 +113,7 @@ public enum LocalcalShare {
     /// The key, or a new one the first time.
     private static func key(in group: String) throws -> Data {
         let item: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: "localcal", kSecAttrAccount: "key", kSecAttrAccessGroup: group, kSecUseDataProtectionKeychain: true,
+            kSecClass: kSecClassGenericPassword, kSecAttrService: "days", kSecAttrAccount: "key", kSecAttrAccessGroup: group, kSecUseDataProtectionKeychain: true,
         ]
         var found: CFTypeRef?
         let status = SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)

@@ -41,7 +41,7 @@ struct SettingsPage: View {
                 #endif
                 ContactsSection { place = .missing }
                 PhotosSection()
-                if model.canShareWithLocalcal { LocalcalSection() }
+                if model.canShareWithDays { DaysSection() }
                 #if os(iOS)
                 NotificationsSection()
                 #endif
@@ -129,20 +129,20 @@ private struct PhotosSection: View {
     }
 }
 
-private struct LocalcalSection: View {
+private struct DaysSection: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
-        SectionTitle("Localcal")
+        SectionTitle("Days")
         Card {
-            row("Share people with Localcal", "Names, emails, birthdays, circles and who is due", $model.sharesWithLocalcal)
-            if model.sharesWithLocalcal {
+            row("Share people with Days", "So your calendar shows who your guests are", $model.sharesWithDays)
+            if model.sharesWithDays {
                 Divider().padding(.horizontal, 16)
-                row("Include notes", "The latest one about each person", $model.sharesNotesWithLocalcal)
+                row("Include notes", "The latest one about each person", $model.sharesNotesWithDays)
             }
         }
-        Text(model.localcalProblem ?? "Your calendar app can then show who your guests are. It’s encrypted, and only Localcal on this \(AppModel.device) can read it.")
+        Text(model.daysProblem ?? "Days gets names, emails, birthdays, circles, a group or company, when you were last in touch and who is due. It’s encrypted, and only Days on this \(AppModel.device) can read it.")
             .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
     }
 
