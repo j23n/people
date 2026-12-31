@@ -92,7 +92,7 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var conflicts: [String: [FieldVersion]]
 
     public var photo: Photo? { photos.first }
-    /// The one to put on a contact that has none. Pellicola's stay in the app.
+    /// The one to put on a contact that has none. Pellicola's never go there.
     public var ownPhoto: Photo? { photos.first { $0.source != .contacts && !$0.source.isFromPellicola } }
     public var hasDied: Bool { deathday != nil }
     public var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }

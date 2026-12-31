@@ -808,8 +808,8 @@ final class AppModel {
     /// Why Days doesn't have the latest, or still has what it shouldn't.
     private(set) var daysProblem: String?
 
-    /// Writes the file for Days, or removes it. One at a time and in order,
-    /// so the file is never older than the settings. It also runs at every
+    /// Writes the files for Days, or removes them. One at a time and in order,
+    /// so they are never older than the settings. It also runs at every
     /// launch, because the app can stop before a file is gone.
     private func shareWithDays() {
         guard !isDemo, DaysShare.isAvailable else { return }
@@ -819,7 +819,7 @@ final class AppModel {
             let store = store, now = now, isOn = sharesWithDays, notes = sharesNotesWithDays
             do {
                 try await Task.detached {
-                    if isOn { try DaysShare.write(store.daysSnapshot(now: now, notes: notes)) } else { try DaysShare.remove() }
+                    if isOn { try DaysShare.write(store.daysSnapshot(now: now, notes: notes), photos: store.daysPhotos(), reading: store.photos.data) } else { try DaysShare.remove() }
                 }.value
                 daysProblem = nil
             } catch {

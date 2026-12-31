@@ -21,7 +21,7 @@ public struct PellicolaNames: Codable, Sendable, Equatable {
         public var contactNames: [String]
     }
 
-    func sealed(with key: Data) throws -> Data { try SealedFile.seal(self, as: Self.fileName, with: key) }
+    func sealed(with key: Data) throws -> Data { try SealedFile.seal(json: self, as: Self.fileName, with: key) }
 }
 
 /// Whom Pellicola has photos of.
