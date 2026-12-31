@@ -159,8 +159,8 @@ struct DaysEventsTests {
 
     @Test func whatCantBeReadChangesNothing() throws {
         #expect(throws: DaysEvents.Newer.self) { try file(version: 2) }
-        #expect(throws: (any Error).self) { try read(#"{"events":[],"from":"2022-12-19","madeAt":"2026-12-22T09:00:00Z","to":"2027-02-20","version":1}"#, name: "people-1.sealed") }
-        #expect(throws: (any Error).self) { try file(event("a", on: "2026-12-41")) }
+        #expect(throws: DaysEvents.Damaged.self) { try read(#"{"events":[],"from":"2022-12-19","madeAt":"2026-12-22T09:00:00Z","to":"2027-02-20","version":1}"#, name: "people-1.sealed") }
+        #expect(throws: DaysEvents.Damaged.self) { try file(event("a", on: "2026-12-41")) }
     }
 
     @Test func linksToTheEvent() throws {

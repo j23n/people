@@ -20,6 +20,12 @@ public struct DaysEvents: Decodable, Sendable, Equatable {
         public var description: String { "This version of People can’t read them. Update People." }
     }
 
+    /// The file was damaged, or sealed with another key. Turning sharing off and on
+    /// makes a new one.
+    public struct Damaged: Error, CustomStringConvertible {
+        public var description: String { "Their file is damaged. Turn sharing off and on again in Days’ settings." }
+    }
+
     /// A day such as `2026-12-22`, which is the same one in every time zone.
     struct Day: Decodable, Sendable, Equatable {
         var text: String
@@ -71,11 +77,13 @@ public struct DaysEvents: Decodable, Sendable, Equatable {
     /// Opens the file that Days sealed.
     init(sealed: Data, key: Data) throws {
         struct Version: Decodable { var version: Int }
-        let json = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: SymmetricKey(data: key), authenticating: Data(Self.fileName.utf8))
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard try decoder.decode(Version.self, from: json).version == Self.version else { throw Newer() }
-        self = try decoder.decode(Self.self, from: json)
+        do {
+            let json = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: SymmetricKey(data: key), authenticating: Data(Self.fileName.utf8))
+            guard try decoder.decode(Version.self, from: json).version == Self.version else { throw Newer() }
+            self = try decoder.decode(Self.self, from: json)
+        } catch let error as Newer { throw error } catch { throw Damaged() }
     }
 }
 
