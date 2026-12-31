@@ -12,7 +12,7 @@ People keeps what the screens show in its own encrypted database (`PeopleStore`)
 2. `handOver()` has SyncKit make the edits in its documents. That works offline, and also before sync is on.
 3. `sync()` sends them, and fetches what other devices did.
 4. What came is written to the store, with edits that SyncKit doesn't have yet on top.
-5. `transfer()` sends and fetches the imported history and the photos. It can take long the first time, and edits go on syncing meanwhile.
+5. `transfer()` sends and fetches the imported history and all photos. It can take long the first time, and edits go on syncing meanwhile.
 
 The app can stop after any step. A batch of edits stays the same until SyncKit has it, and making it twice changes nothing.
 
@@ -34,6 +34,7 @@ A predictable name lets two devices that make the same link while offline end up
 - **A note about several people** has one of them in `person`, and a field `also.<person>` for each of the others: true if they were there too, false if the note only mentions them. If it counts as contact (`channel`), that is with the first one and those who were there. Versions from before this show it with the first one only.
 - **`text`** of a note is Markdown, as it was typed. Versions from before that show the marks.
 - **`deathday`** on a person is written like `birthday`: `2023-12-24`, or `--12-24` without the year. Someone who has one keeps `intervalDays` and `circle`, but the app doesn't go by the days any more. Versions from before this ignore it and go on reminding. `birthdayLeadDays` counts for both days.
+- **`blob.photo`** on a person is the photo that someone chose in the app, as a blob of SyncKit's (below, under Photos). Versions from before this ignore it.
 - **`goodToKnow`** on a person is text that merges word by word, like a note.
 - **A dismissal** of something that a note says is coming up has the name `news:<note>:<day>`, so it comes back once the note names another day. Versions from before this ignore it.
 - **A reminder to talk again** has `talk` as its `source`. Being in touch settles it. When someone says what it is about, the source goes and it stays until it's done.
@@ -105,7 +106,9 @@ An app from Xcode and one from TestFlight or the App Store don't see each other'
 
 The Mac that imports also writes the photos, each as an entity of its own. A photo never changes. When someone has a new one, the Mac writes that and deletes the old one. It belongs to an account, or to a person if it came from Contacts, and links say who has that account. So unlinking an account moves its photo without changing it.
 
-What the app puts on a contact is noted on the person: a photo by its look and its account, a LinkedIn profile by its name. When Contacts is read again, the app knows its own photo by that and doesn't take it for the person's own.
+A photo that someone chose in the app is part of the person instead, because any device can choose one. SyncKit attaches it as `blob.photo` and deletes the one it replaces. It shows before any other, and no import changes it. The store shows it at once and keeps it in a queue of its own, which `handOver()` passes to SyncKit after the edits. If two devices choose one at the same time, both stay until the person picks one on the person's page.
+
+What the app puts on a contact is noted on the person: a photo by its look and its account, or the person if it was chosen here, and a LinkedIn profile by its name. When Contacts is read again, the app knows its own photo by that and doesn't take it for the person's own.
 
 ## Edits that Contacts lacks
 

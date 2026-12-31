@@ -28,6 +28,8 @@ struct PersonPage: View {
                 // For Scripts/screenshots.sh.
                 .onAppear {
                     if UserDefaults.standard.bool(forKey: "remind") { sheet = .remind }
+                    if UserDefaults.standard.string(forKey: "photo") == "frame", let picture = DemoData.picture() { sheet = .framePhoto(picture) }
+                    if UserDefaults.standard.string(forKey: "photo") == "chosen", let image = DemoData.picture()?.image, let photo = PhotoImage.prepare(image, in: CGRect(x: 60, y: 20, width: 280, height: 280)) { model.setPhoto(photo, of: person) }
                     guard UserDefaults.standard.bool(forKey: "answer") else { return }
                     for item in model.matches { if case let .knownName(identity, _, match) = item, match.id == id { model.link(identity, to: match, answering: item) } }
                 }
@@ -147,7 +149,7 @@ struct PersonPanel: View {
     @ViewBuilder private func header(_ person: Person) -> some View {
         let hue = Theme.hue(person.id)
         HStack(spacing: Theme.fit(14, iPad: 14, mac: 12)) {
-            RingAvatar(person, in: model, size: Theme.fit(76, iPad: 68, mac: 60))
+            FaceButton(person: person, size: Theme.fit(76, iPad: 68, mac: 60), sheet: $sheet)
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.name).font(.system(size: Theme.fit(21, iPad: 20, mac: 17), weight: .bold)).tracking(-0.2).foregroundStyle(Theme.ink).lineLimit(2).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
                 Text(person.deathday.map(model.phrases.died) ?? person.about ?? model.phrases.inTouch(model.summary(person.id)?.lastContact)).font(.system(size: Theme.small)).foregroundStyle(Theme.muted).lineLimit(2)
@@ -230,7 +232,7 @@ private struct PersonHeader: View {
 
     private var who: some View {
         HStack(spacing: Theme.fit(14, iPad: 16, mac: 16)) {
-            RingAvatar(person, in: model, size: Theme.fit(98, iPad: 88, mac: 80), track: Theme.raised)
+            FaceButton(person: person, size: Theme.fit(98, iPad: 88, mac: 80), track: Theme.raised, sheet: $sheet)
             VStack(alignment: .leading, spacing: 3) {
                 Text(person.name).font(.system(size: Theme.fit(27, iPad: 25, mac: 23), weight: .bold)).tracking(-0.3).lineLimit(3).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                 if let about = person.about { Text(about).font(.system(size: Theme.text)).lineLimit(2) }
@@ -297,6 +299,7 @@ private struct PersonMenu: View {
             Button("Write a note", systemImage: "pencil") { model.write(about: person.id) }
             Button("Remind me…", systemImage: "bell") { sheet = .remind }
             Button("Edit details", systemImage: "person.text.rectangle") { sheet = .details }
+            if model.usesPhotos { Menu(person.photo == nil ? "Add photo" : "Change photo", systemImage: "person.crop.circle") { PhotoButtons(person: person, sheet: $sheet) } }
             Button("Merge with…", systemImage: "arrow.triangle.merge") { sheet = .merge }
             ForEach(person.members.filter { $0 != person.id }, id: \.self) { member in
                 Button("Undo merge", systemImage: "arrow.uturn.backward") { model.perform { try model.store.separate(member) } }

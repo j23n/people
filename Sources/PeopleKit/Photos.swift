@@ -4,11 +4,12 @@ import Foundation
 /// Someone's picture, without its content. It belongs to the account it came
 /// from, so it goes to whoever has that account, and leaves them with it.
 public struct Photo: Hashable, Sendable, Identifiable {
-    /// Where it came from. The first that has one is shown.
-    public enum Source: String, Sendable, CaseIterable { case contacts, signal, linkedin }
+    /// Where it came from. The first that has one is shown. `picked` is one that
+    /// was chosen in this app (`PickedPhotos.swift`).
+    public enum Source: String, Sendable, CaseIterable { case picked, contacts, signal, linkedin }
 
     public let source: Source
-    /// The account it is of. For Contacts, the person.
+    /// The account it is of. For one from Contacts or picked here, the person.
     public let identity: Identity
     /// Changes with the picture.
     public let version: String
@@ -43,7 +44,9 @@ public struct SavedPhoto: Hashable, Sendable {
     var text: String { "\(look) \(identity.key)" }
 
     /// The photo as it is on the contact. It may no longer be here.
-    var photo: Photo { Photo(source: identity.kind == .linkedin ? .linkedin : .signal, identity: identity, version: "", look: look) }
+    var photo: Photo { Photo(source: isPicked ? .picked : identity.kind == .linkedin ? .linkedin : .signal, identity: identity, version: "", look: look) }
+    /// Whether it was picked here, and so is of a person and not of an account.
+    var isPicked: Bool { identity.kind == nil }
 }
 
 /// A picture made ready to keep: square, small and in a common format.
@@ -81,12 +84,16 @@ public final class PhotoStore: Sendable {
             entity TEXT UNIQUE, reference TEXT);
         CREATE TABLE IF NOT EXISTS photos_dropped(entity TEXT PRIMARY KEY) WITHOUT ROWID;
         """)
+        try createPicked()
     }
 
     // MARK: Reading
 
     public func all() throws -> [Photo] { try db.query("SELECT source, identity, version, look FROM photos ORDER BY id", [], Self.photo).compactMap { $0 } }
-    public func data(_ photo: Photo) throws -> Data? { try db.query("SELECT data FROM photos WHERE id = ?", [.text(photo.id)]) { $0.data(0) }.first }
+    public func data(_ photo: Photo) throws -> Data? {
+        if photo.source == .picked { return try pickedData(photo.version) }
+        return try db.query("SELECT data FROM photos WHERE id = ?", [.text(photo.id)]) { $0.data(0) }.first
+    }
 
     /// Nil for a source that a later version added.
     private static func photo(_ row: Row) -> Photo? {
@@ -196,7 +203,7 @@ public final class PhotoStore: Sendable {
         }
     }
 
-    func deleteAll() throws { try db.transaction { try db.executeScript("DELETE FROM photos; DELETE FROM photos_dropped;") } }
+    func deleteAll() throws { try db.transaction { try db.executeScript("DELETE FROM photos; DELETE FROM photos_dropped; DELETE FROM picked_photos;") } }
 
     /// Has all of them written again, for when SyncKit's copy is gone.
     func forgetEntities() throws { try db.transaction { try db.executeScript("UPDATE photos SET entity = NULL, reference = NULL; DELETE FROM photos_dropped;") } }

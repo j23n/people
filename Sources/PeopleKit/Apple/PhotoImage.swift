@@ -21,9 +21,14 @@ public enum PhotoImage {
     static func prepare(_ data: Data) -> PreparedPhoto? {
         // Twice the size, so that the middle of a wide one is still sharp.
         guard let image = read(data, side: side * 2) else { return nil }
-        let length = min(image.width, image.height)
-        guard length > 0, let square = image.cropping(to: CGRect(x: (image.width - length) / 2, y: (image.height - length) / 2, width: length, height: length)),
-              let drawn = draw(square, min(length, side)), let look = look(drawn) else { return nil }
+        return prepare(image, in: PhotoFrame(CGSize(width: image.width, height: image.height)).square)
+    }
+
+    /// The part of a picture that is in `square`, counted from its top left.
+    public static func prepare(_ image: CGImage, in square: CGRect) -> PreparedPhoto? {
+        guard let part = image.cropping(to: square.integral) else { return nil }
+        let length = min(part.width, part.height)
+        guard length > 0, let drawn = draw(part, min(length, side)), let look = look(drawn) else { return nil }
         let result = NSMutableData()
         guard let target = CGImageDestinationCreateWithData(result, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(target, drawn, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)

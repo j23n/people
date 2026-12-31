@@ -4,7 +4,7 @@ import Foundation
 public enum Export {
     public static func vCards(from store: PeopleStore) throws -> String {
         let graph = try store.graph()
-        return graph.people.values.sorted { ($0.name, $0.id) < ($1.name, $1.id) }.map { person in
+        return try graph.people.values.sorted { ($0.name, $0.id) < ($1.name, $1.id) }.map { person in
             var lines = ["BEGIN:VCARD", "VERSION:3.0", "FN:\(escape(person.name))"]
             let words = person.name.split(separator: " ")
             lines.append("N:\(escape(words.dropFirst().joined(separator: " ")));\(escape(words.first.map(String.init) ?? ""));;;")
@@ -25,6 +25,8 @@ public enum Export {
                 lines += ["item1.X-ABDATE\(day.year == nil ? ";X-APPLE-OMIT-YEAR=\(noYear)" : ""):\(date)", "item1.X-ABLabel:\(ImportedContact.deathLabel)"]
             }
             if let address = person.address { lines.append("ADR:;;\(escape(address));;;;") }
+            // One that was chosen here is nowhere else.
+            if let photo = person.photo, photo.source == .picked, let data = try store.photos.data(photo) { lines.append("PHOTO;ENCODING=b;TYPE=JPEG:\(data.base64EncodedString())") }
             if !person.tags.isEmpty { lines.append("CATEGORIES:\(person.tags.map(escape).joined(separator: ","))") }
             let notes = [person.goodToKnow].compactMap { $0 } + (graph.notes[person.id] ?? []).sorted { $0.date < $1.date }.map(\.text)
             if !notes.isEmpty { lines.append("NOTE:\(escape(notes.joined(separator: "\n")))") }

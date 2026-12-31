@@ -44,6 +44,7 @@ struct PersonDetails: View {
                 if let other = model.graph.person(relationship.other) { FactRow(label: relationship.type.capitalized, value: other.name) }
             }
             ForEach([Field.name, Field.organisation, Field.jobTitle].filter { person.conflicts[$0] != nil }, id: \.self) { conflict(name($0), $0) }
+            if person.conflicts[Field.photo] != nil { PhotoConflict(person: person) }
         }
         .sheet(isPresented: .init(get: { moving != nil }, set: { if !$0 { moving = nil } })) {
             PersonPicker(title: "Whose is it?", excluding: person.id) { other in

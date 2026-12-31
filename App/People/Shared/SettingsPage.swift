@@ -125,7 +125,7 @@ private struct PhotosSection: View {
         SectionTitle("Photos")
         Card {
             Toggle(isOn: .init(get: { model.usesPhotos }, set: { model.usesPhotos = $0 })) {
-                TwoLines(title: "Use photos", detail: "From Contacts, Signal and LinkedIn").frame(maxWidth: .infinity, alignment: .leading)
+                TwoLines(title: "Use photos", detail: "Yours, and those from Contacts, Signal and LinkedIn").frame(maxWidth: .infinity, alignment: .leading)
             }
             .tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
             #if os(macOS)

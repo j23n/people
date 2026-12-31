@@ -121,7 +121,10 @@ public final class PeopleStore: Sendable {
     /// Has everything handed over to SyncKit again, whose copy is gone.
     func prepareNewCopy() throws {
         try change {
+            // Before the records lose what SyncKit called them.
+            try photos.pickAgain(entities.records(.person))
             try entities.makeAllAgain()
+            try dropUnusedPhotos()
             try history.forgetPacks()
             try photos.forgetEntities()
             try setSetting("sync.codeChanged", to: nil as Date?)
@@ -177,7 +180,8 @@ public final class PeopleStore: Sendable {
     public func graph() throws -> PeopleGraph {
         let (known, generation) = cache.lock.withLock { (cache.graph, cache.generation) }
         if let known { return known }
-        let graph = try PeopleGraph(records: entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach, .event), names: history.names(), photos: usesPhotos ? photos.all() : [])
+        let records = try entities.records(.person, .link, .note, .reminder, .relationship, .dismissal, .distinct, .exclusion, .outreach, .event)
+        let graph = try PeopleGraph(records: records, names: history.names(), photos: usesPhotos ? photos.picked(of: records) + photos.all() : [], picked: photos.waitingPeople())
         // A change may have landed while this was being built.
         cache.lock.withLock { if cache.generation == generation { cache.graph = graph } }
         return graph
@@ -475,6 +479,7 @@ public final class PeopleStore: Sendable {
     public func use(_ version: FieldVersion, for field: String, of person: EntityID) throws {
         try change {
             for member in try graph().person(person)?.members ?? [person] where try entities.record(member)?.conflicts[field] != nil {
+                if field == Field.photo { try photos.unpick(member) }
                 try entities.edit(member) { draft in draft.set(field, to: version.value) }
             }
         }

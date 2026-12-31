@@ -83,6 +83,9 @@ public struct Person: Identifiable, Sendable, Hashable {
     public var savedPhoto: SavedPhoto?
     /// The LinkedIn profile that the app put on their contact.
     public var savedProfile: Identity?
+    /// Whether a picture was chosen for them in this app. It may not be on this
+    /// device yet.
+    public var hasPickedPhoto = false
     /// The pictures there are of them, with the one to show first.
     public var photos: [Photo] = []
     /// Fields that two devices changed at the same time, by field name.
@@ -90,7 +93,7 @@ public struct Person: Identifiable, Sendable, Hashable {
 
     public var photo: Photo? { photos.first }
     /// The one to put on a contact that has none.
-    public var accountPhoto: Photo? { photos.first { $0.source != .contacts } }
+    public var ownPhoto: Photo? { photos.first { $0.source != .contacts } }
     public var hasDied: Bool { deathday != nil }
     public var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
 
@@ -201,7 +204,8 @@ public struct PeopleGraph: Sendable {
     public init() {}
 
     /// `names` are what sources call the identities nobody has named here.
-    public init(records: [EntityRecord], names: [Identity: String] = [:], photos: [Photo] = []) {
+    /// `picked` are the people whose chosen picture SyncKit doesn't have yet.
+    public init(records: [EntityRecord], names: [Identity: String] = [:], photos: [Photo] = [], picked: Set<EntityID> = []) {
         self.names = names
         self.photos = Dictionary(grouping: photos, by: \.identity)
         let byKind = Dictionary(grouping: records, by: { $0.id.kind })
@@ -226,6 +230,7 @@ public struct PeopleGraph: Sendable {
             var person = Self.person(id, members: members, identities: identities[id] ?? [], inContacts: inContacts)
             let found = person.members.map(Identity.init(person:)) + person.identities
             person.photos = Photo.Source.allCases.flatMap { source in found.compactMap { self.photos[$0]?.first { $0.source == source } } }
+            person.hasPickedPhoto = members.contains { $0[string: Field.photo] != nil || picked.contains($0.id) }
             person.replaced = Self.replaced(person.identities, by: replacedBy)
             person.contactEdits += person.identities.compactMap { old in person.replaced[old].map { .identity(old, to: $0) } }
             people[id] = person

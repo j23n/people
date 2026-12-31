@@ -86,7 +86,8 @@ public final class EntityStore: Sendable {
     private func makeAgain(_ records: [EntityRecord]) throws {
         for record in records {
             try edit(record.id) { draft in
-                for (key, value) in record.fields.sorted(by: { $0.key < $1.key }) where key != Field.keptAfter && !key.hasPrefix("acknowledged.") {
+                // What SyncKit called a picture means nothing to a new copy (``PhotoStore/pickAgain(_:)``).
+                for (key, value) in record.fields.sorted(by: { $0.key < $1.key }) where key != Field.keptAfter && !key.hasPrefix("acknowledged.") && !key.hasPrefix(Field.blob) {
                     if Field.mergesWords.contains(key), let text = value.string { draft.setText(key, text) } else { draft.set(key, to: value) }
                 }
             }
@@ -145,6 +146,13 @@ public final class EntityStore: Sendable {
             // the value it shows.
             guard record.fields[key] != value || record.conflicts[key] != nil else { return }
             steps.append(.set(key, value))
+            record.apply(steps[steps.count - 1])
+        }
+
+        /// Takes a field out, also when it isn't here: SyncKit may be setting
+        /// it right now.
+        func remove(_ key: String) {
+            steps.append(.set(key, nil))
             record.apply(steps[steps.count - 1])
         }
 

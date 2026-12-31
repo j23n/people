@@ -95,8 +95,8 @@ public struct ContactChange: Identifiable, Sendable, Equatable {
     }
 }
 
-/// What the app put on someone's contact from an account that turned out not to
-/// be theirs.
+/// What the app put on someone's contact and no longer belongs there: it is from
+/// an account that turned out not to be theirs, or a photo that was removed here.
 public struct ContactLeftover: Sendable, Equatable {
     public let person: EntityID
     /// The contacts it may be on.
@@ -127,13 +127,14 @@ public struct AddressBook: Sendable {
         }
     }
 
-    /// What is still on contacts from accounts that people no longer have.
+    /// What is still on contacts from accounts that people no longer have, and
+    /// of photos that were removed here.
     public func leftovers(for graph: PeopleGraph) -> [EntityID: ContactLeftover] { graph.people.compactMapValues(leftover) }
 
     private func leftover(of person: Person) -> ContactLeftover? {
         let profile = person.savedProfile.flatMap { person.identities.contains($0) ? nil : $0 }
         // Someone who has a photo of their own in Contacts got it since.
-        let photo = person.photos.contains { $0.source == .contacts } ? nil : person.savedPhoto.flatMap { person.identities.contains($0.identity) ? nil : $0.photo }
+        let photo = person.photos.contains { $0.source == .contacts } ? nil : person.savedPhoto.flatMap { ($0.isPicked ? person.hasPickedPhoto : person.identities.contains($0.identity)) ? nil : $0.photo }
         guard profile != nil || photo != nil else { return nil }
         let names = Set((person.contactNames + [person.name]).map(Matching.key))
         let found = names.flatMap { byName[$0] ?? [] } + (person.identities + [profile].compactMap { $0 }).flatMap { byIdentity[$0] ?? [] }.filter { names.contains(Matching.key(entries[$0].name)) }
@@ -183,7 +184,7 @@ public struct AddressBook: Sendable {
         let kept = person.current.filter(isWanted)
         var details = ContactDetails(
             identities: kept.filter { [.phone, .email].contains($0.kind) } + kept.filter { $0.kind == .linkedin }.prefix(1),
-            birthday: person.birthday, deathday: person.deathday, address: person.address, photo: person.hasContactPhoto ? nil : person.accountPhoto,
+            birthday: person.birthday, deathday: person.deathday, address: person.address, photo: person.hasContactPhoto && again.photo == nil ? nil : person.ownPhoto,
             edits: person.contactEdits.filter { if case let .identity(_, new?) = $0 { isWanted(new) } else { true } }
         )
         func change(_ details: ContactDetails, _ target: ContactChange.Target) -> ContactChange? {
