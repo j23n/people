@@ -141,9 +141,20 @@ private struct DaysSection: View {
                 Divider().padding(.horizontal, 16)
                 row("Include notes", "The latest one about each person", $model.sharesNotesWithDays)
             }
+            Divider().padding(.horizontal, 16)
+            TwoLines(title: "Events from Days", detail: events).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
         }
         Text(model.daysProblem ?? "Days gets names, emails, birthdays, circles, a group or company, when you were last in touch and who is due. It’s encrypted, and only Days on this \(AppModel.device) can read it.")
             .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
+    }
+
+    private var events: String {
+        if let problem = model.daysEventsProblem { return problem }
+        return switch model.daysEvents {
+        case nil: "Off. Turn them on in Days’ settings, under People"
+        case 1: "1 event"
+        case let count?: "\(count.formatted()) events"
+        }
     }
 
     private func row(_ title: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
