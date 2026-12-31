@@ -616,7 +616,7 @@ final class AppModel {
     func setPhoto(_ photo: PreparedPhoto, of person: Person) {
         perform {
             try store.setPhoto(photo, of: person.id)
-            forgetPhotoOffers(for: person)
+            forgetPhotoCards(for: person) { $0.contact?.isSaved != true }
             guard let chosen = try store.graph().person(person.id)?.photo else { return }
             decide(nil, person.name, adding: Addition(person: person.id, details: ContactDetails(photo: chosen))) {}
         }
@@ -625,15 +625,16 @@ final class AppModel {
     func removePhoto(of person: Person) {
         perform {
             try store.removePhoto(of: person.id)
-            forgetPhotoOffers(for: person)
+            // A new card asks about one that is in Contacts.
+            forgetPhotoCards(for: person) { _ in true }
         }
     }
 
-    /// Nobody needs an answer about the photo before.
-    private func forgetPhotoOffers(for person: Person) {
+    /// Takes away cards about a photo that isn't shown any more.
+    private func forgetPhotoCards(for person: Person, where isOver: (Decision) -> Bool) {
         decisions.removeAll { decision in
             guard let addition = decision.addition, person.members.contains(addition.person), addition.details.photo?.source == .picked else { return false }
-            return decision.contact?.isSaved != true
+            return isOver(decision)
         }
     }
 
