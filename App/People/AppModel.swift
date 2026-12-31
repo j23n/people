@@ -433,9 +433,10 @@ final class AppModel {
         return await Task.detached { (try? store.log(kind, now: now, limit: limit)) ?? Timeline() }.value
     }
 
-    func event(_ id: String) async -> Event? {
+    /// Nil once it's gone.
+    func event(_ id: String) async throws -> Event? {
         let store = store, now = now
-        return await Task.detached { try? store.event(id, now: now) }.value
+        return try await Task.detached { try store.event(id, now: now) }.value
     }
 
     func messages(in conversation: Conversation, matching query: String) async -> [ConversationMessage] {
