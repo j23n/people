@@ -15,11 +15,13 @@
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>$(PEOPLE_DAYS_GROUP)</string>
+		<string>$(PEOPLE_PELLICOLA_GROUP)</string>
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(PEOPLE_BUNDLE_ID)</string>
 		<string>$(PEOPLE_DAYS_KEYCHAIN)</string>
+		<string>$(PEOPLE_PELLICOLA_KEYCHAIN)</string>
 	</array>
 </dict>
 </plist>

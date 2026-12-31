@@ -66,6 +66,12 @@ The other way around, People can know about the events in Days: you see them her
 
 Both apps have to be signed by the same team, and People needs a build with iCloud.
 
+### Sharing with Pellicola
+
+[Pellicola](https://github.com/j23n/localgallery), a photo library, can offer the people here when you name a face. Turn on "Share people with Pellicola" in Settings on each device, and People in Pellicola's settings. Pellicola gets only names, also those in Contacts. Once you say there who someone is, their page here has a row with the number of their photos, which opens them in Pellicola.
+
+As with Days, the file is encrypted, goes when you turn sharing off, and needs builds signed by the same team. Neither app can read the other's file. [docs/pellicola.md](docs/pellicola.md) describes both files.
+
 ## Build it
 
 You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). In a clone of this repository, the first time and after every pull:

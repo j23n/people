@@ -157,10 +157,12 @@ private struct EventFacts: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.phrases.when(event) + (event.recurrence.flatMap { $0 == .other ? nil : ", \(model.phrases.every($0, from: event.date))" } ?? ""))
                 if let place = event.place { Text(place).lineLimit(2) }
-                if !event.unknown.isEmpty { Text("Invited: \(unknown)").lineLimit(3) }
+                if !event.unknown.isEmpty { Text("\(label): \(unknown)").lineLimit(3) }
             }.font(.system(size: Theme.text)).foregroundStyle(Theme.muted)
         }
     }
+
+    private var label: String { !event.isFromDays ? "Invited" : event.unknown.count == 1 ? "Guest" : "Guests" }
 
     private var unknown: String {
         let names = event.unknown.map { model.graph.givenName(of: $0) ?? model.graph.name(of: $0) }
@@ -179,6 +181,8 @@ struct EventSheet: View {
     @State private var event: Event?
     @State private var guests: [Guest] = []
     @State private var everyTime = true
+    /// How many were added in the field.
+    @State private var added = 0
     @FocusState private var isNaming: Bool
 
     /// The part to keep in sight while someone types in it.
@@ -211,10 +215,25 @@ struct EventSheet: View {
         #else
         .formSheet(.medium)
         #endif
-        .task {
-            guard event == nil, let found = await model.event(id) else { return }
-            (event, guests, everyTime) = (found, found.people.map(Guest.known), found.recurrence != nil && !found.isException)
+        .task(id: model.revision) { await load() }
+    }
+
+    /// Follows the calendar while the sheet is open, and closes it when the event
+    /// is gone. The guests that were added or removed here stay that way.
+    private func load() async {
+        let read: Event?
+        // What couldn't be read isn't gone.
+        do { read = try await model.event(id) } catch { return }
+        guard !Task.isCancelled else { return }
+        guard let found = read else {
+            if event != nil { dismiss() }
+            return
         }
+        if let event {
+            guests.removeAll { if case let .known(id) = $0 { event.people.contains(id) && !found.people.contains(id) } else { false } }
+            guests += found.people.filter { !event.people.contains($0) && !known.contains($0) }.map(Guest.known)
+        } else { (guests, everyTime) = (found.people.map(Guest.known), found.recurrence != nil && !found.isException) }
+        event = found
     }
 
     @ViewBuilder private func content(_ event: Event) -> some View {
@@ -231,8 +250,9 @@ struct EventSheet: View {
                     ForEach(suggestions, id: \.self) { suggestion($0) }
                 }.padding(.bottom, 10)
             }
-            // A new field for the next name.
-            PersonField(prompt: "Add a name", excluding: Set(known)) { guests.append(.known($0)) } add: { guests.append(.new($0)) }.id(guests)
+            // A new field for the next name, but not when the calendar changes
+            // while someone types.
+            PersonField(prompt: "Add a name", excluding: Set(known)) { add(.known($0)) } add: { add(.new($0)) }.id(added)
                 .focused($isNaming).id(Self.name)
             if let recurrence = event.recurrence {
                 let title = "Same \(model.phrases.every(recurrence, from: event.date))"
@@ -244,6 +264,11 @@ struct EventSheet: View {
                 .padding(.horizontal, 16).frame(minHeight: 50).onCard(radius: 16).padding(.top, 14)
             }
         }
+    }
+
+    private func add(_ guest: Guest) {
+        guests.append(guest)
+        added += 1
     }
 
     private var known: [EntityID] { guests.compactMap { if case let .known(id) = $0 { id } else { nil } } }
@@ -261,7 +286,7 @@ struct EventSheet: View {
                     Button {
                         dismiss()
                         navigator.open(.person(person.id))
-                    } label: { line(Avatar(person, size: 38), person.name, event.invited.contains(id) ? "Invited" : lastContacted(id)) }.buttonStyle(.plain)
+                    } label: { line(Avatar(person, size: 38), person.name, !event.invited.contains(id) ? lastContacted(id) : event.isFromDays ? "Guest" : "Invited") }.buttonStyle(.plain)
                     remove(guest, person.name)
                 }.padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 5)
             }

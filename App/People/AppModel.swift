@@ -128,6 +128,7 @@ final class AppModel {
 
     private var reloading: Task<Void, Never>?
     private var sharing: Task<Void, Never>?
+    private var sharingWithPellicola: Task<Void, Never>?
     private var loadedAt = Date.distantPast
     private let defaults: UserDefaults
     /// Set once the first launch's screen was answered, or wasn't needed.
@@ -155,6 +156,7 @@ final class AppModel {
         usesLock = defaults.object(forKey: Self.usesLockKey) as? Bool ?? true
         sharesWithDays = defaults.bool(forKey: Self.sharesWithDaysKey)
         sharesNotesWithDays = defaults.bool(forKey: Self.sharesNotesWithDaysKey)
+        sharesWithPellicola = defaults.bool(forKey: Self.sharesWithPellicolaKey)
         usesPhotos = (try? store.usesPhotos) ?? true
     }
 
@@ -288,6 +290,7 @@ final class AppModel {
                 // A new day has other events, birthdays and reminders.
                 if !Calendar.current.isDate(loadedAt, inSameDayAs: now) { reload() }
                 if DaysShare.eventsChangedAt != daysEventsReadAt { await readDaysEvents() }
+                if PellicolaShare.photosChangedAt != pellicolaPhotosReadAt { await readPellicolaPhotos() }
                 #if os(iOS)
                 await readSignals()
                 #endif
@@ -307,6 +310,7 @@ final class AppModel {
         opening = .app
         defaults.set(true, forKey: Self.hasOpened)
         Task { await readDaysEvents() }
+        Task { await readPellicolaPhotos() }
         #if os(macOS)
         Task {
             await Importer.requestAccess()
@@ -353,7 +357,10 @@ final class AppModel {
     func setActive(_ isActive: Bool) {
         guard !isDemo else { return }
         syncModel.setActive(isActive)
-        if isActive { Task { await readDaysEvents() } }
+        if isActive {
+            Task { await readDaysEvents() }
+            Task { await readPellicolaPhotos() }
+        }
     }
     #endif
 
@@ -385,6 +392,7 @@ final class AppModel {
                 loadedAt = now
                 revision += 1
                 shareWithDays()
+                shareWithPellicola()
                 await refreshDevices()
                 await contacts.compare()
                 #if os(iOS)
@@ -463,9 +471,10 @@ final class AppModel {
         return await Task.detached { (try? store.log(kind, now: now, limit: limit)) ?? Timeline() }.value
     }
 
-    func event(_ id: String) async -> Event? {
+    /// Nil once it's gone.
+    func event(_ id: String) async throws -> Event? {
         let store = store, now = now
-        return await Task.detached { try? store.event(id, now: now) }.value
+        return try await Task.detached { try store.event(id, now: now) }.value
     }
 
     func messages(in conversation: Conversation, matching query: String) async -> [ConversationMessage] {
@@ -823,6 +832,86 @@ final class AppModel {
         await task.value
     }
 
+    // MARK: Pellicola
+
+    /// Whether this build can share with Pellicola. The demo only shows how.
+    var canShareWithPellicola: Bool { isDemo || PellicolaShare.isAvailable }
+
+    /// Whether Pellicola gets the names. It's off at first, and turning it off
+    /// takes away what Pellicola got.
+    var sharesWithPellicola = false {
+        didSet {
+            guard sharesWithPellicola != oldValue else { return }
+            if !isDemo {
+                defaults.set(sharesWithPellicola, forKey: Self.sharesWithPellicolaKey)
+                shareWithPellicola()
+            }
+            Task { await readPellicolaPhotos() }
+        }
+    }
+    private static let sharesWithPellicolaKey = "sharesWithPellicola"
+
+    /// Why Pellicola doesn't have the latest, or still has what it shouldn't.
+    private(set) var pellicolaProblem: String?
+
+    /// Writes the file for Pellicola, or removes it, as `shareWithDays` does.
+    private func shareWithPellicola() {
+        guard !isDemo, PellicolaShare.isAvailable else { return }
+        let before = sharingWithPellicola
+        sharingWithPellicola = Task {
+            await before?.value
+            let store = store, now = now, isOn = sharesWithPellicola
+            do {
+                try await Task.detached {
+                    if isOn { try PellicolaShare.write(store.pellicolaNames(now: now)) } else { try PellicolaShare.remove() }
+                }.value
+                pellicolaProblem = nil
+            } catch {
+                pellicolaProblem = isOn ? "Couldn’t update what Pellicola has. \(error)" : "Couldn’t take away what Pellicola has. \(error)"
+            }
+        }
+    }
+
+    /// Whom Pellicola has photos of. Nil while it hasn't said so.
+    private(set) var pellicolaPhotos: PellicolaPhotos?
+    /// Why the photos from Pellicola aren't up to date.
+    private(set) var pellicolaPhotosProblem: String?
+    private var pellicolaPhotosReadAt: Date?
+
+    /// What can't be read changes nothing here.
+    private func readPellicolaPhotos() async {
+        // Pellicola removes its file only when it runs next.
+        guard sharesWithPellicola else {
+            (pellicolaPhotos, pellicolaPhotosProblem, pellicolaPhotosReadAt) = (nil, nil, nil)
+            return
+        }
+        #if DEBUG
+        if isDemo { pellicolaPhotos = DemoData.pellicolaPhotos }
+        #endif
+        guard !isDemo, opening == .app, PellicolaShare.isAvailable else { return }
+        let changedAt = PellicolaShare.photosChangedAt
+        do {
+            let photos = try await Task.detached { try PellicolaShare.photos() }.value
+            // It may have been turned off meanwhile.
+            guard sharesWithPellicola else { return }
+            (pellicolaPhotos, pellicolaPhotosProblem, pellicolaPhotosReadAt) = (photos, nil, changedAt)
+        } catch { pellicolaPhotosProblem = "Couldn’t read the photos from Pellicola. \(error)" }
+    }
+
+    func openPhotos(_ link: URL, with openURL: OpenURLAction) {
+        #if os(macOS)
+        // Without this, macOS shows a message of its own as well.
+        guard NSWorkspace.shared.urlForApplication(toOpen: link) != nil else {
+            problem = "Couldn’t open Pellicola"
+            return
+        }
+        #endif
+        // macOS answers on a background thread.
+        openURL(link) { @Sendable accepted in
+            Task { @MainActor in if !accepted { self.problem = "Couldn’t open Pellicola" } }
+        }
+    }
+
     /// Runs an edit, and shows a message if it fails.
     func perform(_ body: () throws -> Void) {
         do { try body() } catch { problem = "Couldn’t save. \(error)" }
@@ -943,6 +1032,7 @@ final class AppModel {
         default: break
         }
         if UserDefaults.standard.bool(forKey: "placing") { isPlacing = true }
+        if UserDefaults.standard.bool(forKey: "pellicola") { sharesWithPellicola = true }
         // One was called, and another put off.
         let picks = daily.picks
         switch UserDefaults.standard.string(forKey: "settled") {
