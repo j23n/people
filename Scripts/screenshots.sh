@@ -72,6 +72,7 @@ screens=(
   "welcome|-picture welcome"
   "welcome-found|-picture welcome-found"
   "settings|-tab settings"
+  "settings-end|-tab settings -end YES"
   "settings-not-in-contacts|-tab settings -missing YES"
   "settings-acknowledgments|-tab settings -acknowledgments YES"
   "settings-pellicola|-tab settings -pellicola YES -end YES"

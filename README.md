@@ -54,6 +54,8 @@ The app never writes a message for you. It opens the right place with only the r
 
 On the Mac, ⌘, opens Settings in a window of its own, with a tab for the accounts it reads and one for sync. The sidebar says how sync is, and shows Accounts only while it needs you. On the iPhone, the gear on Today opens Settings, and on the iPad it's a tab.
 
+The iPhone and iPad ask for Face ID, Touch ID or the passcode when you open the app, and when you come back after more than a minute. To stop that on a device, turn off "Lock People" in its Settings.
+
 The icons open Messages, Signal, Phone, FaceTime, email or LinkedIn. A phone number doesn't tell whether someone has Signal or FaceTime, so those two appear once you have used them with that person.
 
 ### Sharing with Days

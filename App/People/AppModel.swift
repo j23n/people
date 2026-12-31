@@ -64,8 +64,13 @@ final class AppModel {
     /// On the iPhone, which has no tab for them.
     var showsSettings = false
     /// Whether the iPhone still has to be unlocked.
-    var isLocked = false
-    @ObservationIgnored var unlock: (() async -> Void)?
+    private(set) var isLocked = false
+    /// Whether the iPhone and iPad lock at all. Each device has its own answer.
+    private(set) var usesLock: Bool
+    private static let usesLockKey = "usesLock"
+    /// Whether the system asks for Face ID or the passcode right now, which
+    /// makes the app inactive.
+    private(set) var isAskingOwner = false
     /// The notifications that the iPhone shows.
     private(set) var noticeKinds: Set<Notice.Kind>
     /// Whether the People page has a section for each circle.
@@ -148,6 +153,7 @@ final class AppModel {
         self.isDemo = isDemo
         noticeKinds = Set(Notice.Kind.allCases.filter { defaults.object(forKey: Self.key($0)) as? Bool ?? true })
         groupsByCircle = defaults.bool(forKey: Self.groupsByCircleKey)
+        usesLock = defaults.object(forKey: Self.usesLockKey) as? Bool ?? true
         sharesWithDays = defaults.bool(forKey: Self.sharesWithDaysKey)
         sharesNotesWithDays = defaults.bool(forKey: Self.sharesNotesWithDaysKey)
         sharesWithPellicola = defaults.bool(forKey: Self.sharesWithPellicolaKey)
@@ -321,6 +327,30 @@ final class AppModel {
         if isOn { noticeKinds.insert(kind) } else { noticeKinds.remove(kind) }
         defaults.set(isOn, forKey: Self.key(kind))
         if !isDemo { planReminders() }
+    }
+
+    /// Hides everything until ``unlock()``, unless the lock is off.
+    func lock() { isLocked = usesLock && !isDemo }
+
+    func unlock() async {
+        guard isLocked else { return }
+        if await confirmOwner("Unlock People") { isLocked = false }
+    }
+
+    /// Turns the lock on or off. Only the owner can turn it off, because the
+    /// app stays open for a while after they put the device down.
+    func setUsesLock(_ isOn: Bool) async {
+        guard isOn != usesLock else { return }
+        if !isOn, !isDemo { guard await confirmOwner("Turn off the lock") else { return } }
+        usesLock = isOn
+        defaults.set(isOn, forKey: Self.usesLockKey)
+    }
+
+    private func confirmOwner(_ reason: String) async -> Bool {
+        guard !isAskingOwner else { return false }
+        isAskingOwner = true
+        defer { isAskingOwner = false }
+        return await DeviceOwner.confirm(reason)
     }
 
     /// Syncs while the app is in front.
