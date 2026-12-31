@@ -71,6 +71,12 @@ struct MacRoot: View {
             // Its last member may have left.
             if case let .group(group) = navigator.place, !model.graph.groups.contains(group) { navigator.place = .people }
         }
+        .onChange(of: model.linked, initial: true) { _, person in
+            guard let person else { return }
+            model.linked = nil
+            navigator.event = nil
+            navigator.open(.person(person))
+        }
         #if DEBUG
         .onAppear(perform: showScreen)
         .task { await model.showDemoNote() }

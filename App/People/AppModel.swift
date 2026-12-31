@@ -118,7 +118,11 @@ final class AppModel {
         var channel: Channel
     }
 
+    /// The person that a link from another app names, until a screen opens them.
+    var linked: EntityID?
+
     private var reloading: Task<Void, Never>?
+    private var sharing: Task<Void, Never>?
     private var loadedAt = Date.distantPast
     private let defaults: UserDefaults
     /// Set once the first launch's screen was answered, or wasn't needed.
@@ -143,6 +147,8 @@ final class AppModel {
         self.isDemo = isDemo
         noticeKinds = Set(Notice.Kind.allCases.filter { defaults.object(forKey: Self.key($0)) as? Bool ?? true })
         groupsByCircle = defaults.bool(forKey: Self.groupsByCircleKey)
+        sharesWithLocalcal = defaults.bool(forKey: Self.sharesWithLocalcalKey)
+        sharesNotesWithLocalcal = defaults.bool(forKey: Self.sharesNotesWithLocalcalKey)
         usesPhotos = (try? store.usesPhotos) ?? true
     }
 
@@ -341,6 +347,7 @@ final class AppModel {
                 show(result)
                 loadedAt = now
                 revision += 1
+                shareWithLocalcal()
                 await refreshDevices()
                 await contacts.compare()
                 #if os(iOS)
@@ -695,6 +702,55 @@ final class AppModel {
             perform { try store.setUsesPhotos(isOn) }
             // Nothing was read while they were off.
             if isOn { Task { await importNow() } }
+        }
+    }
+
+    // MARK: Localcal
+
+    /// Whether this build can share with Localcal. The demo only shows how.
+    var canShareWithLocalcal: Bool { isDemo || LocalcalShare.isAvailable }
+
+    /// Whether Localcal gets the people. It's off at first, and turning it off
+    /// takes away what Localcal got.
+    var sharesWithLocalcal = false {
+        didSet {
+            guard sharesWithLocalcal != oldValue, !isDemo else { return }
+            defaults.set(sharesWithLocalcal, forKey: Self.sharesWithLocalcalKey)
+            shareWithLocalcal()
+        }
+    }
+    private static let sharesWithLocalcalKey = "sharesWithLocalcal"
+
+    /// Whether it also gets the latest note about each of them.
+    var sharesNotesWithLocalcal = false {
+        didSet {
+            guard sharesNotesWithLocalcal != oldValue, !isDemo else { return }
+            defaults.set(sharesNotesWithLocalcal, forKey: Self.sharesNotesWithLocalcalKey)
+            shareWithLocalcal()
+        }
+    }
+    private static let sharesNotesWithLocalcalKey = "sharesNotesWithLocalcal"
+
+    /// Why Localcal doesn't have the latest, or still has what it shouldn't.
+    private(set) var localcalProblem: String?
+
+    /// Writes the file for Localcal, or removes it. One at a time and in order,
+    /// so the file is never older than the settings. It also runs at every
+    /// launch, because the app can stop before a file is gone.
+    private func shareWithLocalcal() {
+        guard !isDemo, LocalcalShare.isAvailable else { return }
+        let before = sharing
+        sharing = Task {
+            await before?.value
+            let store = store, now = now, isOn = sharesWithLocalcal, notes = sharesNotesWithLocalcal
+            do {
+                try await Task.detached {
+                    if isOn { try LocalcalShare.write(store.localcalSnapshot(now: now, notes: notes)) } else { try LocalcalShare.remove() }
+                }.value
+                localcalProblem = nil
+            } catch {
+                localcalProblem = isOn ? "Couldn’t update what Localcal has. \(error)" : "Couldn’t take away what Localcal has. \(error)"
+            }
         }
     }
 

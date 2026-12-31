@@ -41,6 +41,7 @@ struct SettingsPage: View {
                 #endif
                 ContactsSection { place = .missing }
                 PhotosSection()
+                if model.canShareWithLocalcal { LocalcalSection() }
                 #if os(iOS)
                 NotificationsSection()
                 #endif
@@ -125,6 +126,32 @@ private struct PhotosSection: View {
             .toggleStyle(.switch)
             #endif
         }
+    }
+}
+
+private struct LocalcalSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        SectionTitle("Localcal")
+        Card {
+            row("Share people with Localcal", "Names, emails, birthdays, circles and who is due", $model.sharesWithLocalcal)
+            if model.sharesWithLocalcal {
+                Divider().padding(.horizontal, 16)
+                row("Include notes", "The latest one about each person", $model.sharesNotesWithLocalcal)
+            }
+        }
+        Text(model.localcalProblem ?? "Your calendar app can then show who your guests are. It’s encrypted, and only Localcal on this \(AppModel.device) can read it.")
+            .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
+    }
+
+    private func row(_ title: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) { TwoLines(title: title, detail: detail).frame(maxWidth: .infinity, alignment: .leading) }
+            .tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
+            #if os(macOS)
+            .toggleStyle(.switch)
+            #endif
     }
 }
 

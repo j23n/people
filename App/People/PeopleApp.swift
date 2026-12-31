@@ -70,6 +70,8 @@ struct LaunchView<Content: View>: View {
 
     var body: some View {
         page.syncColors(card: Theme.card, page: Theme.page, textOnTint: Theme.onInk)
+            // Here and not on a page, because a link can also start the app.
+            .onOpenURL { url in if let person = LocalcalLink.person(url) { launch.model?.linked = person } }
     }
 
     @ViewBuilder private var page: some View {

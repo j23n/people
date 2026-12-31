@@ -17,7 +17,7 @@ struct PhoneRoot: View {
         @Bindable var model = model
         TabView(selection: $tab) {
             Tab("Today", systemImage: "sun.max", value: Tabs.today) { Pages { TodayPage() } }
-            Tab("People", systemImage: "person.2", value: Tabs.people) { Pages(showsBeside: true) { PeoplePage() } }
+            Tab("People", systemImage: "person.2", value: Tabs.people) { Pages(showsBeside: true, opensLinks: true) { PeoplePage() } }
             Tab("Notes", systemImage: "note.text", value: Tabs.notes) { Pages { NotesPage() } }
             if Theme.isDense {
                 Tab("Settings", systemImage: "slider.horizontal.3", value: Tabs.settings) { SettingsPage() }.badge(model.syncDecisions)
@@ -34,6 +34,12 @@ struct PhoneRoot: View {
             guard now == .write else { return }
             tab = before
             model.write()
+        }
+        // The tab itself opens the person.
+        .onChange(of: model.linked, initial: true) { _, person in
+            guard person != nil else { return }
+            model.showsSettings = false
+            tab = .people
         }
         .sheet(isPresented: $model.showsSettings) { SettingsPage().background(Theme.page).coveredWhileLocked() }
         .sheet(item: $model.writing, onDismiss: model.openNextNote) { NoteWriter(draft: $0).coveredWhileLocked() }
@@ -67,7 +73,11 @@ private struct FormSizing: PresentationSizing {
 private struct Pages<Content: View>: View {
     /// Whether a wide window shows someone beside the content, not on top of it.
     var showsBeside = false
+    /// Whether it opens the people that links from other apps name. Only one
+    /// tab does, or each would.
+    var opensLinks = false
     @ViewBuilder let content: Content
+    @Environment(AppModel.self) private var model
     @State private var navigator = Navigator()
     @State private var width: CGFloat = 0
 
@@ -94,6 +104,12 @@ private struct Pages<Content: View>: View {
             navigator.hasRoomBeside = showsBeside && $0 >= 800
         }
         .sheet(item: $navigator.event) { EventSheet(id: $0.id).coveredWhileLocked() }
+        .onChange(of: model.linked, initial: true) { _, person in
+            guard opensLinks, let person else { return }
+            model.linked = nil
+            (navigator.event, navigator.path) = (nil, [])
+            navigator.open(.person(person))
+        }
         .denseText()
         .environment(navigator)
         #if DEBUG
