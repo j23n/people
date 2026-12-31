@@ -1,0 +1,98 @@
+# What People and Pellicola share
+
+[Pellicola](https://github.com/j23n/localgallery), the photo library, can name faces after the people in People, and People can open someone's photos there. On each device, each app leaves one encrypted file for the other. `Sources/PeopleKit/Pellicola.swift` is People's side of it.
+
+Sharing is off until you turn on "Share people with Pellicola" in People's settings. There is no switch in Pellicola.
+
+## The files
+
+Both are in the folder `Shared` of an App Group, and each has a key of its own in a Keychain access group. Only People and Pellicola are in these groups. Days has others, so neither app can read what is meant for the other.
+
+| | From People | From Pellicola |
+| --- | --- | --- |
+| File | `names-1.sealed` | `photos-1.sealed` |
+| `kSecAttrService` of its key | `pellicola` | `people` |
+
+- App Group: `group.com.j23n.people.pellicola`
+- Keychain access group: `<team>.com.j23n.people.pellicola`. It comes after the app's own group in the entitlements, so the app's other keys stay where they are.
+- Key: 32 random bytes, a generic password with the account `key`, in the data protection Keychain (`kSecUseDataProtectionKeychain`), `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. The app that writes a file makes its key, and the other one only reads it.
+- File: JSON in UTF-8, sealed with AES-GCM with a 256-bit key. It holds the nonce, the ciphertext and the tag, as CryptoKit's `combined` does. The authenticated data is the file's name in UTF-8.
+- On iPhone and iPad, a file is written with `completeFileProtectionUntilFirstUserAuthentication`. It is replaced as a whole, and isn't in backups.
+- Dates are ISO 8601 in UTC, without fractions of a second.
+- `version` is 1. An app leaves a file with another version alone. A new field doesn't need a new version: an app ignores the ones it doesn't know, and leaves out one that has no value.
+
+A file that is there but can't be read says nothing. Before the first unlock after a restart, neither the files nor the keys can be read. Only a file that isn't there means that the other app doesn't share.
+
+## `names-1.sealed`
+
+Everyone in People who has a name, also those who died.
+
+```json
+{
+  "version": 1,
+  "madeAt": "2026-12-31T11:00:00Z",
+  "people": [
+    {
+      "id": "person:3f0c1c1e-6a0b-4a53-9d0e-0d9a5b3f7c21",
+      "joined": ["person:b7d2f6a4-1c55-4e0f-8a37-52f1c9e0ab10"],
+      "name": "Ines Cardoso",
+      "contactNames": ["Inês Cardoso"],
+      "detail": "Choir"
+    }
+  ]
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `id` | `person:` and a UUID in lowercase. It's the same on all devices |
+| `joined` | The IDs of those who were joined into this person. Empty for most |
+| `name` | The name in People |
+| `contactNames` | The names of their cards in Apple Contacts, as `CNContactFormatter` writes the full name. Empty for someone who isn't there |
+| `detail` | A group or company that tells two people with one name apart. Optional |
+
+People writes it when anyone changes and at every launch, and deletes it when sharing is turned off.
+
+## `photos-1.sealed`
+
+The people in People who are matched to someone in Pellicola.
+
+```json
+{
+  "version": 1,
+  "madeAt": "2026-12-31T11:05:00Z",
+  "people": [
+    {
+      "id": "person:3f0c1c1e-6a0b-4a53-9d0e-0d9a5b3f7c21",
+      "photos": 128,
+      "link": "com.j23n.localgallery.next://person?people=person:3f0c1c1e-6a0b-4a53-9d0e-0d9a5b3f7c21"
+    }
+  ]
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `id` | The person's `id` in `names-1.sealed`, not one of `joined` |
+| `photos` | How many photos they are on. A photo with two people who are both this person counts once |
+| `link` | What People opens. Its scheme starts with `com.j23n.` |
+
+Pellicola writes it when a match or a number changes and at every launch, and deletes it when `names-1.sealed` isn't there. It leaves out hidden people, and people without photos. People ignores the file while sharing is off, and shows a number that may be old until Pellicola runs again.
+
+## The match
+
+Pellicola makes and keeps it. It saves the `id` that someone was matched with and syncs it.
+
+- **A name alone never makes a match.** Pellicola suggests whoever has the same name, and the person confirms it.
+- **Joined in People:** Pellicola keeps the ID it saved and looks for it in `id` and `joined` each time. Undoing the join then gives each their own photos again.
+- **Joined in Pellicola:** the ID of the one who is kept stays. If they have none, they get the other's.
+- **An ID that isn't in the file:** Pellicola keeps the match and shows nothing. The person may not have synced to this device yet, or was deleted and can still come back.
+
+## The links
+
+| Link | What it opens |
+| --- | --- |
+| `com.j23n.localgallery.next://person?people=<id>` | Their photos in Pellicola. It lets the person choose if several people there have this ID, and shows all people if nobody does or they are hidden |
+| `com.j23n.people://person?id=<id>` | Their page in People. The ID of someone who was joined into another opens that one |
+
+The colon in an ID may be written as `%3A`.
