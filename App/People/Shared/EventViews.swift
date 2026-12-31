@@ -213,10 +213,25 @@ struct EventSheet: View {
         #else
         .formSheet(.medium)
         #endif
-        .task {
-            guard event == nil, let found = await model.event(id) else { return }
-            (event, guests, everyTime) = (found, found.people.map(Guest.known), found.recurrence != nil && !found.isException)
+        .task(id: model.revision) { await load() }
+    }
+
+    /// Follows the calendar while the sheet is open, and closes it when the event
+    /// is gone. The guests that were added or removed here stay that way.
+    private func load() async {
+        let read: Event?
+        // What couldn't be read isn't gone.
+        do { read = try await model.event(id) } catch { return }
+        guard !Task.isCancelled else { return }
+        guard let found = read else {
+            if event != nil { dismiss() }
+            return
         }
+        if let event {
+            guests.removeAll { if case let .known(id) = $0 { event.people.contains(id) && !found.people.contains(id) } else { false } }
+            guests += found.people.filter { !event.people.contains($0) && !known.contains($0) }.map(Guest.known)
+        } else { (guests, everyTime) = (found.people.map(Guest.known), found.recurrence != nil && !found.isException) }
+        event = found
     }
 
     @ViewBuilder private func content(_ event: Event) -> some View {

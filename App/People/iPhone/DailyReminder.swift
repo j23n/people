@@ -55,7 +55,7 @@ extension AppModel {
             perform { for nudge in found { try store.dismiss(nudge, at: now) } }
             return
         }
-        guard let event = await event(answer.event), !event.people.isEmpty else { return }
+        guard let event = try? await event(answer.event), !event.people.isEmpty else { return }
         open(NoteDraft(.meeting(event.title), about: event.people, on: event.date))
     }
 }
