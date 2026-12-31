@@ -249,6 +249,7 @@ final class AppModel {
         reload()
         guard !isDemo else {
             opening = .app
+            daysEvents = 214
             Task { await contacts.refresh() }
             return
         }
@@ -280,6 +281,7 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(60))
                 // A new day has other events, birthdays and reminders.
                 if !Calendar.current.isDate(loadedAt, inSameDayAs: now) { reload() }
+                if DaysShare.eventsChangedAt != daysEventsReadAt { await readDaysEvents() }
                 #if os(iOS)
                 await readSignals()
                 #endif
@@ -298,6 +300,7 @@ final class AppModel {
         guard opening != .app else { return }
         opening = .app
         defaults.set(true, forKey: Self.hasOpened)
+        Task { await readDaysEvents() }
         #if os(macOS)
         Task {
             await Importer.requestAccess()
@@ -317,7 +320,11 @@ final class AppModel {
     }
 
     /// Syncs while the app is in front.
-    func setActive(_ isActive: Bool) { if !isDemo { syncModel.setActive(isActive) } }
+    func setActive(_ isActive: Bool) {
+        guard !isDemo else { return }
+        syncModel.setActive(isActive)
+        if isActive { Task { await readDaysEvents() } }
+    }
     #endif
 
     // MARK: Reading
@@ -754,6 +761,38 @@ final class AppModel {
         }
     }
 
+    /// How many events Days shares with this app here. Nil while it shares none.
+    private(set) var daysEvents: Int?
+    /// Why the events from Days aren't up to date.
+    private(set) var daysEventsProblem: String?
+    private var readingDays: Task<Void, Never>?
+    private var daysEventsReadAt: Date?
+
+    /// Takes in what Days shares, one at a time and in order. What can't be read
+    /// changes nothing here.
+    private func readDaysEvents() async {
+        guard !isDemo, opening == .app, DaysShare.isAvailable else { return }
+        let before = readingDays
+        let task = Task {
+            await before?.value
+            let store = store, now = now, changedAt = DaysShare.eventsChangedAt
+            let importsHistory = (try? await devicesSync.importsHistory) ?? false
+            do {
+                daysEvents = try await Task.detached {
+                    guard let events = try DaysShare.events() else {
+                        try store.dropDaysEvents(after: now, importsHistory: importsHistory)
+                        return nil
+                    }
+                    try store.take(events)
+                    return events.count
+                }.value
+                (daysEventsReadAt, daysEventsProblem) = (changedAt, nil)
+            } catch { daysEventsProblem = "Couldn’t read the events from Days. \(error)" }
+        }
+        readingDays = task
+        await task.value
+    }
+
     /// Runs an edit, and shows a message if it fails.
     func perform(_ body: () throws -> Void) {
         do { try body() } catch { problem = "Couldn’t save. \(error)" }
@@ -823,6 +862,8 @@ final class AppModel {
 
     func sync() async {
         await syncModel.sync()
+        // The history of another device may know less than Days does here.
+        await readDaysEvents()
         #if os(iOS)
         await readSignals()
         #endif
@@ -834,6 +875,7 @@ final class AppModel {
         #if os(iOS)
         guard UIApplication.shared.applicationState == .background else { return await sync() }
         await syncModel.syncWithFiles()
+        await readDaysEvents()
         await readSignals()
         #else
         await sync()

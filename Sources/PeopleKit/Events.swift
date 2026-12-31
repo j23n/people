@@ -37,6 +37,8 @@ public struct Event: Identifiable, Sendable, Hashable {
     /// The latest note about the first of them.
     public let note: String?
 
+    public var isFromDays: Bool { id.hasPrefix(HistoryItem.daysPrefix) }
+
     /// Whether nobody has said yet who is there.
     public var isOpen: Bool { people.isEmpty && !isSettled }
 }
@@ -183,9 +185,11 @@ struct TitleReader: Sendable {
         return result
     }
 
-    /// Leaves out names that someone who is already there goes by.
-    func suggestions(for title: String, without people: [EntityID]) -> [[EntityID]] {
-        self.people(in: title).filter { !$0.contains(where: people.contains) }
+    /// Leaves out names that someone who is already there goes by. `guests` are
+    /// names on a list, which say more than the title.
+    func suggestions(for title: String, guests: [String] = [], without people: [EntityID]) -> [[EntityID]] {
+        let invited = self.people(in: guests.joined(separator: " - ")), known = Set(invited.joined())
+        return (invited + self.people(in: title).filter { known.isDisjoint(with: $0) }).filter { !$0.contains(where: people.contains) }
     }
 }
 
@@ -204,7 +208,7 @@ extension PeopleStore {
         let graph = try graph()
         var asked: Set<String> = []
         let items = try history.meetings(from: now.addingTimeInterval(-Double(Self.askingDays) * 86400), before: now).reversed().filter { item in
-            item.group == nil && item.isOver(at: now) && item.participants.count != 1
+            item.group == nil && item.isOver(at: now) && !item.isWithStrangers && (item.participants.count != 1 || item.participants[0].kind == .name)
                 // Once is enough for something that comes back every week.
                 && (item.seriesKey.map { asked.insert($0).inserted } ?? true)
         }
@@ -222,15 +226,17 @@ extension PeopleStore {
         let reader = TitleReader(graph: graph, contacts: contacts)
         return items.map { item in
             let answer = graph.answer(for: item), people = graph.people(at: item), title = item.title ?? "Event"
-            let isSettled = answer?.isSettled ?? false
+            // Days asks who a guest is, and nobody is an answer there too.
+            let isSettled = answer?.isSettled ?? item.isWithStrangers
             // With people invited there is nothing to ask, unless you started
             // to add others yourself.
             let asks = !isSettled && (people.isEmpty || answer != nil)
             return Event(
                 id: item.id, title: title, place: item.text, date: item.date, end: item.duration.map(item.date.addingTimeInterval), isAllDay: item.duration == nil,
                 recurrence: item.recurrence, people: people, invited: Set(graph.owners(of: item.participants)),
-                unknown: item.participants.filter { graph.owner(of: $0) == nil },
-                suggestions: asks ? reader.suggestions(for: title, without: people) : [], isSettled: isSettled,
+                // Without a kind, it is someone who was deleted here.
+                unknown: item.participants.filter { $0.kind != nil && graph.owner(of: $0) == nil },
+                suggestions: asks ? reader.suggestions(for: title, guests: item.participants.filter { $0.kind == .name }.map(\.value), without: people) : [], isSettled: isSettled,
                 isException: item.seriesKey != nil && graph.events[item.ownKey] != nil, lastContact: people.first.flatMap { contacts[$0] },
                 note: people.first.flatMap { graph.notes[$0]?.filter { !$0.text.isEmpty }.max { $0.date < $1.date }?.text }
             )
@@ -300,7 +306,7 @@ extension PeopleStore {
     /// People you met one-to-one lately, to ask who they are.
     func recentGuests(now: Date) throws -> Set<Identity> {
         Set(try history.meetings(from: now.addingTimeInterval(-Double(Self.askingDays) * 86400), before: now).compactMap { item in
-            item.group == nil && item.participants.count == 1 && item.isOver(at: now) ? item.participants.first : nil
+            item.group == nil && item.participants.count == 1 && item.isOver(at: now) ? item.participants.first.flatMap { [nil, .name, .sender].contains($0.kind) ? nil : $0 } : nil
         })
     }
 }

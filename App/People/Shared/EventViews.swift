@@ -175,6 +175,7 @@ struct EventSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var event: Event?
     @State private var guests: [Guest] = []
     @State private var everyTime = true
@@ -219,6 +220,10 @@ struct EventSheet: View {
     @ViewBuilder private func content(_ event: Event) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             EventFacts(event: event, titleSize: 26).padding(.horizontal, 4)
+            // Events also come from other devices, and Days may only be there.
+            if model.daysEvents != nil, let link = DaysLink.event(event) {
+                Button("Open in Days") { openURL(link) }.buttonStyle(.pill(.quiet)).padding(.top, 12)
+            }
             SectionTitle("People")
             if !guests.isEmpty || !suggestions.isEmpty {
                 Card {

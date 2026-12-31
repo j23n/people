@@ -117,13 +117,14 @@ public struct Importer: Sendable {
         let start = last?.addingTimeInterval(-Self.calendarOverlap)
             ?? Calendar.current.date(byAdding: .year, value: -Self.firstCalendarYears, to: now) ?? now
         let end = now.addingTimeInterval(Self.calendarAhead)
-        let found = try meetings(start, end)
+        var found = try meetings(start, end)
+        found.items = try store.withoutDaysEvents(found.items)
         report.newItems += try save(found.items)
         try store.history.saveNames(found.names)
         // The calendar is asked for the whole period, so a meeting that is no
-        // longer in it was moved or cancelled.
+        // longer in it was moved or cancelled. Those from Days were never in it.
         let ids = Set(found.items.map(\.id))
-        let stored = try store.db.query("SELECT id FROM items WHERE channel = 'meeting' AND at >= ? AND at <= ?", [SQLValue(start), SQLValue(end)]) { $0.string(0) }
+        let stored = try store.db.query("SELECT id FROM items WHERE channel = 'meeting' AND id NOT GLOB 'days:*' AND at >= ? AND at <= ?", [SQLValue(start), SQLValue(end)]) { $0.string(0) }
         try store.history.delete(stored.filter { !ids.contains($0) })
         try store.setSetting("import.calendarAt", to: now)
         try store.setSetting("import.calendarVersion", to: Self.calendarVersion)

@@ -9,6 +9,9 @@ public struct Identity: Hashable, Sendable, Codable, Comparable, CustomStringCon
         /// A sender without a number, such as a delivery company's name.
         case sender
         case signal, linkedin
+        /// Someone at an event of Days who is only a name. It never belongs to
+        /// a person, because it can be anyone.
+        case name
     }
 
     public let key: String
