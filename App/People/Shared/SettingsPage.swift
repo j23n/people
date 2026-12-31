@@ -42,6 +42,7 @@ struct SettingsPage: View {
                 ContactsSection { place = .missing }
                 PhotosSection()
                 if model.canShareWithDays { DaysSection() }
+                if model.canShareWithPellicola { PellicolaSection() }
                 #if os(iOS)
                 NotificationsSection()
                 #endif
@@ -136,10 +137,10 @@ private struct DaysSection: View {
         @Bindable var model = model
         SectionTitle("Days")
         Card {
-            row("Share people with Days", "So your calendar shows who your guests are", $model.sharesWithDays)
+            SwitchRow("Share people with Days", "So your calendar shows who your guests are", $model.sharesWithDays)
             if model.sharesWithDays {
                 Divider().padding(.horizontal, 16)
-                row("Include notes", "The latest one about each person", $model.sharesNotesWithDays)
+                SwitchRow("Include notes", "The latest one about each person", $model.sharesNotesWithDays)
             }
             Divider().padding(.horizontal, 16)
             TwoLines(title: "Events from Days", detail: events).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
@@ -156,9 +157,45 @@ private struct DaysSection: View {
         case let count?: "\(count.formatted()) events"
         }
     }
+}
 
-    private func row(_ title: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) { TwoLines(title: title, detail: detail).frame(maxWidth: .infinity, alignment: .leading) }
+private struct PellicolaSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        SectionTitle("Pellicola")
+        Card {
+            SwitchRow("Share people with Pellicola", "So it can say who is on your photos", $model.sharesWithPellicola)
+            if model.sharesWithPellicola {
+                Divider().padding(.horizontal, 16)
+                TwoLines(title: "Photos in Pellicola", detail: photos).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
+            }
+        }
+        Text(model.pellicolaProblem ?? "Pellicola gets only names, also those in Contacts. They’re encrypted, and only Pellicola on this \(AppModel.device) can read them. Pellicola has no lock of its own.")
+            .font(.system(size: Theme.small)).foregroundStyle(Theme.muted).padding(.horizontal, 4).padding(.top, 10)
+    }
+
+    private var photos: String {
+        if let problem = model.pellicolaPhotosProblem { return problem }
+        return switch model.pellicolaPhotos?.count {
+        case nil: "None yet. Turn on People in Pellicola’s settings too"
+        case 0: "None yet. Say in Pellicola who someone is"
+        case 1: "Of 1 person"
+        case let count?: "Of \(count.formatted()) people"
+        }
+    }
+}
+
+private struct SwitchRow: View {
+    let title: String
+    let detail: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, _ detail: String, _ isOn: Binding<Bool>) { (self.title, self.detail, _isOn) = (title, detail, isOn) }
+
+    var body: some View {
+        Toggle(isOn: $isOn) { TwoLines(title: title, detail: detail).frame(maxWidth: .infinity, alignment: .leading) }
             .tint(Theme.accent).padding(.horizontal, 16).padding(.vertical, Theme.row(10))
             #if os(macOS)
             .toggleStyle(.switch)

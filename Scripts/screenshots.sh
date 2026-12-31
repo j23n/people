@@ -72,6 +72,8 @@ screens=(
   "settings|-tab settings"
   "settings-not-in-contacts|-tab settings -missing YES"
   "settings-acknowledgments|-tab settings -acknowledgments YES"
+  "settings-pellicola|-tab settings -pellicola YES -end YES"
+  "person-pellicola|-tab people -person owen-10 -pellicola YES -end YES"
   "today-dark|-tab today"
   "person-dark|-tab people -person owen-10"
   "people-dark|-tab people"

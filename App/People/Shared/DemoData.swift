@@ -66,6 +66,10 @@ enum DemoData {
         return model
     }
 
+    static let pellicolaPhotos = PellicolaPhotos([(owen, 128), (ines, 64)].compactMap { person, photos in
+        URL(string: "com.j23n.localgallery.next://person?people=\(person)").map { .init(id: person, photos: photos, link: $0) }
+    })
+
     /// What is being written after a call.
     static let callNote = "The bakery has been open since September 4. Up at 3, and loves it.\n\nTwo people work there now. Wants us to come by in spring."
     static let lunchNote = "Lunch with Ines. The contract is fine, **except for the notice period**. She asks them to change it.\n\nFor Jonas, from both of us:\n- the sea chart, pick it up tomorrow at noon\n- a frame"

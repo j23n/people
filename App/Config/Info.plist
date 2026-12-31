@@ -29,6 +29,10 @@
 	<string>$(PEOPLE_DAYS_GROUP)</string>
 	<key>PeopleDaysKeychain</key>
 	<string>$(PEOPLE_DAYS_KEYCHAIN)</string>
+	<key>PeoplePellicolaGroup</key>
+	<string>$(PEOPLE_PELLICOLA_GROUP)</string>
+	<key>PeoplePellicolaKeychain</key>
+	<string>$(PEOPLE_PELLICOLA_KEYCHAIN)</string>
 	<key>PeopleSyncFolder</key>
 	<string>$(PEOPLE_SYNC_FOLDER)</string>
 	<key>UIBackgroundModes</key>
