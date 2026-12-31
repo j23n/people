@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// Reads and draws pictures.
 public enum PhotoImage {
     /// Enough for the largest one in the app, and for a contact.
-    static let side = 512
+    public static let side = 512
 
     /// A picture no larger than `side`, the right way up.
     public static func read(_ data: Data, side: Int) -> CGImage? {
