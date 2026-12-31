@@ -6,6 +6,8 @@ enum PersonSheet: Identifiable, Hashable {
     case details, merge
     /// Asks before deleting the person.
     case delete
+    /// The system's pictures, its files, and then which part of one shows.
+    case pickPhoto, pickPhotoFile, framePhoto(ChosenPicture)
     /// Picks a day for a plan someone suggested.
     case plan(Nudge)
     /// Sets a reminder, or changes one.
@@ -18,7 +20,7 @@ enum PersonSheet: Identifiable, Hashable {
     /// Shown as a popover on the Mac instead.
     var isPopover: Bool { AppModel.isMac && (self == .message || self == .call) }
     /// Whether something else than a sheet shows it.
-    var isElsewhere: Bool { isPopover || self == .delete }
+    var isElsewhere: Bool { isPopover || [.delete, .pickPhoto, .pickPhotoFile].contains(self) }
 }
 
 /// Everything that can open on top of a person's page.
@@ -51,9 +53,11 @@ struct PersonSheets: ViewModifier {
                 if let identifier { model.perform { try model.store.linkNewEvent(identifier, to: person.id) } }
             }.ignoresSafeArea()
             #endif
-            case .delete: EmptyView()
+            case let .framePhoto(picture): PhotoFraming(person: person, picture: picture)
+            case .delete, .pickPhoto, .pickPhotoFile: EmptyView()
             }
         }
+        .modifier(PhotoPicking(sheet: $sheet))
         .alert("Delete \(person.name)?", isPresented: .init(get: { sheet == .delete }, set: { if !$0, sheet == .delete { sheet = nil } })) {
             Button("Delete", role: .destructive) {
                 model.delete([person])

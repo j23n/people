@@ -114,7 +114,9 @@ To try sync without a paid account and without touching your own data, run `Scri
 
 ### Photos
 
-People have the photo from Contacts, or else the one from Signal, or else the one from LinkedIn. Without any, their initials show. A photo from an account goes with the account, so unlinking it takes the photo off the person too. Photos sync to your other devices, encrypted like everything else.
+To give someone a photo, tap their face at the top of their page and choose one from Photos or a file, or drag a picture onto it. Then move and zoom it until the right part is in the circle. The app gets only the picture that you choose, and keeps a small copy of it. Nothing that it reads later replaces it. Remove photo, in the same menu, takes it away again.
+
+Without one, people have the photo from Contacts, or else the one from Signal, or else the one from LinkedIn. Without any, their initials show. A photo from an account goes with the account, so unlinking it takes the photo off the person too. Photos sync to your other devices, encrypted like everything else.
 
 Settings can turn photos off on a device. Then it shows none, and a Mac reads none.
 
@@ -122,14 +124,14 @@ Settings can turn photos off on a device. Then it shows none, and a Mac reads no
 
 When you say whose number or LinkedIn profile something is under To review, or add or change something about someone, the app asks whether to save it to Contacts too. Settings can make it always or never do that. Not in Contacts, on the same page, lists everything Contacts lacks, so you can save it in one go.
 
-- It adds new contacts, phone numbers, email addresses, home addresses, birthdays, death days, LinkedIn profiles, and photos from Signal or LinkedIn. If a contact has another birthday, death day, address, LinkedIn profile or photo, that one stays, unless you changed it here.
+- It adds new contacts, phone numbers, email addresses, home addresses, birthdays, death days, LinkedIn profiles, and photos that you chose here or that are from Signal or LinkedIn. If a contact has another birthday, death day, address or LinkedIn profile, that one stays, unless you changed it here. A photo that a contact has always stays.
 - It changes a phone number, an email address, a name, a company, a job title, an address, a birthday or a death day that you changed here, and keeps its label. If the contact has something else by now, that stays.
 - Contacts has no field for a death day, so it's a date with the label "Died". The app also reads one that you added there yourself, with a label such as "Died", "Death day" or "Todestag".
 - It takes out a detail you removed here, or a number or email address you unlinked, only after asking, also when Settings says Always. Not in Contacts never lists these.
 - What you changed here before the app could change Contacts isn't listed either, because the app can't tell which one is newer.
 - Undo takes back only what the app did, with the labels as they were. It won't delete a contact that has changed since.
 - A number, an email address, a LinkedIn profile or a photo you take out of Contacts yourself isn't offered again.
-- When you unlink an account whose photo or LinkedIn profile the app put on a contact, the person's page asks whether to take it out there too.
+- When you unlink an account whose photo or LinkedIn profile the app put on a contact, the person's page asks whether to take it out there too. It also asks when you remove a photo that the app put there.
 - Merging people never changes Contacts.
 - Before the first save, the app writes all your contacts to a vCard file, which isn't encrypted. Settings shows where it is. If that fails, nothing is saved. The file may lack notes. For a complete backup, choose File › Export › Contacts Archive in Contacts on the Mac first.
 - macOS doesn't let an app change a contact that has a note, unless Apple allowed that app to read notes. The app says so for each contact this affects. Running from Xcode can hide this. New contacts work either way.

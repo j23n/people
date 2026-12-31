@@ -140,6 +140,7 @@ private struct SettledCard: View {
         case (_, Field.birthday): "\(owner) birthday"
         case (_, Field.deathday): "\(owner) death day"
         case (_, Field.howMet): "How you met \(name)"
+        case (_, Field.photo): "\(owner) photo"
         default: "\(owner) details"
         }
     }

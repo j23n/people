@@ -612,6 +612,31 @@ final class AppModel {
         }
     }
 
+    /// Shows a photo that was just chosen, and asks whether it goes to Contacts.
+    func setPhoto(_ photo: PreparedPhoto, of person: Person) {
+        perform {
+            try store.setPhoto(photo, of: person.id)
+            forgetPhotoOffers(for: person)
+            guard let chosen = try store.graph().person(person.id)?.photo else { return }
+            decide(nil, person.name, adding: Addition(person: person.id, details: ContactDetails(photo: chosen))) {}
+        }
+    }
+
+    func removePhoto(of person: Person) {
+        perform {
+            try store.removePhoto(of: person.id)
+            forgetPhotoOffers(for: person)
+        }
+    }
+
+    /// Nobody needs an answer about the photo before.
+    private func forgetPhotoOffers(for person: Person) {
+        decisions.removeAll { decision in
+            guard let addition = decision.addition, person.members.contains(addition.person), addition.details.photo?.source == .picked else { return false }
+            return decision.contact?.isSaved != true
+        }
+    }
+
     /// Deletes people from this app. Contacts keeps them.
     func delete(_ people: [Person]) {
         perform {

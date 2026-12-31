@@ -267,6 +267,11 @@ enum DemoData {
 }
 
 /// Drawn faces, so that no picture is of anyone.
+extension DemoData {
+    /// One to choose for someone.
+    static func picture() -> ChosenPicture? { DemoPicture.data(5).flatMap { PhotoImage.read($0, side: 400) }.map(ChosenPicture.init) }
+}
+
 private nonisolated enum DemoPicture {
     static func data(_ index: Int) -> Data? {
         let looks: [(back: Int, skin: Int, hair: Int, shirt: Int)] = [(0xBFD9E8, 0xF2CDB0, 0x8A4B2A, 0x2F6F62), (0xF3D9A4, 0x8D5B3E, 0x2B211D, 0x3B4F8C), (0xD8E5C4, 0xF6D7C0, 0xE2B65C, 0xA2423D),
