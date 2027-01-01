@@ -211,7 +211,6 @@ private struct TodayCards: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     header(daily, page)
-                    if !fitsBesideTitle(daily) { allFaces(daily, page) }
                     SyncOfferView(model: model.syncModel)
                     SyncProgressView(model: model.syncModel)
                     if !daily.seeing.isEmpty { SeeingPills(events: daily.seeing) }
@@ -223,7 +222,7 @@ private struct TodayCards: View {
                 .frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
             // The card takes what is left of the screen.
-            .environment(\.cardHeight, max(420, space.size.height - (daily.seeing.isEmpty ? 90 : 150) - (fitsBesideTitle(daily) ? 0 : 48)))
+            .environment(\.cardHeight, max(420, space.size.height - (daily.seeing.isEmpty ? 90 : 150)))
             .refreshable { await model.sync() }
         }
         .onChange(of: daily) { before, now in
@@ -245,7 +244,7 @@ private struct TodayCards: View {
     private func header(_ daily: Daily, _ page: DeckPage) -> some View {
         HStack(spacing: 8) {
             PageTitle(title: "Today", subtitle: model.phrases.full(model.now))
-            if fitsBesideTitle(daily) { faces(daily, page) }
+            if daily.picks.count <= Daily.limit { faces(daily, page) } else { manyFaces(daily, page) }
             // The iPad has a tab for them, and room for the pen here.
             if Theme.isDense { PenButton() } else {
                 Button { model.showsSettings = true } label: {
@@ -256,25 +255,29 @@ private struct TodayCards: View {
         }
     }
 
-    /// Whether the title leaves enough room for the faces.
-    private func fitsBesideTitle(_ daily: Daily) -> Bool { daily.picks.count <= Daily.limit }
-
-    /// Below the title, in a row that follows the cards.
-    private func allFaces(_ daily: Daily, _ page: DeckPage) -> some View {
-        ScrollViewReader { scroll in
-            ScrollView(.horizontal) { HStack(spacing: 8) { faces(daily, page) }.padding(.horizontal, 1) }
-                .scrollIndicators(.never).scrollClipDisabled()
+    /// As wide as three, with the edge of a fourth, and scrolls along with the
+    /// cards. A row of its own would push the card's buttons off the screen.
+    private func manyFaces(_ daily: Daily, _ page: DeckPage) -> some View {
+        let count = CGFloat(daily.picks.count), spacing: CGFloat = 2, all = count * Self.faceWidth + (count - 1) * spacing
+        return ScrollViewReader { scroll in
+            ScrollView(.horizontal) { HStack(spacing: spacing) { faces(daily, page) } }
+                .scrollIndicators(.never)
+                .frame(width: min(all, Theme.fit(130, iPad: 320, mac: 320)))
                 .onChange(of: page) { _, now in withAnimation(.snappy) { scroll.scrollTo(now, anchor: .center) } }
+                // Whoever is up first may be further along.
+                .onAppear { scroll.scrollTo(page, anchor: .center) }
         }
     }
+
+    private static let faceWidth: CGFloat = 38
 
     private func faces(_ daily: Daily, _ page: DeckPage) -> some View {
         ForEach(daily.picks) { one in
             if let person = model.graph.person(one.id) {
                 let isShown = page == .person(one.id)
                 Button { picked = .person(one.id) } label: {
-                    Avatar(person, size: 32).padding(3)
-                        .overlay { if isShown { Circle().stroke(Theme.accent, lineWidth: 2) } }
+                    Avatar(person, size: 32).frame(width: Self.faceWidth, height: Self.faceWidth)
+                        .overlay { if isShown { Circle().strokeBorder(Theme.accent, lineWidth: 2) } }
                         .opacity(one.state == .open || isShown ? 1 : 0.4)
                 }
                 .buttonStyle(.plain).id(DeckPage.person(one.id))
