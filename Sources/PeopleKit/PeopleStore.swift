@@ -556,7 +556,7 @@ public final class PeopleStore: Sendable {
     public func restore(_ record: EntityRecord) throws { try change { _ = try entities.restore(record) } }
 
     @discardableResult
-    public func addReminder(_ title: String, about person: EntityID, on date: Date, source: String? = nil) throws -> EntityID {
+    public func addReminder(_ title: String, about person: EntityID, on date: Date, source: String? = nil, at now: Date = Date()) throws -> EntityID {
         try change {
             let id = EntityID.new(.reminder)
             try entities.edit(id) {
@@ -564,7 +564,7 @@ public final class PeopleStore: Sendable {
                 $0.set(Field.title, title)
                 $0.set(Field.date, date)
                 $0.set(Field.source, source)
-                $0.set(Field.createdAt, Date())
+                $0.set(Field.createdAt, now)
             }
             return id
         }
@@ -573,17 +573,19 @@ public final class PeopleStore: Sendable {
     /// Reminds of someone on a day. Without a title, it is about talking to
     /// them, and done as soon as you did.
     @discardableResult
-    public func remind(of person: EntityID, _ title: String = "", on day: Date, calendar: Calendar = .current) throws -> EntityID {
+    public func remind(of person: EntityID, _ title: String = "", on day: Date, calendar: Calendar = .current, at now: Date = Date()) throws -> EntityID {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines), day = calendar.startOfDay(for: day)
-        guard title.isEmpty else { return try addReminder(title, about: person, on: day) }
+        guard title.isEmpty else { return try addReminder(title, about: person, on: day, at: now) }
         let untitled = Reminder.untitled(about: try graph().person(person))
-        return try addReminder(untitled.title, about: person, on: day, source: untitled.source)
+        return try addReminder(untitled.title, about: person, on: day, source: untitled.source, at: now)
     }
 
     /// Changes what differs from `reminder`, which is how it was when editing
     /// started. What another device changed since then stays.
     public func setReminder(_ reminder: Reminder, _ title: String, on day: Date, calendar: Calendar = .current) throws {
         let graph = try graph(), title = title.trimmingCharacters(in: .whitespacesAndNewlines), day = calendar.startOfDay(for: day)
+        // The day that it was put off to shows as its own.
+        let isMoved = day != calendar.startOfDay(for: graph.day(of: reminder))
         try change {
             _ = try entities.edit(reminder.id) {
                 if title.isEmpty {
@@ -597,11 +599,11 @@ public final class PeopleStore: Sendable {
                     // Having talked may not settle this any more.
                     if reminder.source == Reminder.talk { $0.set(Field.source, nil as String?) }
                 }
-                if day != calendar.startOfDay(for: reminder.date) { $0.set(Field.date, day) }
+                if isMoved { $0.set(Field.date, day) }
             }
             // It was put off from the old day.
             let nudge = NudgeEngine.id(of: reminder)
-            if day != calendar.startOfDay(for: reminder.date), graph.dismissals[nudge] != nil { try entities.delete(EntityID(.dismissal, nudge)) }
+            if isMoved, graph.dismissals[nudge] != nil { try entities.delete(EntityID(.dismissal, nudge)) }
         }
     }
 
@@ -614,13 +616,43 @@ public final class PeopleStore: Sendable {
     public func dismiss(_ nudge: Nudge, until date: Date? = nil, at now: Date = Date()) throws {
         try change {
             _ = try entities.edit(EntityID(.dismissal, nudge.id)) {
+                if let before = $0.record[date: Field.until], before <= now { $0.set(Field.cameBack, before) }
                 $0.set(Field.until, date ?? .distantFuture)
                 $0.set(Field.createdAt, now)
             }
         }
     }
 
-    public func undismiss(_ nudge: Nudge) throws { try delete(EntityID(.dismissal, nudge.id)) }
+    /// Hides a nudge until a day, and brings whoever it is about back on it. A
+    /// birthday is over by then, or a message too old, so those get a reminder.
+    public func putOff(_ nudge: Nudge, until day: Date, at now: Date = Date(), calendar: Calendar = .current) throws {
+        let day = calendar.startOfDay(for: day)
+        try change {
+            try dismiss(nudge, until: day, at: now)
+            guard !nudge.lasts(until: day, calendar: calendar) else { return }
+            let reminder = switch nudge.kind {
+            // The title says when it was.
+            case .birthday, .remembrance: try remind(of: nudge.person, on: day, calendar: calendar, at: now)
+            default: try addReminder(nudge.title, about: nudge.person, on: day, source: nudge.item, at: now)
+            }
+            _ = try entities.edit(EntityID(.dismissal, nudge.id)) { $0.set(Field.reminder, reminder) }
+        }
+    }
+
+    /// Shows a nudge again that was put off or dismissed.
+    public func undismiss(_ nudge: Nudge) throws {
+        let id = EntityID(.dismissal, nudge.id)
+        try change {
+            guard let record = try entities.record(id) else { return }
+            if let reminder = record[entity: Field.reminder] { try entities.delete(reminder) }
+            // It had come back from an earlier day, and still has.
+            guard let before = record[date: Field.cameBack] else { return try entities.delete(id) }
+            _ = try entities.edit(id) {
+                $0.set(Field.until, before)
+                for field in [Field.cameBack, Field.reminder] { $0.set(field, to: nil) }
+            }
+        }
+    }
 
     public func dismissName(_ identity: Identity) throws {
         try change { _ = try entities.edit(EntityID(.dismissal, "name:\(identity.key)")) { $0.set(Field.until, .distantFuture as Date) } }

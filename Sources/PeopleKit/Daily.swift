@@ -20,7 +20,8 @@ public struct Daily: Sendable, Equatable {
 
     /// At most ``limit``.
     public var picks: [Pick] = []
-    /// Reminders, birthdays and death days that didn't fit and can't wait for a free day.
+    /// What didn't fit and can't wait for a free day: reminders, birthdays, death
+    /// days, and whoever was put off to today.
     public var waiting: [Nudge] = []
     /// Today's events with people, without those that are over.
     public var seeing: [Event] = []
@@ -59,8 +60,8 @@ extension PeopleStore {
         let graph = try graph(), morning = calendar.startOfDay(for: now)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: morning), let soon = calendar.date(byAdding: .day, value: Daily.seeingDays, to: morning),
               let end = calendar.date(byAdding: .day, value: Self.agendaDays, to: morning) else { return Daily() }
-        let engine = try nudgeEngine(graph, now: now, calendar: calendar)
-        let current = engine.digest(), before = try nudgeEngine(graph, now: now, calendar: calendar, asOf: morning).digest()
+        let engine = try nudgeEngine(graph, now: now, calendar: calendar), morningEngine = try nudgeEngine(graph, now: now, calendar: calendar, asOf: morning)
+        let current = engine.digest(), before = morningEngine.digest()
         let events = events(try history.meetings(from: morning, before: end), graph, contacts: engine.lastContact)
         let seen = Set(events.filter { $0.date < soon }.flatMap(\.people))
 
@@ -72,13 +73,16 @@ extension PeopleStore {
             // A birthday stays one after you wrote.
             return nudge.kind == .birthday && engine.lastContact[nudge.person].map { $0.date >= morning } ?? false ? .done : .open
         }
-        // What has a day or was said counts more than how long it has been.
+        // What has a day or was said counts more than how long it has been, and
+        // so does a day that they were put off to.
         var reasons: [EntityID: Nudge] = [:]
-        for nudge in before.nudges where nudge.kind != .afterMeeting && nudge.kind != .keepInTouch {
+        let cameBack = Set(before.nudges.map(\.id).filter(morningEngine.hasComeBack))
+        for nudge in before.nudges where nudge.kind != .afterMeeting && (nudge.kind != .keepInTouch || cameBack.contains(nudge.id)) {
             if let known = reasons[nudge.person], known.kind.weight <= nudge.kind.weight { continue }
             reasons[nudge.person] = nudge
         }
-        let timed = reasons.values.sorted { ($0.kind.weight, $0.date, $0.id) < ($1.kind.weight, $1.date, $1.id) }
+        func weight(_ nudge: Nudge) -> Int { cameBack.contains(nudge.id) ? Nudge.Kind.promise.weight : nudge.kind.weight }
+        let timed = reasons.values.sorted { (weight($0), $0.date, $0.id) < (weight($1), $1.date, $1.id) }
         func overdue(_ nudge: Nudge) -> Double {
             let days = graph.person(nudge.person)?.intervalDays ?? 1
             return Double(engine.phrases.days(from: nudge.date, to: now)) / Double(days)
@@ -90,7 +94,7 @@ extension PeopleStore {
         daily.picks = picks.map { Daily.Pick(nudge: $0, state: state($0)) }
 
         let picked = Set(picks.map(\.person))
-        daily.waiting = timed.filter { !picked.contains($0.person) && ($0.reminder != nil || $0.kind == .birthday || $0.kind == .remembrance) && state($0) == .open }
+        daily.waiting = timed.filter { !picked.contains($0.person) && ($0.reminder != nil || $0.kind == .birthday || $0.kind == .remembrance || cameBack.contains($0.id)) && state($0) == .open }
         daily.seeing = events.filter { $0.date < tomorrow && ($0.isAllDay || ($0.end ?? $0.date) > now) && !($0.people.isEmpty && $0.suggestions.isEmpty) }
         daily.missingNotes = current.nudges.filter { $0.kind == .afterMeeting }.sorted { ($0.date, $1.id) > ($1.date, $0.id) }
 

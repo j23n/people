@@ -37,6 +37,7 @@ A predictable name lets two devices that make the same link while offline end up
 - **`blob.photo`** on a person is the photo that someone chose in the app, as a blob of SyncKit's (below, under Photos). Versions from before this ignore it.
 - **`goodToKnow`** on a person is text that merges word by word, like a note.
 - **A dismissal** of something that a note says is coming up has the name `news:<note>:<day>`, so it comes back once the note names another day. Versions from before this ignore it.
+- **A dismissal** of a nudge has the nudge's name, and in `until` the day that someone was put off to, or the distant future. They come back on that day before those who have only waited long. `cameBack` is the earlier day when they were put off once more on it, so that Undo brings that one back. `reminder` is a reminder that was made with the dismissal, because the nudge itself is gone by that day, such as a birthday. Undo deletes it. Versions from before this ignore both fields.
 - **A reminder to talk again** has `talk` as its `source`. Being in touch settles it. When someone says what it is about, the source goes and it stays until it's done.
 
 ## Conflicts
