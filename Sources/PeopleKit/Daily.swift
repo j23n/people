@@ -18,10 +18,9 @@ public struct Daily: Sendable, Equatable {
         public var id: EntityID { nudge.person }
     }
 
-    /// At most ``limit``.
+    /// Everyone to get in touch with today: up to ``limit``, and whoever else
+    /// has something that can't wait for a free day.
     public var picks: [Pick] = []
-    /// Reminders, birthdays and death days that didn't fit and can't wait for a free day.
-    public var waiting: [Nudge] = []
     /// Today's events with people, without those that are over.
     public var seeing: [Event] = []
     /// Meetings that nobody wrote anything about.
@@ -31,7 +30,8 @@ public struct Daily: Sendable, Equatable {
 
     public init() {}
 
-    /// Few enough to do them all.
+    /// Few enough to do them all. Reminders, birthdays and death days of today
+    /// go beyond it.
     public static let limit = 3
     /// Nobody has to call someone they see this soon.
     static let seeingDays = 3
@@ -85,12 +85,12 @@ extension PeopleStore {
         }
         let silent = before.nudges.filter { $0.kind == .keepInTouch && reasons[$0.person] == nil && !seen.contains($0.person) }.sorted { (overdue($1), $0.id) < (overdue($0), $1.id) }
         // The longest silence is always among them, or it would never be broken.
-        var picks = silent.prefix(1) + timed.prefix(silent.isEmpty ? Daily.limit : Daily.limit - 1)
-        picks += silent.dropFirst().prefix(Daily.limit - picks.count)
+        let places = silent.isEmpty ? Daily.limit : Daily.limit - 1
+        var picks = silent.prefix(1) + timed.prefix(places) + timed.dropFirst(places).filter(\.isForToday)
+        picks += silent.dropFirst().prefix(max(0, Daily.limit - picks.count))
         daily.picks = picks.map { Daily.Pick(nudge: $0, state: state($0)) }
 
         let picked = Set(picks.map(\.person))
-        daily.waiting = timed.filter { !picked.contains($0.person) && ($0.reminder != nil || $0.kind == .birthday || $0.kind == .remembrance) && state($0) == .open }
         daily.seeing = events.filter { $0.date < tomorrow && ($0.isAllDay || ($0.end ?? $0.date) > now) && !($0.people.isEmpty && $0.suggestions.isEmpty) }
         daily.missingNotes = current.nudges.filter { $0.kind == .afterMeeting }.sorted { ($0.date, $1.id) > ($1.date, $0.id) }
 
@@ -113,6 +113,11 @@ extension PeopleStore {
         }
         return nil
     }
+}
+
+private extension Nudge {
+    /// Whether it can't wait for a day with fewer people.
+    var isForToday: Bool { reminder != nil || kind == .birthday || kind == .remembrance }
 }
 
 private extension Nudge.Kind {

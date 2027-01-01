@@ -97,7 +97,7 @@ struct DailyTests {
         let daily = try daily()
         #expect(names(daily.picks.map(\.id)) == ["Elise", "Priya", "Jonas"])
         #expect(daily.picks.map(\.nudge.detail) == ["7 months since you talked", "Reminder for yesterday", "5 days since you talked"])
-        #expect(daily.current?.id == id("Elise") && daily.waiting.isEmpty)
+        #expect(daily.current?.id == id("Elise"))
     }
 
     @Test func tickingSomeoneOffLeadsToTheNext() throws {
@@ -143,17 +143,31 @@ struct DailyTests {
         #expect(try self.daily(date(2026, 12, 22, 19)).missingNotes.map(\.person) == [id("Elise")])
     }
 
-    @Test func remindersThatDoNotFitWait() throws {
-        for name in ["Ingrid", "Aisha"] {
+    @Test func everyReminderAndBirthdayOfTodayIsAmongThem() throws {
+        for (name, day) in [("Ingrid", 20), ("Aisha", 22)] {
             try store.edit(.new(.reminder)) {
                 $0.set(Field.person, id(name))
                 $0.set(Field.title, "Ask \(name)")
-                $0.set(Field.date, date(2026, 12, 22, 0))
+                $0.set(Field.date, date(2026, 12, day, 0))
             }
         }
-        let daily = try daily()
-        #expect(daily.picks.count == Daily.limit)
-        #expect(Set(names(daily.waiting.map(\.person))) == ["Aisha", "Jonas"] || Set(names(daily.waiting.map(\.person))) == ["Ingrid", "Jonas"])
+        let before = try daily()
+        #expect(names(before.picks.map(\.id)) == ["Elise", "Ingrid", "Priya", "Aisha", "Jonas"])
+        // Those after the third stay as well.
+        try store.finish(try #require(before.picks[3].nudge.reminder), at: now)
+        try store.dismiss(before.picks[4].nudge, until: date(2026, 12, 23, 0), at: now)
+        let after = try daily()
+        #expect(names(after.picks.map(\.id)) == names(before.picks.map(\.id)))
+        #expect(after.picks.map(\.state) == [.open, .open, .open, .done, .later])
+    }
+
+    @Test func silenceFillsNoMoreThanThreePlaces() throws {
+        // Without the reminder and the birthday, only the circles are left.
+        let reminder = try #require(try daily().picks.compactMap(\.nudge.reminder).first)
+        try store.finish(reminder, at: date(2026, 12, 21))
+        try store.edit(id("Jonas")) { $0.set(Field.birthday, nil as String?) }
+        for name in ["Priya", "Jonas"] { try store.setInterval(1, of: id(name)) }
+        #expect(try daily().picks.count == Daily.limit)
     }
 
     @Test func aDayToTalkAgainCountsInsteadOfTheCircle() throws {

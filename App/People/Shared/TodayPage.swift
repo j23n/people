@@ -211,6 +211,7 @@ private struct TodayCards: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     header(daily, page)
+                    if !fitsBesideTitle(daily) { allFaces(daily, page) }
                     SyncOfferView(model: model.syncModel)
                     SyncProgressView(model: model.syncModel)
                     if !daily.seeing.isEmpty { SeeingPills(events: daily.seeing) }
@@ -222,7 +223,7 @@ private struct TodayCards: View {
                 .frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
             // The card takes what is left of the screen.
-            .environment(\.cardHeight, max(420, space.size.height - (daily.seeing.isEmpty ? 90 : 150)))
+            .environment(\.cardHeight, max(420, space.size.height - (daily.seeing.isEmpty ? 90 : 150) - (fitsBesideTitle(daily) ? 0 : 48)))
             .refreshable { await model.sync() }
         }
         .onChange(of: daily) { before, now in
@@ -244,19 +245,7 @@ private struct TodayCards: View {
     private func header(_ daily: Daily, _ page: DeckPage) -> some View {
         HStack(spacing: 8) {
             PageTitle(title: "Today", subtitle: model.phrases.full(model.now))
-            ForEach(daily.picks) { one in
-                if let person = model.graph.person(one.id) {
-                    let isShown = page == .person(one.id)
-                    Button { picked = .person(one.id) } label: {
-                        Avatar(person, size: 32).padding(3)
-                            .overlay { if isShown { Circle().stroke(Theme.accent, lineWidth: 2) } }
-                            .opacity(one.state == .open || isShown ? 1 : 0.4)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(person.name + (one.state == .open ? "" : ", done"))
-                    .accessibilityAddTraits(isShown ? .isSelected : [])
-                }
-            }
+            if fitsBesideTitle(daily) { faces(daily, page) }
             // The iPad has a tab for them, and room for the pen here.
             if Theme.isDense { PenButton() } else {
                 Button { model.showsSettings = true } label: {
@@ -267,7 +256,35 @@ private struct TodayCards: View {
         }
     }
 
-    private func hasMore(_ daily: Daily) -> Bool { !daily.waiting.isEmpty || !model.missingNotes.isEmpty || !daily.next.isEmpty }
+    /// Whether the title leaves enough room for the faces.
+    private func fitsBesideTitle(_ daily: Daily) -> Bool { daily.picks.count <= Daily.limit }
+
+    /// Below the title, in a row that follows the cards.
+    private func allFaces(_ daily: Daily, _ page: DeckPage) -> some View {
+        ScrollViewReader { scroll in
+            ScrollView(.horizontal) { HStack(spacing: 8) { faces(daily, page) }.padding(.horizontal, 1) }
+                .scrollIndicators(.never).scrollClipDisabled()
+                .onChange(of: page) { _, now in withAnimation(.snappy) { scroll.scrollTo(now, anchor: .center) } }
+        }
+    }
+
+    private func faces(_ daily: Daily, _ page: DeckPage) -> some View {
+        ForEach(daily.picks) { one in
+            if let person = model.graph.person(one.id) {
+                let isShown = page == .person(one.id)
+                Button { picked = .person(one.id) } label: {
+                    Avatar(person, size: 32).padding(3)
+                        .overlay { if isShown { Circle().stroke(Theme.accent, lineWidth: 2) } }
+                        .opacity(one.state == .open || isShown ? 1 : 0.4)
+                }
+                .buttonStyle(.plain).id(DeckPage.person(one.id))
+                .accessibilityLabel(person.name + (one.state == .open ? "" : ", done"))
+                .accessibilityAddTraits(isShown ? .isSelected : [])
+            }
+        }
+    }
+
+    private func hasMore(_ daily: Daily) -> Bool { !model.missingNotes.isEmpty || !daily.next.isEmpty }
 
     /// Below the card, for whoever scrolls.
     @ViewBuilder private func more(_ daily: Daily) -> some View {
@@ -424,13 +441,21 @@ private struct TodayDone: View {
     @Environment(AppModel.self) private var model
     @Environment(\.cardHeight) private var height
 
+    /// How many fit side by side on an iPhone.
+    private static let mostFaces = 5
+
     var body: some View {
         VStack(spacing: 18) {
             if model.people.isEmpty { nobodyYet } else {
                 if !daily.picks.isEmpty {
                     HStack(spacing: -10) {
-                        ForEach(daily.picks) { pick in
+                        let shown = daily.picks.count > Self.mostFaces ? Self.mostFaces - 1 : daily.picks.count
+                        ForEach(daily.picks.prefix(shown)) { pick in
                             if let person = model.graph.person(pick.id) { Avatar(person, size: 62).padding(3).background(Theme.card, in: .circle) }
+                        }
+                        if shown < daily.picks.count {
+                            Text("+\(daily.picks.count - shown)").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.muted)
+                                .frame(width: 62, height: 62).background(Theme.line, in: .circle).padding(3).background(Theme.card, in: .circle)
                         }
                     }.padding(.top, 16)
                 }
@@ -457,7 +482,7 @@ private struct TodayDone: View {
     }
 }
 
-/// What else there is: today, meetings without a note, and the next days.
+/// What else there is: meetings without a note, and the next days.
 private struct DayLists: View {
     let daily: Daily
     @Environment(AppModel.self) private var model
@@ -466,10 +491,6 @@ private struct DayLists: View {
     private static let most = 8
 
     var body: some View {
-        if !daily.waiting.isEmpty {
-            title("Also today")
-            ForEach(daily.waiting) { nudge in WaitingRow(nudge: nudge) { navigator.open(.person(nudge.person)) } }
-        }
         if !model.missingNotes.isEmpty {
             title("Missing a note")
             ForEach(model.missingNotes) { nudge in
@@ -537,26 +558,6 @@ private struct DayRowShape: ViewModifier {
     }
 }
 
-/// A reminder that didn't fit into the three, to tick off.
-struct WaitingRow: View {
-    let nudge: Nudge
-    var isSelected = false
-    let open: () -> Void
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        HStack(spacing: 4) {
-            DayRow(person: nudge.person, detail: nudge.title, isSelected: isSelected, open: open)
-            Button("Done", systemImage: "circle") {
-                if let reminder = nudge.reminder { model.perform { try model.store.finish(reminder, at: model.now) } } else { model.dismiss(nudge) }
-            }
-            .labelStyle(.iconOnly).font(.system(size: Theme.fit(24, iPad: 21, mac: 16), weight: .light)).buttonStyle(.plain).foregroundStyle(Theme.accent)
-            .frame(width: Theme.fit(44, iPad: 40, mac: 26), height: Theme.fit(44, iPad: 40, mac: 26)).contentShape(.rect)
-        }
-        .contextMenu { Button("Tomorrow", systemImage: "clock") { model.putOff(nudge) } }
-    }
-}
-
 /// An event of today, with whoever is there.
 struct SeeingRow: View {
     let event: Event
@@ -595,7 +596,7 @@ private struct TodayColumns: View {
         HStack(spacing: 0) {
             ListColumn {
                 header
-                if daily.picks.isEmpty, daily.seeing.isEmpty, daily.waiting.isEmpty, daily.next.isEmpty, model.missingNotes.isEmpty {
+                if daily.picks.isEmpty, daily.seeing.isEmpty, daily.next.isEmpty, model.missingNotes.isEmpty {
                     Text(model.people.isEmpty ? "No people yet" : "Nothing planned").foregroundStyle(Theme.muted).padding(.top, 18)
                 }
                 if !daily.picks.isEmpty {
@@ -604,10 +605,6 @@ private struct TodayColumns: View {
                         DayRow(person: pick.id, detail: pick.nudge.kind == .keepInTouch ? pick.nudge.detail : pick.nudge.title, isSelected: shown == .card(pick.id), isDone: pick.state != .open) { navigator.picked = .card(pick.id) }
                             .contextMenu { if pick.state != .open, model.graph.dismissals[pick.nudge.id] != nil { Button("Undo") { model.perform { try model.store.undismiss(pick.nudge) } } } }
                     }
-                }
-                if !daily.waiting.isEmpty {
-                    title("Also today")
-                    ForEach(daily.waiting) { nudge in WaitingRow(nudge: nudge, isSelected: shown == .page(nudge.person)) { navigator.picked = .page(nudge.person) } }
                 }
                 if !daily.seeing.isEmpty {
                     title("Seeing")
