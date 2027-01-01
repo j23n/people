@@ -20,11 +20,13 @@ build_test_apps() {
   done
 }
 
-# Prints the ID of an iPhone or iPad simulator, or nothing.
+# Prints the ID of an iPhone or iPad simulator, or nothing. The project's own,
+# "People iPhone" or "People iPad", comes before the ones Xcode made.
 simulator() {
-  local models='iPhone 1[67]'
+  local models='iPhone 1[67]' devices
   [ "$1" != iPad ] || models='iPad (Pro|Air) 1[13]'
-  xcrun simctl list devices available | grep -E "$models" | head -1 | grep -oE '[0-9A-F-]{36}' || true
+  devices=$(xcrun simctl list devices available)
+  { grep -E "^ *People $1 \(" <<< "$devices" || grep -E "$models" <<< "$devices"; } | head -1 | grep -oE '[0-9A-F-]{36}' || true
 }
 
 # Starts one, and prints its ID.
