@@ -143,6 +143,11 @@ public enum Field {
     public static let title = "title"
     public static let source = "source"
     public static let until = "until"
+    /// Set on a dismissal that put off something which had come back from an
+    /// earlier one: the day that one ended.
+    static let cameBack = "cameBack"
+    /// Set on a dismissal, to the reminder that was made with it.
+    static let reminder = "reminder"
     public static let other = "other"
     public static let type = "type"
     public static let identity = "identity"

@@ -86,6 +86,13 @@ struct NudgeEngine {
         return !wasToday(graph.dismissedAt[id])
     }
 
+    /// Whether the day has come that it was put off to. In the morning's view it
+    /// also has when it was put off once more since.
+    func hasComeBack(_ id: String) -> Bool {
+        guard let until = graph.dismissals[id] else { return false }
+        return until <= now || (wasToday(graph.dismissedAt[id]) && graph.cameBack[id] != nil)
+    }
+
     private func wasToday(_ date: Date?) -> Bool { morning.map { morning in date.map { $0 >= morning } ?? false } ?? false }
 
     /// Whether a reminder is still to be done.
@@ -114,30 +121,16 @@ struct NudgeEngine {
                 let age = birthday.year.map { calendar.component(.year, from: date) - $0 }
                 let title = age.map { "\(name) turns \($0) \(when)" } ?? "\(possessive(name)) birthday is \(when)"
                 let detail = last.map { phrases.since($0.date) } ?? "No contact yet"
-                result.append(Nudge(id: "birthday:\(person.id.name):\(calendar.component(.year, from: date))", kind: .birthday,
+                result.append(Nudge(id: yearly("birthday", person, date), kind: .birthday,
                                     person: person.id, title: title, detail: detail, action: .write, date: date))
             }
         }
 
-        let messages = readable[person.id] ?? []
-        // Answering a suggestion settles the message it came from as well.
-        let reminded = Set((graph.reminders[person.id] ?? []).filter { !wasToday($0.createdAt) }.compactMap(\.source))
-        func isHandled(_ item: HistoryItem) -> Bool { reminded.contains(item.id) || isDismissed("plan:\(item.id)") }
-        if let (item, signal) = messages.first(where: { $0.1.plan != nil && phrases.days(from: $0.0.date, to: now) <= Self.planDays }),
-           let plan = signal.plan, !isHandled(item), !hasMet(person, since: item.date) {
-            let who = item.direction == .outgoing ? "You" : name
-            result.append(Nudge(id: "plan:\(item.id)", kind: .plan, person: person.id, title: "Plan \(plan.activity) with \(name)",
-                                detail: "\(who) suggested \(plan.time ?? "it on \(phrases.long(item.date))")",
-                                action: .pickDate, date: item.date))
-        } else if let (item, signal) = messages.first, item.direction == .incoming, signal.asksForAnswer, !isHandled(item),
-                  last.map({ $0.date <= item.date }) ?? true, phrases.days(from: item.date, to: now) >= Self.replyAfterDays {
-            result.append(Nudge(id: "reply:\(item.id)", kind: .replyOwed, person: person.id, title: "Answer \(name)",
-                                detail: "\(name) asked you something on \(phrases.long(item.date))", action: .write, date: item.date))
-        }
+        if let asked = asked(by: person) { result.append(asked) }
 
         if let due = dueDate(person), due <= today {
             let detail = last.map { phrases.since($0.date) } ?? "No contact yet"
-            result.append(Nudge(id: "touch:\(person.id.name):\(last.map { Int($0.date.timeIntervalSince1970) } ?? 0)", kind: .keepInTouch,
+            result.append(Nudge(id: touch(person), kind: .keepInTouch,
                                 person: person.id, title: "Catch up with \(name)", detail: detail, action: .call, date: due))
         }
 
@@ -149,6 +142,29 @@ struct NudgeEngine {
                                 action: .addNote, date: meeting.date))
         }
         return result
+    }
+
+    /// A plan or a question in the latest messages. One that was put off is only
+    /// there with `evenPutOff`.
+    private func asked(by person: Person, evenPutOff: Bool = false) -> Nudge? {
+        let name = person.firstName, last = lastContact[person.id]
+        let messages = readable[person.id] ?? []
+        // Answering a suggestion settles the message it came from as well.
+        let reminded = Set((graph.reminders[person.id] ?? []).filter { !wasToday($0.createdAt) }.compactMap(\.source))
+        func isHidden(_ id: String) -> Bool { isDismissed(id) && !(evenPutOff && graph.dismissals[id] != .distantFuture) }
+        func isHandled(_ item: HistoryItem) -> Bool { reminded.contains(item.id) || isHidden("plan:\(item.id)") }
+        if let (item, signal) = messages.first(where: { $0.1.plan != nil && phrases.days(from: $0.0.date, to: now) <= Self.planDays }),
+           let plan = signal.plan, !isHandled(item), !hasMet(person, since: item.date) {
+            let who = item.direction == .outgoing ? "You" : name
+            return Nudge(id: "plan:\(item.id)", kind: .plan, person: person.id, title: "Plan \(plan.activity) with \(name)",
+                         detail: "\(who) suggested \(plan.time ?? "it on \(phrases.long(item.date))")",
+                         action: .pickDate, date: item.date)
+        } else if let (item, signal) = messages.first, item.direction == .incoming, signal.asksForAnswer, !isHandled(item),
+                  last.map({ $0.date <= item.date }) ?? true, phrases.days(from: item.date, to: now) >= Self.replyAfterDays {
+            return Nudge(id: "reply:\(item.id)", kind: .replyOwed, person: person.id, title: "Answer \(name)",
+                         detail: "\(name) asked you something on \(phrases.long(item.date))", action: .write, date: item.date)
+        }
+        return nil
     }
 
     /// The days on which to think of someone who died, and of the people who
@@ -166,7 +182,7 @@ struct NudgeEngine {
             case let (false, years?): "\(name) died \(phrases.years(years)) ago \(when)"
             case (false, nil): "The day \(name) died is \(when)"
             }
-            return Nudge(id: "\(day.isBirthday ? "birthday" : "deathday"):\(person.id.name):\(calendar.component(.year, from: day.date))", kind: .remembrance, person: person.id,
+            return Nudge(id: yearly(day.isBirthday ? "birthday" : "deathday", person, day.date), kind: .remembrance, person: person.id,
                          title: title, detail: "A good day to write to \(others.isEmpty ? "those close to them" : names)", action: .markDone, date: day.date, others: others.map(\.id))
         }
     }
@@ -190,24 +206,38 @@ struct NudgeEngine {
         return calendar.date(byAdding: .day, value: interval, to: calendar.startOfDay(for: last.date))
     }
 
+    private func yearly(_ kind: String, _ person: Person, _ date: Date) -> String { "\(kind):\(person.id.name):\(calendar.component(.year, from: date))" }
+    /// Another one once there was contact.
+    private func touch(_ person: Person) -> String { "touch:\(person.id.name):\(lastContact[person.id].map { Int($0.date.timeIntervalSince1970) } ?? 0)" }
+
     private func upcoming(for person: Person) -> [UpcomingNudge] {
         guard let limit = calendar.date(byAdding: .day, value: Self.upcomingDays, to: today) else { return [] }
         var result: [UpcomingNudge] = []
-        if let due = dueDate(person), due > today, due <= limit {
+        if let due = dueDate(person).map({ graph.day(of: touch(person), $0) }), due > today, due <= limit {
             result.append(.init(id: "touch:\(person.id.name)", person: person.id, date: due,
                                 text: "\(phrases.span(days: phrases.days(from: lastContact[person.id]?.date ?? now, to: due))) since you talked"))
         }
-        for day in person.hasDied ? days(of: person) : [] where phrases.days(from: now, to: day.date) > person.birthdayLeadDays && day.date <= limit {
+        // One that was put off is still to come.
+        func isAhead(_ date: Date, _ kind: String) -> Bool {
+            let days = phrases.days(from: now, to: date)
+            return date <= limit && (days > person.birthdayLeadDays || (days > 0 && (graph.dismissals[yearly(kind, person, date)].map { $0 > now && $0 != .distantFuture } ?? false)))
+        }
+        for day in person.hasDied ? days(of: person) : [] where isAhead(day.date, day.isBirthday ? "birthday" : "deathday") {
             let text = day.isBirthday ? day.years.map { "Would have turned \($0)" } ?? "Birthday" : day.years.map { "Died \(phrases.years($0)) ago" } ?? "Death day"
             result.append(.init(id: "\(day.isBirthday ? "birthday" : "deathday"):\(person.id.name)", person: person.id, date: day.date, text: text))
         }
-        if !person.hasDied, let date = person.birthday?.next(onOrAfter: now, calendar: calendar), phrases.days(from: now, to: date) > person.birthdayLeadDays, date <= limit {
+        if !person.hasDied, let date = person.birthday?.next(onOrAfter: now, calendar: calendar), isAhead(date, "birthday") {
             result.append(.init(id: "birthday:\(person.id.name)", person: person.id, date: date,
                                 text: person.birthday?.year.map { "Turns \(calendar.component(.year, from: date) - $0)" } ?? "Birthday"))
         }
-        for reminder in graph.reminders[person.id] ?? [] where isOpen(reminder, person) && reminder.date > now && reminder.date <= limit
-            && calendar.startOfDay(for: reminder.date) > today {
-            result.append(.init(id: reminder.id.rawValue, person: person.id, date: reminder.date, text: reminder.title, reminder: reminder.id))
+        for reminder in graph.reminders[person.id] ?? [] where isOpen(reminder, person) {
+            let day = graph.day(of: reminder)
+            guard day > now, day <= limit, calendar.startOfDay(for: day) > today else { continue }
+            result.append(.init(id: reminder.id.rawValue, person: person.id, date: day, text: reminder.title, reminder: reminder.id))
+        }
+        if !person.hasDied, let asked = asked(by: person, evenPutOff: true) {
+            let day = graph.day(of: asked.id, asked.date)
+            if day > now, day <= limit { result.append(.init(id: asked.id, person: person.id, date: day, text: asked.title)) }
         }
         return result
     }
@@ -229,6 +259,22 @@ struct NudgeEngine {
         case 0: "today"
         case 1: "yesterday"
         default: "on \(phrases.long(date))"
+        }
+    }
+}
+
+extension Nudge {
+    /// The message it came from.
+    var item: String? { [.plan, .replyOwed].contains(kind) ? String(id.drop { $0 != ":" }.dropFirst()) : nil }
+
+    /// Whether it is still there on a later day, if nothing happens until then.
+    func lasts(until day: Date, calendar: Calendar) -> Bool {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: day)).day ?? 0
+        return switch kind {
+        case .promise, .keepInTouch: true
+        case .birthday, .remembrance: days <= 0
+        case .plan, .replyOwed: days < NudgeEngine.planDays
+        case .afterMeeting: days <= NudgeEngine.meetingDays
         }
     }
 }

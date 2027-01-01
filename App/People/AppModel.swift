@@ -1093,7 +1093,7 @@ final class AppModel {
         switch UserDefaults.standard.string(forKey: "settled") {
         case "some" where picks.count > 1:
             perform { try store.recordOutreach(to: picks[0].id, by: .phone, at: now) }
-            putOff(picks[1].nudge)
+            putOff(picks[1].nudge, until: tomorrow)
         case "all":
             for pick in picks { dismiss(pick.nudge) }
         default: break

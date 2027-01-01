@@ -403,7 +403,7 @@ private struct ReminderText: View {
 
     var body: some View {
         Button { sheet = .reminder(reminder) } label: {
-            TwoLines(title: reminder.title, detail: model.phrases.ahead(reminder.date)).font(.system(size: Theme.text)).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            TwoLines(title: reminder.title, detail: model.phrases.ahead(model.graph.day(of: reminder))).font(.system(size: Theme.text)).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }.buttonStyle(.plain).accessibilityHint("Changes the reminder")
     }
 }

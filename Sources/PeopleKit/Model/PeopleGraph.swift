@@ -189,6 +189,8 @@ public struct PeopleGraph: Sendable {
     public private(set) var dismissals: [String: Date] = [:]
     /// When they were put off or dismissed.
     private(set) var dismissedAt: [String: Date] = [:]
+    /// The day something had come back before it was put off once more.
+    private(set) var cameBack: [String: Date] = [:]
     /// Every note once, latest first.
     public private(set) var allNotes: [Note] = []
     public private(set) var distinct: Set<Set<EntityID>> = []
@@ -269,6 +271,7 @@ public struct PeopleGraph: Sendable {
         for record in byKind[.dismissal] ?? [] {
             dismissals[record.id.name] = record[date: Field.until] ?? .distantFuture
             dismissedAt[record.id.name] = record[date: Field.createdAt]
+            cameBack[record.id.name] = record[date: Field.cameBack]
         }
         for record in byKind[.distinct] ?? [] {
             if let first = record[entity: Field.person], let second = record[entity: Field.other] { distinct.insert([first, second]) }
@@ -281,6 +284,17 @@ public struct PeopleGraph: Sendable {
             events[record.id.name] = answer
         }
     }
+
+    /// The day something comes back that was put off. Nil for what was not, or
+    /// was dismissed for good.
+    private func putOff(_ nudge: String) -> Date? { dismissals[nudge].flatMap { $0 == .distantFuture ? nil : $0 } }
+    /// When someone is up again after this nudge, or the distant future if never.
+    /// Nil if it isn't hidden.
+    public func hidden(_ nudge: Nudge, at now: Date) -> Date? { dismissals[nudge.id].flatMap { $0 > now ? $0 : nil } }
+    /// The day a reminder comes up: its own, or the one it was put off to.
+    public func day(of reminder: Reminder) -> Date { max(reminder.date, putOff(NudgeEngine.id(of: reminder)) ?? reminder.date) }
+    /// The same for the day `date` of any other nudge.
+    func day(of nudge: String, _ date: Date) -> Date { max(date, putOff(nudge) ?? date) }
 
     /// The person a record belongs to now, following merges.
     public func resolve(_ id: EntityID?) -> EntityID? { id.flatMap { root[$0] } }
