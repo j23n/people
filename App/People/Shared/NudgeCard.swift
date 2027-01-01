@@ -89,7 +89,9 @@ struct PutOffDay: View {
                 isShown = false
                 model.putOff(nudge, until: day)
             }.buttonStyle(.pill(fills: true)).keyboardShortcut(.defaultAction)
-        }.padding(12).presentationCompactAdaptation(.popover)
+        }.padding(12)
+            // On the iPhone, the button can be too close to an edge for a popover of this height.
+            .presentationCompactAdaptation(.sheet).presentationDetents([.height(430)])
     }
 }
 
