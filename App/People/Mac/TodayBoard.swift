@@ -126,9 +126,6 @@ struct TodayBoard: View {
                     }
                 }
             }
-            if !daily.waiting.isEmpty {
-                section("Also today") { ForEach(daily.waiting) { nudge in WaitingRow(nudge: nudge) { navigator.open(.person(nudge.person)) } } }
-            }
             if !plan.news.isEmpty {
                 let shown = showsAllNews ? plan.news : Array(plan.news.prefix(Self.newsAtFirst)), more = plan.news.count - shown.count
                 section("Coming up for them") {

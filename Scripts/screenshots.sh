@@ -8,6 +8,8 @@ mkdir -p "$out"
 screens=(
   "today|-tab today"
   "today-free|-tab today -free YES"
+  "today-busy|-tab today -busy YES"
+  "today-busy-done|-tab today -busy YES -settled all"
   "today-birthday|-tab today -pick jonas-10"
   "today-death-day|-tab today -remember YES -pick ida-30"
   "today-some-done|-tab today -settled some"
@@ -87,6 +89,7 @@ screens=(
 # What differs on the iPad.
 [ "$platform" != iPad ] || screens=(
   "today|-tab today"
+  "today-busy|-tab today -busy YES"
   "after-call|-tab today -write call"
   "after-call-page|-tab today -person elise-9000 -called YES"
   "event|-tab today -event coffee"
