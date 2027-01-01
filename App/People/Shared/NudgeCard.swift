@@ -19,7 +19,7 @@ struct NudgeCard: View {
                     OthersToWriteTo(nudge: nudge, isOnColor: true)
                     HStack(spacing: 8) {
                         Button(title, action: act).buttonStyle(.pill(.filled(hue), fills: true))
-                        Button("Later", action: putOff).buttonStyle(.pill(.raised(hue), fills: true))
+                        PutOffMenu(nudge: nudge) { Text("Later") }.buttonStyle(.pill(.raised(hue), fills: true))
                     }
                 }.foregroundStyle(hue.ink).padding(Theme.fit(16, iPad: 14, mac: 12)).onCard(hue.tint, radius: Theme.innerRadius + 4)
             } else {
@@ -27,7 +27,7 @@ struct NudgeCard: View {
                     HStack(spacing: 8) {
                         text.foregroundStyle(Theme.ink)
                         Button(title, action: act).buttonStyle(.pill(.tinted(hue)))
-                        Button("Later", systemImage: "clock", action: putOff).labelStyle(.iconOnly).buttonStyle(.pill(.quiet, padding: Theme.fit(13, iPad: 11, mac: 7))).help("Later")
+                        PutOffMenu(nudge: nudge) { Label("Later", systemImage: "clock").labelStyle(.iconOnly) }.buttonStyle(.pill(.quiet, padding: Theme.fit(13, iPad: 11, mac: 7))).help("Later")
                     }
                     OthersToWriteTo(nudge: nudge)
                 }.padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12).onCard()
@@ -46,8 +46,62 @@ struct NudgeCard: View {
     }
 
     private var title: String { nudge.action.title }
-    private func putOff() { model.perform { try model.store.dismiss(nudge, until: model.tomorrow, at: model.now) } }
     private func act() { if let next = model.act(on: nudge) { sheet = next } }
+}
+
+/// Brings someone back tomorrow, or on a later day that you choose.
+struct PutOffMenu<Label: View>: View {
+    let nudge: Nudge
+    @ViewBuilder let label: Label
+    @State private var isPickingDay = false
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Menu {
+            PutOffButtons(nudge: nudge, isPickingDay: $isPickingDay)
+            Divider()
+            Button("Dismiss", systemImage: "bell.slash") { model.dismiss(nudge) }
+        } label: { label }
+            .menuStyle(.button).menuIndicator(.hidden).menuOrder(.fixed)
+            .popover(isPresented: $isPickingDay) { PutOffDay(nudge: nudge, isShown: $isPickingDay) }
+            #if DEBUG
+            // For Scripts/screenshots.sh.
+            .onAppear { if UserDefaults.standard.string(forKey: "putOff") == nudge.person.name { isPickingDay = true } }
+            #endif
+    }
+}
+
+/// The days to choose from, in a menu.
+struct PutOffButtons: View {
+    let nudge: Nudge
+    @Binding var isPickingDay: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ForEach(model.soon, id: \.title) { day in Button(day.title) { model.putOff(nudge, until: day.date) } }
+        Button("Pick a day…", systemImage: "calendar") { isPickingDay = true }
+    }
+}
+
+/// Any other day.
+struct PutOffDay: View {
+    let nudge: Nudge
+    @Binding var isShown: Bool
+    @State private var picked: Date?
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let day = picked ?? model.tomorrow
+        VStack(spacing: 12) {
+            DatePicker("Day", selection: .init(get: { day }, set: { picked = $0 }), in: model.tomorrow..., displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
+                // Not the one of the menu that it opens from.
+                .buttonStyle(.automatic).frame(minWidth: Theme.fit(320, iPad: 320, mac: 220))
+            Button("Remind me") {
+                isShown = false
+                model.putOff(nudge, until: day)
+            }.buttonStyle(.pill(fills: true)).keyboardShortcut(.defaultAction)
+        }.padding(12).presentationCompactAdaptation(.popover)
+    }
 }
 
 /// The people who knew someone who died. Each opens their own page.
@@ -92,6 +146,13 @@ extension Nudge.Action {
 
 extension AppModel {
     var tomorrow: Date { Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) ?? now }
+
+    /// The days to be reminded on that are one tap away.
+    var soon: [(title: String, date: Date)] {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: now)
+        func after(_ unit: Calendar.Component, _ count: Int) -> Date { calendar.date(byAdding: unit, value: count, to: today) ?? tomorrow }
+        return [("Tomorrow", tomorrow), ("In a week", after(.day, 7)), ("In a month", after(.month, 1)), ("In 3 months", after(.month, 3))]
+    }
 
     /// Does what a nudge asks for, or returns what to open for it.
     func act(on nudge: Nudge) -> PersonSheet? {

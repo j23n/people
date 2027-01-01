@@ -46,7 +46,7 @@ struct ReminderEditor: View {
                 }
             } footer: { if isEmpty, person?.hasDied != true { Text("Without words, it’s done once you have been in touch") } }
             Section {
-                Flow(spacing: 6) { ForEach(days, id: \.title) { day($0.title, $0.date) } }
+                Flow(spacing: 6) { ForEach(model.soon, id: \.title) { day($0.title, $0.date) } }
                 DatePicker("Day", selection: $reminder.date, in: min(earliest ?? model.tomorrow, model.tomorrow)..., displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
             }
             if let delete {
@@ -58,18 +58,12 @@ struct ReminderEditor: View {
                 }
             }
         }
-        .onAppear { if delete == nil { reminder.date = days[1].date } }
+        .onAppear { if delete == nil { reminder.date = model.soon[1].date } }
         .environment(\.isInColumn, false)
     }
 
     private var isEmpty: Bool { reminder.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var person: Person? { model.graph.person(reminder.person ?? people.first) }
-
-    private var days: [(title: String, date: Date)] {
-        let calendar = Calendar.current, today = calendar.startOfDay(for: model.now)
-        func after(_ unit: Calendar.Component, _ count: Int) -> Date { calendar.date(byAdding: unit, value: count, to: today) ?? model.tomorrow }
-        return [("Tomorrow", model.tomorrow), ("In a week", after(.day, 7)), ("In a month", after(.month, 1)), ("In 3 months", after(.month, 3))]
-    }
 
     private func day(_ title: String, _ date: Date) -> some View {
         let isPicked = Calendar.current.isDate(date, inSameDayAs: reminder.date)
@@ -84,9 +78,9 @@ extension AppModel {
     func reminders(of person: EntityID) -> [Reminder] {
         guard let person = graph.person(person) else { return [] }
         let last = summary(person.id)?.lastContact?.date
-        return (graph.reminders[person.id] ?? []).filter { $0.doneAt == nil && !$0.isSettled(for: person, by: last) }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+        return (graph.reminders[person.id] ?? []).filter { $0.doneAt == nil && !$0.isSettled(for: person, by: last) }.sorted { (graph.day(of: $0), $0.id) < (graph.day(of: $1), $1.id) }
     }
 
     /// Those for a later day. The others are what to do now.
-    func coming(for person: EntityID) -> [Reminder] { reminders(of: person).filter { phrases.days(from: now, to: $0.date) > 0 } }
+    func coming(for person: EntityID) -> [Reminder] { reminders(of: person).filter { phrases.days(from: now, to: graph.day(of: $0)) > 0 } }
 }

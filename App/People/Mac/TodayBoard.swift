@@ -495,12 +495,11 @@ private struct PickRow: View {
 
 private struct NotToday: View {
     let nudge: Nudge
-    @Environment(AppModel.self) private var model
 
     var body: some View {
-        Button { model.putOff(nudge) } label: { Text("Not today").font(.system(size: Theme.small, weight: .semibold)).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().frame(minHeight: 28).contentShape(.rect) }
-            .buttonStyle(.plain)
-            .contextMenu { Button("Dismiss", systemImage: "bell.slash") { model.dismiss(nudge) } }
+        PutOffMenu(nudge: nudge) {
+            Text("Not today").font(.system(size: Theme.small, weight: .semibold)).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().frame(minHeight: 28).contentShape(.rect)
+        }.buttonStyle(.plain).fixedSize()
     }
 }
 
@@ -537,16 +536,13 @@ private struct SettledPick: View {
 
     /// Being in touch today, if that is what ticked them off.
     private var contact: LastContact? {
-        guard pick.state == .done, model.graph.dismissals[pick.nudge.id] == nil, let last = model.summary(person.id)?.lastContact, Calendar.current.isDate(last.date, inSameDayAs: model.now) else { return nil }
+        guard pick.state == .done, model.graph.hidden(pick.nudge, at: model.now) == nil, let last = model.summary(person.id)?.lastContact, Calendar.current.isDate(last.date, inSameDayAs: model.now) else { return nil }
         return last
     }
 
     /// "You called at 10:06", "Back tomorrow"
     private var outcome: String {
-        guard pick.state == .done else {
-            guard let until = model.graph.dismissals[pick.nudge.id] else { return "Not today" }
-            return "Back \(until <= model.tomorrow ? "tomorrow" : model.phrases.short(until))"
-        }
+        guard pick.state == .done else { return model.back(pick.nudge) }
         let how: String? = switch contact.map({ TimelineEntry.Kind($0.channel) }) {
         case .call: "You called"
         case .messages, .email: "You wrote"

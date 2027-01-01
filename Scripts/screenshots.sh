@@ -9,6 +9,7 @@ screens=(
   "today|-tab today"
   "today-free|-tab today -free YES"
   "today-birthday|-tab today -pick jonas-10"
+  "today-pick-day|-tab today -pick jonas-10 -putOff jonas-10"
   "today-death-day|-tab today -remember YES -pick ida-30"
   "today-some-done|-tab today -settled some"
   "today-all-done|-tab today -settled all"

@@ -34,7 +34,13 @@ extension AppModel {
     func firstNames(of event: Event) -> String { event.people.compactMap { graph.person($0)?.firstName }.formatted(.list(type: .and, width: .narrow)) }
 
     func dismiss(_ nudge: Nudge) { perform { try store.dismiss(nudge, at: now) } }
-    func putOff(_ nudge: Nudge) { perform { try store.dismiss(nudge, until: tomorrow, at: now) } }
+    func putOff(_ nudge: Nudge, until day: Date) { perform { try store.putOff(nudge, until: day, at: now) } }
+
+    /// "Back tomorrow", "Back 8 Jan"
+    func back(_ nudge: Nudge) -> String {
+        guard let day = graph.hidden(nudge, at: now), day != .distantFuture else { return "Another day" }
+        return "Back \(day <= tomorrow ? "tomorrow" : phrases.short(day))"
+    }
 
     /// What there is to talk about with someone.
     func topics(_ person: Person) -> [Topic] {
@@ -61,7 +67,7 @@ extension AppModel {
     /// Brings back someone who was ticked off or put off, where a press did it.
     func undo(_ pick: Daily.Pick) -> (() -> Void)? {
         let nudge = pick.nudge
-        if graph.dismissals[nudge.id] != nil { return { self.perform { try self.store.undismiss(nudge) } } }
+        if graph.hidden(nudge, at: now) != nil { return { self.perform { try self.store.undismiss(nudge) } } }
         if let reminder = nudge.reminder { return { self.perform { try self.store.finish(reminder, at: nil) } } }
         return nil
     }
@@ -399,11 +405,9 @@ private struct TodayCard: View {
         HStack(spacing: 8) {
             NudgeButtons(nudge: nudge, person: person, sheet: $sheet, height: Self.buttonHeight)
         }
-        Button { model.putOff(nudge) } label: {
+        PutOffMenu(nudge: nudge) {
             Text("Not today").font(.system(size: Self.text, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
-        }
-        .buttonStyle(.plain).padding(.vertical, -4)
-        .contextMenu { Button("Dismiss", systemImage: "bell.slash") { model.dismiss(nudge) } }
+        }.buttonStyle(.plain).padding(.vertical, -4)
     }
 
     private static let buttonHeight: CGFloat = 54
@@ -411,7 +415,7 @@ private struct TodayCard: View {
     /// For someone who was picked from the faces again.
     private var settled: some View {
         HStack {
-            Label(pick.state == .done ? "Done today" : "Another day", systemImage: pick.state == .done ? "checkmark" : "clock").font(.system(size: Theme.sectionTitle, weight: .semibold))
+            Label(pick.state == .done ? "Done today" : model.back(nudge), systemImage: pick.state == .done ? "checkmark" : "clock").font(.system(size: Theme.sectionTitle, weight: .semibold))
             Spacer()
             if let undo = model.undo(pick) { Button("Undo", action: undo).buttonStyle(.pill(.raised(hue))) }
         }.padding(.horizontal, 6).frame(minHeight: Self.buttonHeight)
@@ -542,6 +546,7 @@ struct WaitingRow: View {
     let nudge: Nudge
     var isSelected = false
     let open: () -> Void
+    @State private var isPickingDay = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -553,7 +558,8 @@ struct WaitingRow: View {
             .labelStyle(.iconOnly).font(.system(size: Theme.fit(24, iPad: 21, mac: 16), weight: .light)).buttonStyle(.plain).foregroundStyle(Theme.accent)
             .frame(width: Theme.fit(44, iPad: 40, mac: 26), height: Theme.fit(44, iPad: 40, mac: 26)).contentShape(.rect)
         }
-        .contextMenu { Button("Tomorrow", systemImage: "clock") { model.putOff(nudge) } }
+        .contextMenu { PutOffButtons(nudge: nudge, isPickingDay: $isPickingDay) }
+        .popover(isPresented: $isPickingDay) { PutOffDay(nudge: nudge, isShown: $isPickingDay) }
     }
 }
 
@@ -602,7 +608,7 @@ private struct TodayColumns: View {
                     title("Get in touch", daily.doneCount == 0 ? "\(daily.picks.count) \(daily.picks.count == 1 ? "person" : "people")" : "\(daily.doneCount) of \(daily.picks.count) done")
                     ForEach(daily.picks) { pick in
                         DayRow(person: pick.id, detail: pick.nudge.kind == .keepInTouch ? pick.nudge.detail : pick.nudge.title, isSelected: shown == .card(pick.id), isDone: pick.state != .open) { navigator.picked = .card(pick.id) }
-                            .contextMenu { if pick.state != .open, model.graph.dismissals[pick.nudge.id] != nil { Button("Undo") { model.perform { try model.store.undismiss(pick.nudge) } } } }
+                            .contextMenu { if pick.state != .open, model.graph.hidden(pick.nudge, at: model.now) != nil { Button("Undo") { model.perform { try model.store.undismiss(pick.nudge) } } } }
                     }
                 }
                 if !daily.waiting.isEmpty {

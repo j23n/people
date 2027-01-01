@@ -42,7 +42,7 @@ struct PersonSheets: ViewModifier {
             case let .plan(nudge): PlanEditor(person: person, nudge: nudge, sheet: $sheet)
             case .remind: ReminderEditor(about: [person.id]) { model.remind($0, of: person.id) }
             case let .reminder(reminder):
-                ReminderEditor(changing: NewReminder(title: reminder.title, date: reminder.date), about: [person.id]) { new in
+                ReminderEditor(changing: NewReminder(title: reminder.title, date: model.graph.day(of: reminder)), about: [person.id]) { new in
                     model.perform { try model.store.setReminder(reminder, new.title, on: new.date) }
                 } delete: { model.perform { try model.store.delete(reminder.id) } }
             #if os(iOS)
