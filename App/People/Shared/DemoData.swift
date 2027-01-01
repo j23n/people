@@ -176,7 +176,18 @@ enum DemoData {
         try store.addNote("Wants to go freelance next year. Would like to keep working with us.", about: priya, on: date(2026, 12, 13, 17))
         try store.addNote("Prefers a call to an email.", about: samir, on: date(2026, 9, 18, 13))
         try store.addNote("Collects old sea charts. Found one for him at the market with Ines.", about: jonas, also: [ines: false], on: date(2026, 11, 7, 12))
-        try store.addReminder("Send Samir’s number", about: priya, on: date(2026, 12, 22, 0))
+        /// As if it was made the day before, or it would only be up tomorrow.
+        func remindToday(_ title: String, about person: EntityID) throws {
+            let reminder = try store.addReminder(title, about: person, on: date(2026, 12, 22, 0))
+            try store.edit(reminder) { $0.set(Field.createdAt, date(2026, 12, 21)) }
+        }
+        try remindToday("Send Samir’s number", about: priya)
+        if UserDefaults.standard.bool(forKey: "busy") {
+            // More than three people on one day.
+            for (name, title) in [("nadia-rahimi", "Ask Nadia about the map exhibition"), ("yuki-tanabe", "Water Yuki’s plants"), ("david-okoro", "Pick a day to run with David")] {
+                try remindToday(title, about: EntityID(.person, name))
+            }
+        }
         try store.addNote("Wants to try the via ferrata in May. *Ask about his knee first.*", about: owen, on: date(2026, 12, 21, 20, 15))
         try store.edit(note) {
             $0.set(Field.person, hanna)

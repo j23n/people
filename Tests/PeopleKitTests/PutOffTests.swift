@@ -70,11 +70,11 @@ struct PutOffTests {
         #expect(try daily(date(2027, 1, 9, 9)).picks.map(\.id).contains(id("Aisha")))
     }
 
-    @Test func whoDoesNotFitOnTheDayIsStillThere() throws {
+    @Test func everyoneWhoComesBackHasACard() throws {
         for name in ["Elise", "Ingrid", "Aisha"] { try putOff(name, until: date(2027, 1, 8)) }
         for name in ["Jonas", "Priya"] { try remind(name, "Ask \(name)", on: date(2027, 1, 7, 0)) }
         let daily = try daily(date(2027, 1, 8, 9))
-        #expect(Set(daily.picks.map(\.id) + daily.waiting.map(\.person)) == Set(ids.values))
+        #expect(Set(daily.picks.map(\.id)) == Set(ids.values))
     }
 
     @Test func beingInTouchBeforeSettlesIt() throws {

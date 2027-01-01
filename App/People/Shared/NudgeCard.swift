@@ -58,7 +58,8 @@ struct PutOffMenu<Label: View>: View {
 
     var body: some View {
         Menu {
-            PutOffButtons(nudge: nudge, isPickingDay: $isPickingDay)
+            ForEach(model.soon, id: \.title) { day in Button(day.title) { model.putOff(nudge, until: day.date) } }
+            Button("Pick a day…", systemImage: "calendar") { isPickingDay = true }
             Divider()
             Button("Dismiss", systemImage: "bell.slash") { model.dismiss(nudge) }
         } label: { label }
@@ -68,18 +69,6 @@ struct PutOffMenu<Label: View>: View {
             // For Scripts/screenshots.sh.
             .onAppear { if UserDefaults.standard.string(forKey: "putOff") == nudge.person.name { isPickingDay = true } }
             #endif
-    }
-}
-
-/// The days to choose from, in a menu.
-struct PutOffButtons: View {
-    let nudge: Nudge
-    @Binding var isPickingDay: Bool
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        ForEach(model.soon, id: \.title) { day in Button(day.title) { model.putOff(nudge, until: day.date) } }
-        Button("Pick a day…", systemImage: "calendar") { isPickingDay = true }
     }
 }
 

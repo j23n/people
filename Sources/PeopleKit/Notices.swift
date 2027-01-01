@@ -79,7 +79,7 @@ extension PeopleStore {
     }
 
     /// One for everything that has a day, on the first morning it is up. It
-    /// is there as well when Today has no room for it.
+    /// is there as well when their card on Today is about something else.
     private func specific(_ kinds: Set<Notice.Kind>, from now: Date, calendar: Calendar) throws -> [Notice] {
         let graph = try graph()
         var known: Set<String> = [], notices: [Notice] = []
