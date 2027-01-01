@@ -278,6 +278,8 @@ private struct TodayCards: View {
                 Button { picked = .person(one.id) } label: {
                     Avatar(person, size: 32).frame(width: Self.faceWidth, height: Self.faceWidth)
                         .overlay { if isShown { Circle().strokeBorder(Theme.accent, lineWidth: 2) } }
+                        // Or the initials show through the photo.
+                        .compositingGroup()
                         .opacity(one.state == .open || isShown ? 1 : 0.4)
                 }
                 .buttonStyle(.plain).id(DeckPage.person(one.id))
